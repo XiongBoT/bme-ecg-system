@@ -17,7 +17,7 @@ export function personal({$,api,openStudio,reloadList,current}){
     $('health-measure-open').hidden=!!active;
     $('device-measure').textContent=active?'查看同步波形':'发起测量';
     if(active)$('live-resume').textContent='查看同步波形 · '+active.duration_s/60+' 分钟';
-    if(active&&active.id!==seen&&window.innerWidth>=900&&!document.hidden&&!document.querySelector('dialog[open]')&&
+    if(active&&new URLSearchParams(location.search).get('from')!=='heartlife'&&active.id!==seen&&window.innerWidth>=900&&!document.hidden&&!document.querySelector('dialog[open]')&&
        !$('workspace-shell').hidden&&!document.querySelector('input:focus,textarea:focus,select:focus'))monitor(active);
   }
   listen('live-resume',()=>monitor(active));

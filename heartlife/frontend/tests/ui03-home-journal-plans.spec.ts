@@ -200,6 +200,27 @@ describe('UI-03 Warm Companion Home, Journal & Habit Plans Suite', () => {
     expect(wrapper.find('[role="alert"]').text()).toContain('服务暂时不可用')
   })
 
+  it('blocks edits and submission until the selected journal day finishes loading', async () => {
+    const router = makeTestRouter('/journal')
+    await router.isReady()
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => { finish = resolve })
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ items: [] }))
+      .mockReturnValueOnce(pending)
+    const wrapper = mount(JournalView, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(wrapper.get('#journal-activity').element.matches(':disabled')).toBe(true)
+    await wrapper.get('form').trigger('submit')
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+    finish(jsonResponse({ error: { code: 'NOT_FOUND', message: '未找到记录' } }, 404))
+    await flushPromises()
+    expect(wrapper.get('#journal-activity').element.matches(':disabled')).toBe(false)
+    await wrapper.get('#journal-activity').setValue('35')
+    expect((wrapper.get('#journal-activity').element as HTMLInputElement).value).toBe('35')
+    wrapper.unmount()
+  })
+
   it('UI-T19 & Two-step Delete Confirmation: JournalView shows warm unrecorded prompt on 404, preserves null vs 0, and requires ConfirmDialog before DELETE', async () => {
     const router = makeTestRouter('/journal')
     await router.isReady()

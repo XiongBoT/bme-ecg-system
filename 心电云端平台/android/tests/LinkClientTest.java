@@ -30,6 +30,21 @@ public final class LinkClientTest {
         require(phone.send("/api/studio/bind/new","POST","","").status==403);
         require(phone.send("/api/studio/bind/new","POST","",match.group(1)).body.contains("SIM-"));
         require(phone.send("/api/studio/personal","GET","","").body.contains("SIM-"));
+        if ("companion".equals(args[0])) {
+            require(stranger.send("/api/v1/me","GET","","").status==403);
+            require(phone.send("/api/v1/me","GET","","").status==401);
+            String life="{\"account\":\"lifeQA\",\"password\":\""+UUID.randomUUID()+"\"";
+            require(phone.send("/api/v1/auth/register","POST",life+",\"nickname\":\"QA\"}","").status==201);
+            LinkClient.Reply lifeLogin=phone.send("/api/v1/auth/login","POST",life+"}","");
+            require(lifeLogin.status==200);
+            Matcher token=Pattern.compile("\"csrf_token\"\\s*:\\s*\"([^\"]+)").matcher(lifeLogin.body);
+            require(token.find());
+            require(phone.send("/api/v1/me","GET","","").status==200);
+            require(phone.send("/api/v1/auth/logout","POST","",token.group(1)).status<300);
+            require(phone.send("/api/v1/me","GET","","").status==401);
+            require(phone.send("/api/studio/personal","GET","","").body.contains("SIM-"));
+            System.out.println("Companion TLS session isolation passed");
+        }
         require(phone.send("/api/auth/logout","POST","",match.group(1)).status==200);
         require(phone.send("/api/studio/personal","GET","","").status==401);
         System.out.println("TLS + pairing + isolated account + CSRF + device + logout passed");

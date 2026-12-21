@@ -16,6 +16,12 @@
     }
     window.addEventListener('message', receive);
   });
+  document.addEventListener('click',event=>{
+    const anchor=event.target.closest?.('a');
+    if(anchor && anchor.target==='_blank' && ['workbench.invalid','heartlife.invalid'].includes(anchor.hostname)){
+      anchor.target='_self';
+    }
+  },true);
   window.fetch = async function(path, options={}) {
     const url = new URL(path, location.href);
     if (url.origin !== location.origin || !(url.pathname.startsWith('/api/') || url.pathname === '/health'))
@@ -35,6 +41,17 @@
         if (!msg.status) return reject(Error('电脑未连接，请检查网络或重新配对'));
         const headers = {'Content-Type':'application/json'};
         if (msg.user) headers['X-ECG-User'] = msg.user;
+        const life=location.hostname==='heartlife.invalid';
+        if(msg.status===200 && ['/api/auth/config','/api/heartlife/link','/api/v1/public-config','/api/v1/me/ecg/link'].includes(url.pathname)){
+          const cfg=JSON.parse(msg.body);
+          if(life){
+            if(cfg.ecg_url)cfg.ecg_url='https://workbench.invalid/';
+            if(cfg.ecg_external_url)cfg.ecg_external_url='https://workbench.invalid/';
+          }else if(cfg.heartlife_url){
+            cfg.heartlife_url=(document.querySelector('meta[name="paired-life"]')||location.pathname==='/heartlife-connect')?'https://heartlife.invalid':null;
+          }
+          msg.body=JSON.stringify(cfg);
+        }
         resolve(new Response(msg.status===204 ? null : msg.body, {status:msg.status,headers}));
       });
       port.postMessage(message);

@@ -1,5 +1,6 @@
 """Exercise the optional LAN boundary only on loopback."""
 import importlib.util
+from pathlib import Path
 import ssl
 import tempfile
 import unittest
@@ -12,6 +13,23 @@ from course.__main__ import workbench
 
 
 class PairingTests(unittest.TestCase):
+    def test_companion_bundle_only_copies_frontend_runtime_assets(self):
+        from course.package_windows import copy_companion_ui
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)/'dist'
+            out = Path(tmp)/'bundle'
+            (dist/'assets').mkdir(parents=True)
+            (dist/'index.html').write_text('<script src="/assets/index-demo.js"></script>')
+            (dist/'assets/index-demo.js').write_text('test')
+            for name in ('private.sqlite', '.env', 'assets/personal.csv', 'assets/extra.js.map'):
+                (dist/name).write_text('excluded')
+            copy_companion_ui(dist, out)
+            self.assertEqual({p.relative_to(out).as_posix() for p in out.rglob('*') if p.is_file()},
+                             {'index.html', 'assets/index-demo.js'})
+            (dist/'index.html').write_text('<script src="/heartlife/assets/index-demo.js"></script>')
+            with self.assertRaises(ValueError):
+                copy_companion_ui(dist, Path(tmp)/'wrong-base')
+
     def test_host_boundary(self):
         self.assertEqual(choose_host('192.168.1.18'),'192.168.1.18')
         for address in ('0.0.0.0','127.0.0.1','172.32.2.2','8.8.8.8'):
@@ -22,8 +40,11 @@ class PairingTests(unittest.TestCase):
     def test_tls_listener_has_no_pairing_page_or_anonymous_api(self):
         with tempfile.TemporaryDirectory() as tmp:
             app=workbench(tmp,'127.0.0.1')
+            from course.companion import install_phone_routes
+            install_phone_routes(app, 1)
             with TestClient(app,base_url='http://127.0.0.1') as pc, listener(app,'127.0.0.1') as pair:
                 self.assertIn(pair.code,pc.get('/pair').text)
+                self.assertIn(pc.get('/api/v1/me').status_code, (401, 403))
                 self.assertFalse(pair.keyfile.exists())
                 ctx=ssl.create_default_context(cafile=str(pair.certfile))
                 client=urllib.request.build_opener(urllib.request.ProxyHandler({}),
@@ -33,7 +54,7 @@ class PairingTests(unittest.TestCase):
                     req=urllib.request.Request('https://127.0.0.1:'+str(pair.port)+path,headers=headers)
                     with client.open(req,timeout=5) as resp:
                         return resp.read()
-                for path,token in (('/pair',pair.token),('/api/auth/config',None),('/health','wrong')):
+                for path,token in (('/pair',pair.token),('/api/auth/config',None),('/health','wrong'),('/api/v1/me',None),('/api/v1/public-config','wrong')):
                     with self.assertRaises(HTTPError) as caught:
                         read(path,token)
                     self.assertEqual(caught.exception.code,403)

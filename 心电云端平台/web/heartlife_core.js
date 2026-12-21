@@ -3,6 +3,8 @@
   const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.ECGHeartLife=api;
 })(typeof globalThis!=='undefined'?globalThis:this,()=>{
   function safeUrl(value){
+    if(globalThis.location?.hostname==='127.0.0.1'&&globalThis.location.protocol==='http:'&&
+       /^http:\/\/localhost:[1-9][0-9]{3,4}\/?$/.test(value)&&Number(value.split(':')[2].replace('/',''))<=65535)return new URL(value).href;
     try{const url=new URL(value);return url.protocol==='https:'&&url.hostname&&!url.username&&!url.password&&!url.search&&!url.hash?url.href:null;}
     catch(_){return null;}
   }

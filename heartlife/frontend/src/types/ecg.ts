@@ -19,7 +19,20 @@ export interface EcgBucket {
   hr_records: number
 }
 
+export interface EcgDemoRecord {
+  session_id: string
+  started_utc: string
+  duration_s: number
+  quality: number
+  simulation: 'flat' | 'sim'
+  interrupted: boolean
+  hr_mean: number | null
+  report_url?: string | null
+}
+
 export interface EcgSummary {
+  demo_available?: boolean
+  demo_records?: EcgDemoRecord[]
   ecg_user: { id: string; username: string }
   expires_at: number
   measurement_allowed?: boolean
@@ -48,6 +61,7 @@ export interface EcgEnvelope {
 }
 
 export interface EcgDevice {
+  simulated?: boolean
   device_id: string
   label: string
   online: boolean
@@ -59,6 +73,8 @@ export type EcgMeasurementStatus = 'queued' | 'accepted' | 'recording' | 'upload
 export type EcgAnalysisStatus = 'not_started' | 'queued' | 'running' | 'completed' | 'failed' | 'ineligible'
 
 export interface EcgMeasurement {
+  simulation?: 'sim' | 'flat' | null
+  elapsed_s?: number
   id: string
   device_id: string
   duration_s: 60 | 180 | 300
@@ -73,6 +89,7 @@ export interface EcgMeasurement {
 }
 
 export interface EcgMeasurementRequest {
+  simulation?: 'sim' | 'flat'
   device_id: string
   duration_s: 60 | 180 | 300
   request_key: string

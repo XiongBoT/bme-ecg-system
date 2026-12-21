@@ -15,6 +15,7 @@ final class LinkClient {
     private final String pairing;
     private final SSLSocketFactory sockets;
     private volatile String cookie;
+    private volatile String companionCookie;
 
     LinkClient(String code) throws Exception { this(code,false); }
 
@@ -75,7 +76,7 @@ final class LinkClient {
             conn.setRequestProperty("X-ECG-Pair",pairing);
             if (!csrf.isEmpty()) conn.setRequestProperty("X-CSRF-Token",csrf);
             if (path.equals("/api/auth/register")) conn.setRequestProperty("X-ECG-Register","local");
-            String session=cookie;
+            String session=path.startsWith("/api/v1/") ? companionCookie : cookie;
             if (session!=null) conn.setRequestProperty("Cookie",session);
             if (!body.isEmpty()) {
                 if ("GET".equals(method)) throw new IllegalArgumentException();
@@ -90,6 +91,9 @@ final class LinkClient {
             String value=conn.getHeaderField("Set-Cookie");
             if (path.equals("/api/auth/login") && status==200 && value!=null) cookie=value.split(";",2)[0];
             if (path.equals("/api/auth/logout")) cookie=null;
+            if (path.equals("/api/v1/auth/login") && status==200 && value!=null && value.startsWith("hl_session="))
+                companionCookie=value.split(";",2)[0];
+            if (path.equals("/api/v1/auth/logout")) companionCookie=null;
             ByteArrayOutputStream data=new ByteArrayOutputStream();
             try(InputStream in=status>=400 ? conn.getErrorStream() : conn.getInputStream()) {
                 byte[] buf=new byte[16384];

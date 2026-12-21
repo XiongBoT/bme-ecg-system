@@ -23,6 +23,7 @@
   <script src="/assets/measurement.js" defer></script>
   <script src="/assets/devices.js" defer></script>
   <script src="/assets/app.js" defer></script>
+  <script src="/assets/heartlife_core.js" defer></script>
   <script src="/assets/workspace.js" defer></script>
   <script src="/assets/mobile.js" defer></script>
   <script src="/assets/experience.js" defer></script>
@@ -34,7 +35,6 @@
   <link rel="stylesheet" href="/assets/health.css">
   <link rel="stylesheet" href="/assets/navigation.css">
   <script src="/assets/health_core.js" defer></script>
-  <script src="/assets/heartlife_core.js" defer></script>
   <script src="/assets/health.js" defer></script>
   <script src="/assets/applications.js" defer></script>
 </head>
@@ -86,7 +86,7 @@
     <details id="first-steps" class="first-steps panel mobile-only"><summary>第一次使用 · 如何获得测量记录</summary><p>手机用于查看记录，测量在采集设备端完成。</p><ol><li><strong>选对账号</strong><span>在树莓派终端选择与手机登录一致的本人账号。</span></li><li><strong>测量并上传</strong><span>在设备端完成测量、保存，再点击“上传并分析”。</span></li><li><strong>手机查看</strong><span>回到这里刷新，点开记录查看摘要和波形。</span></li></ol><p class="muted">没找到记录？先确认账号、上传状态和筛选条件。</p></details>
     <section id="mobile-devices" class="mobile-only" aria-labelledby="devices-heading"><div class="page-heading"><div><h1 id="devices-heading" tabindex="-1">设备</h1><p class="muted" id="devices-guide">在设备端测量，在手机查看进度。</p></div><button id="refresh-devices" class="button secondary" type="button">刷新状态</button></div><div class="health-actions" id="device-actions" hidden><button type="button" class="button primary" id="device-measure">发起测量</button><button type="button" class="button secondary" id="device-binding">管理模拟设备</button></div><p id="devices-feedback" class="muted" role="status">正在读取设备状态…</p><div id="device-list"></div><div class="panel device-guidance"><h2>设备连接排查</h2><ol><li>确认终端已开机并连接网络。</li><li>在设备屏幕查看采集程序是否运行。</li><li>确认本人账号已获设备授权。</li></ol><p>终端在线只表示正在上报，不代表电极接触或信号质量合格。</p><button id="device-help" class="button secondary" type="button">查看使用帮助</button></div></section>
     <section class="health-home" aria-labelledby="health-home-title"><div><p class="eyebrow">HEART HEALTH</p><h2 id="health-home-title">每一次测量，都有迹可循</h2><p id="health-capability">选择时长，连接设备，完成一次有记录的测量。</p></div><div class="health-actions"><button id="health-measure-open" class="button primary" type="button">开始测量</button><button id="health-trends-open" class="button secondary" type="button">日／月／年趋势</button><button id="open-studio" class="button secondary" type="button" hidden>案例回放</button></div></section>
-    <section id="personal-strip" hidden><div><strong id="virtual-name">模拟设备</strong><p id="virtual-state" class="muted"></p></div><div class="health-actions"><button type="button" class="button primary" id="live-resume" hidden>查看同步波形</button><a href="/pair" class="button secondary" id="pair-phone" target="_blank" rel="noopener" hidden>连接手机</a><button type="button" class="button secondary" id="virtual-manage">设备管理</button><button type="button" class="button secondary" id="studio-archive">云端归档</button><button type="button" class="button secondary" id="studio-storage">存储空间</button></div></section>
+    <section id="personal-strip" hidden><div><strong id="virtual-name">模拟设备</strong><p id="virtual-state" class="muted"></p></div><div class="health-actions"><button type="button" class="button primary" id="live-resume" hidden>查看同步波形</button><a href="/pair" class="button secondary" id="pair-phone" target="_blank" rel="noopener" hidden>连接手机</a><button type="button" class="button secondary" id="virtual-manage">设备管理</button><a class="button secondary" id="companion-start" href="/heartlife-connect" target="_blank" rel="noopener noreferrer" hidden>连接心伴</a><button type="button" class="button secondary" id="studio-archive">云端归档</button><button type="button" class="button secondary" id="studio-storage">存储空间</button></div></section>
     <div class="page-heading"><div><p class="eyebrow">DATA WORKSPACE</p><h1 id="records-heading" tabindex="-1">我的心电记录</h1><p class="muted">选择一次测量，查看波形、信号质量与分析结果。</p></div><div class="page-actions"><a id="records-tasks" class="button secondary" href="/tasks" hidden>任务中心</a><button id="filters-toggle" class="button secondary" aria-expanded="false" aria-controls="filter-panel">筛选记录</button><button id="refresh" class="button secondary" aria-label="刷新记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 2M4 16l2 2a7 7 0 0 0 12-1"/></svg><span>刷新记录</span></button></div></div>
     <div id="notice" class="notice" role="status" hidden></div>
     <section id="device-summary" class="panel device-card" aria-label="设备状态"><div><span class="eyebrow">采集终端</span><h2 id="device-state">尚未收到设备状态</h2></div><p id="device-signal" class="muted">设备状态与历史记录独立更新</p><span id="device-seen" class="small muted"></span><button id="open-devices" class="button secondary mobile-only" type="button">查看设备</button></section>

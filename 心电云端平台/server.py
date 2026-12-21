@@ -287,7 +287,10 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         if request.url.path.startswith('/api/'):
             public_update = request.method == 'GET' and request.url.path == '/api/updates'
             machine_route = (request.method, request.url.path) in MACHINE_ROUTES
-            if machine_route:
+            if studio and not local and getattr(app.state,'paired_life_port',None) and request.url.path.startswith('/api/v1/'):
+                # TLS pairing was checked above. HeartLife authenticates its own cookie and CSRF.
+                who={'kind':'paired_heartlife'}
+            elif machine_route:
                 # Dedicated grant routes never acquire general user/device identity.
                 try:
                     heartlife.require_client(request)

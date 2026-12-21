@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { dayFromLink, demoTarget, localRoot } from '../utils/ecgEntry'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ExternalLink, HeartPulse } from 'lucide-vue-next'
 import { apiRequest, ApiClientError } from '../api/client'
 import { sanitizeExternalHttpsUrl, useAuthStore } from '../stores/auth'
 import { formatLocalDateToday } from '../utils/format'
 import type { EcgLink, EcgPeriod, EcgSummary } from '../types/ecg'
+import DayJournal from '../components/common/DayJournal.vue'
 import PageHeader from '../components/common/PageHeader.vue'
 import HealthMetricCard from '../components/common/HealthMetricCard.vue'
 import EcgTrend from '../components/common/EcgTrend.vue'
@@ -28,6 +30,8 @@ const code = ref('')
 const consent = ref(false)
 const revokeDialog = ref(false)
 const period = ref<EcgPeriod>('day')
+const demo = ref(false)
+let firstVisit = true
 const anchor = ref(formatLocalDateToday(auth.user?.timezone))
 const periods: Array<{ value: EcgPeriod; label: string }> = [{ value: 'day', label: '日' }, { value: 'month', label: '月' }, { value: 'year', label: '年' }]
 let generation = 0
@@ -90,7 +94,7 @@ async function loadSummary() {
   summaryLoading.value = true
   try {
     const data = await apiRequest<EcgSummary>('/me/ecg/summary', {
-      signal: summaryController.signal, params: { period: period.value, anchor: anchor.value },
+      signal: summaryController.signal, params: { period: period.value, anchor: anchor.value, ...(demo.value ? { include_demo: true } : {}) },
     })
     if (isCurrent(ctx) && seq === summarySequence && linked.value) {
       summary.value = data
@@ -186,7 +190,7 @@ function reportUrl(raw: string | null | undefined) {
   try {
     const url = new URL(raw)
     const base = new URL(ecgUrl.value)
-    if (url.protocol !== 'https:' || url.origin !== base.origin || url.username || url.password) return null
+    if ((url.protocol !== 'https:' && !localRoot(ecgUrl.value)) || url.origin !== base.origin || url.username || url.password) return null
     return url.toString()
   } catch { return null }
 }
@@ -203,10 +207,25 @@ watch(() => auth.user?.id, () => {
   actionBusy.value = false
   loading.value = false
   period.value = 'day'
-  anchor.value = formatLocalDateToday(auth.user?.timezone)
-  if (auth.user) void loadLink()
+  const today = formatLocalDateToday(auth.user?.timezone)
+  anchor.value = firstVisit ? dayFromLink(today) : today
+  demo.value = firstVisit && new URLSearchParams(location.search).get('demo') === '1'
+  if (auth.user) { firstVisit = false; void loadLink() }
 }, { immediate: true, flush: 'sync' })
-onBeforeUnmount(stopRequests)
+function showMeasurement() {
+  demo.value = true
+  period.value = 'day'
+  anchor.value = formatLocalDateToday(auth.user?.timezone)
+  void loadSummary()
+}
+function resumeSummary() {
+  if (!document.hidden && linked.value && !actionBusy.value) void loadSummary()
+}
+onMounted(() => document.addEventListener('visibilitychange', resumeSummary))
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', resumeSummary)
+  stopRequests()
+})
 </script>
 
 <template>
@@ -256,8 +275,15 @@ onBeforeUnmount(stopRequests)
           </div>
           <button type="button" class="btn btn-secondary" :disabled="actionBusy" @click="revokeDialog = true">解除关联</button>
         </section>
-        <EcgMeasurementPanel :measurement-allowed="link.measurement_allowed === true" :ecg-url="ecgUrl" :connect-url="connectUrl" :authorization-expires-at="link.expires_at" @completed="loadSummary" />
+        <EcgMeasurementPanel :measurement-allowed="link.measurement_allowed === true" :ecg-url="ecgUrl" :connect-url="connectUrl" :authorization-expires-at="link.expires_at" @demo="showMeasurement" @completed="loadSummary" />
         <section class="hl-card stack-sm" aria-label="心电趋势筛选">
+          <div class="row-between">
+            <h2 class="section-title">我的记录与生活日记</h2>
+            <div class="row-wrap">
+              <RouterLink v-if="period === 'day' && anchor <= formatLocalDateToday(auth.user?.timezone)" :to="{ path: '/journal', query: { date: anchor } }" class="btn btn-soft">写当天日记</RouterLink>
+              <RouterLink to="/weekly-report" class="btn btn-soft">我的周报</RouterLink>
+            </div>
+          </div>
           <div class="row-between">
             <div class="row-wrap" role="group" aria-label="统计周期">
               <button v-for="item in periods" :key="item.value" type="button" class="pill" :class="{ 'pill-active': period === item.value }" :aria-pressed="period === item.value" @click="selectPeriod(item.value)">{{ item.label }}</button>
@@ -267,10 +293,32 @@ onBeforeUnmount(stopRequests)
           <div class="field ecg-date"><label for="ecg-date" class="field-label">{{ dateLabel }}</label>
             <input id="ecg-date" class="input" :type="dateInputType" :value="dateInputValue" :min="period === 'year' ? 1900 : undefined" :max="period === 'year' ? 2100 : undefined" @change="changeDate" />
           </div>
+          <DayJournal v-if="period === 'day' && summary?.demo_available && anchor <= formatLocalDateToday(auth.user?.timezone)" :day="anchor" />
         </section>
         <LoadingState v-if="summaryLoading" :count="2" />
         <ErrorState v-else-if="summaryError" title="心电摘要暂不可用" :message="summaryError" @retry="loadSummary" />
         <template v-else-if="summary">
+          <section v-if="summary.demo_available" class="hl-card stack-sm demo-records" aria-label="模拟测量摘要">
+            <div class="row-between">
+              <h2 class="section-title">模拟测量</h2>
+              <button type="button" class="btn btn-secondary btn-sm" :aria-pressed="demo" @click="demo = !demo; loadSummary()">{{ demo ? '收起演示记录' : '查看演示记录' }}</button>
+            </div>
+            <template v-if="demo">
+              <p class="text-sm hl-muted">{{ periodLabel }} · 最近 10 条合成信号，仅供演示，不计入个人实采统计或周报。</p>
+              <p v-if="!summary.demo_records?.length" class="hl-muted">所选时段没有已保存的模拟测量。</p>
+              <ul class="ecg-records">
+                <li v-for="r in summary.demo_records" :key="r.session_id" class="ecg-record stack-sm">
+                  <div class="row-between"><strong>{{ r.simulation === 'flat' ? '平直干扰' : '合成心电' }} · {{ timestamp(r.started_utc) }}</strong>
+                    <a v-if="demoTarget(ecgUrl, 'record', r.session_id, anchor)" :href="demoTarget(ecgUrl, 'record', r.session_id, anchor)!" referrerpolicy="no-referrer" class="btn btn-primary btn-sm">查看模拟报告</a>
+                  </div>
+                  <p>{{ r.interrupted ? '中断恢复 · ' : '' }}记录 {{ r.duration_s }} 秒，质量通过 {{ (r.quality * r.duration_s).toFixed(1) }} 秒（{{ (r.quality * 100).toFixed(1) }}%）</p>
+                  <progress :value="r.quality" max="1" aria-label="模拟信号质量通过率" />
+                  <p class="text-sm">{{ r.hr_mean == null ? '有效心搏不足，暂不显示心率。' : '模拟平均心率 ' + r.hr_mean.toFixed(1) + ' 次/分' }} · 尾号 {{ r.session_id.slice(-8) }}</p>
+                </li>
+              </ul>
+            </template>
+          </section>
+          <h2 v-if="summary.demo_available" class="section-title">个人实采统计</h2>
           <section class="grid-2" aria-label="本期心电统计">
             <HealthMetricCard label="测量记录" :value="summary.trends.total_records" unit="条" :subtext="periodLabel" />
             <HealthMetricCard label="累计采样时长" :value="summary.trends.total_duration_s" unit="秒" :subtext="periodLabel" />
@@ -300,6 +348,8 @@ onBeforeUnmount(stopRequests)
 </template>
 
 <style scoped>
+.demo-records { background: #f4faf7; border-color: #b7ddd1; }
+.demo-records progress { accent-color: #0f766e; width: 100%; height: 10px; }
 .ecg-page { min-width: 0; }
 p { margin: 0; }
 .ecg-date { max-width: 20rem; }

@@ -1,6 +1,7 @@
 """Assemble an isolated, synthetic-only course demo from the active Windows environment."""
 import argparse
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,65 @@ WEB = '心电云端平台'
 PI = '树莓派心电终端'
 
 
-def build(out):
+def copy_companion_ui(dist, target):
+    # Use the same root-based Vite bundle as the Android pairing build.
+    index = dist/'index.html'
+    if not index.is_file() or index.is_symlink() or (dist/'assets').is_symlink():
+        raise ValueError('缺少心伴前端或构建路径无效')
+    html = index.read_text(encoding='utf8')
+    if '/assets/index-' not in html or '/heartlife/assets/' in html:
+        raise ValueError('请按根路径构建心伴前端')
+    assets = target/'assets'
+    assets.mkdir(parents=True)
+    for src in (dist/'assets').iterdir():
+        if (src.is_file() and not src.is_symlink()
+                and re.fullmatch(r'[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)', src.name)):
+            shutil.copy2(src, assets/src.name)
+    for name in re.findall(r'(?:src|href)="/assets/([^"]+)"', html):
+        if name != Path(name).name or not (assets/name).is_file():
+            raise ValueError('心伴前端引用了缺失的资源')
+    shutil.copy2(index, target/'index.html')
+
+
+def include_companion(out, env, tracked):
+    dest = out/'heartlife'
+    packages = dest/'lib'
+    packages.mkdir(parents=True)
+    # Only runtime dependencies from the isolated HeartLife environment.
+    names = set(('_argon2_cffi_bindings _yaml _cffi_backend alembic annotated_types anyio argon2 '
+                 'certifi cffi click colorama dotenv fastapi greenlet h11 httpcore httptools httpx idna '
+                 'mako markupsafe packaging pycparser pydantic pydantic_core pydantic_settings '
+                 'sqlalchemy starlette tzdata typing_extensions uvicorn websockets yaml').split())
+    for src in (env/'Lib/site-packages').iterdir():
+        name = src.name.split('-')[0].split('.')[0].lower()
+        if name not in names or src.is_symlink():
+            continue
+        if src.is_dir():
+            shutil.copytree(src, packages/src.name, ignore=shutil.ignore_patterns(
+                '__pycache__', '*.pyc', 'tests', 'testing', '*.key', '*.pem', '*.pfx', '*.csv', '*.db'))
+        elif src.suffix in ('.py', '.pyd'):
+            shutil.copy2(src, packages/src.name)
+    import ssl
+    bundle = env/'Lib/site-packages/certifi/cacert.pem'
+    if b'PRIVATE KEY' in bundle.read_bytes() or not ssl.create_default_context(cafile=str(bundle)).get_ca_certs():
+        raise ValueError('Unexpected CA bundle')
+    shutil.copy2(bundle, packages/'certifi/cacert.pem')
+    for rel in tracked:
+        if rel.startswith(('heartlife/backend/app/', 'heartlife/backend/migrations/')) or rel in (
+                'heartlife/backend/course_local.py', 'heartlife/backend/alembic.ini'):
+            target = out/rel
+            target.parent.mkdir(exist_ok=True, parents=True)
+            shutil.copy2(ROOT/rel, target)
+    dist = ROOT/'heartlife'/'frontend'/'dist'
+    copy_companion_ui(dist, dest/'frontend'/'dist')
+    subprocess.run([out/'runtime/python.exe','-B','-X','utf8','-c',
+                    "import sys; from zoneinfo import ZoneInfo; ZoneInfo('Asia/Shanghai'); "
+                    "sys.path[:0]=['heartlife/lib','heartlife/backend']; "
+                    "from app.main import create_app; from argon2 import PasswordHasher; "
+                    "assert PasswordHasher().hash('test'); import httpx"],cwd=out,check=True)
+
+
+def build(out, heartlife_env=None):
     if sys.platform != 'win32' or sys.prefix == sys.base_prefix:
         raise RuntimeError('使用已安装课程依赖的 Windows 虚拟环境运行')
     out.mkdir(parents=True, exist_ok=False)
@@ -35,7 +94,6 @@ def build(out):
     # Keep the runtime policy intact, never copy an arbitrary PEM or key.
     distrust = base/'Lib/codex-rejected-cas.pem'
     if distrust.is_file() and distrust.name in (base/'Lib/ssl.py').read_text(encoding='utf-8'):
-        import re
         content = distrust.read_bytes()
         if not re.fullmatch(rb'-----BEGIN TRUSTED CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END TRUSTED CERTIFICATE-----\s*', content):
             raise ValueError('Unexpected content in the runtime CA distrust list')
@@ -79,7 +137,7 @@ def build(out):
                    or rel in (WEB+'/client-releases.json',WEB+'/启动课程汇报.cmd',WEB+'/离线备用.cmd')
                    or folder==PI and path.stem in ('contracts','signal_analysis','rpeak_detector',
                                                     'preprocessing','signal_quality','notch_filter')
-                   or folder==PI+'/cardioedge' and path.suffix in ('.py','.txt','.npz')
+                   or folder==PI+'/cardioedge' and (path.suffix in ('.py','.txt') or path.name=='portable_weights.npz')
                    or folder=='docs/algorithm-validation' and path.name in (
                        'classification-benchmark.json','qrs-comparison.json','report.json')
                    or rel=='docs/12月26日软件汇报.md')
@@ -88,11 +146,25 @@ def build(out):
         dest = out/path
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(ROOT/path,dest)
-    for label,flag in [('启动心电健康助手',''),('启动手机联测','--share'),('离线备用','--offline')]:
+    launchers = [('启动心电健康助手',''),('启动手机联测','--share'),('离线备用','--offline')]
+    intro = ''
+    if heartlife_env:
+        include_companion(out, heartlife_env, tracked)
+        launchers = [('启动心电健康助手','--heartlife'),('启动手机联测','--share --heartlife'),
+                     ('仅心电工作台',''),('离线备用','--offline')]
+        intro = ('心伴联测版 · 先完整解压到本地文件夹。\n'
+                 '推荐双击“启动心电健康助手.cmd”。手机一起看波形时改用“启动手机联测.cmd”，不要同时运行两个入口。\n'
+                 '① 电脑登录工作台并绑定模拟设备。点“连接心伴”，勾选摘要授权和测量授权，生成并复制一次性绑定码。\n'
+                 '② 点“打开心伴”，单独注册或登录心伴账号（密码至少 8 位，昵称选填）。粘贴绑定码，确认本人关联。\n'
+                 '③ 在心伴的“我的心电记录”选择模拟终端、平直干扰实验、1 分钟，点“开始测量”。\n'
+                 '④ 点“查看波形或提前结束”，约 30 秒结束。报告上点“返回心伴”，查看质量摘要、写当天日记。保存后点“当天心电记录”，可从“我的周报”核对生活记录和实采统计。\n'
+                 '⑤ 配对手机登录同一个电脑工作台账号，点“心伴日记与测量”，再登录同一心伴账号。安卓首页的心伴入口连接公网服务，不能读取本机日记。\n'
+                 '关闭命令窗口后重新启动请从新页面进入，旧网址会失效。心伴日记存放在 %LOCALAPPDATA%\\HeartLife-1226。请使用演示账号。\n\n')
+    for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',
             encoding='ascii',newline='\r\n')
-    (out/'使用说明.txt').write_text(
+    (out/'使用说明.txt').write_text(intro +
         '心电健康助手　|　电脑与手机共用一个工作台\n\n'
         '完整解压 Windows 压缩包。以下启动方式选一种即可。运行期间请保留命令窗口，退出时按 Ctrl+C。\n'
         '仅在电脑使用时，双击“启动心电健康助手.cmd”。\n'
@@ -108,7 +180,7 @@ def build(out):
         '云端启用后，可在云端工作台的“云端归档”中生成一次性连接码，5 分钟内粘贴到电脑工作台的“云端归档”，核对接收账号并确认。请勿投屏连接码。\n'
         '默认仅归档新模拟测量，历史测量需主动勾选。断网会自动重试，服务重启或登录过期后需重新授权。同一接收账号重连后会继续待传记录。两端的删除互不影响。\n'
         '若服务意外退出，重新启动后只保留上次确认的片段。手机暂时断网时电脑继续计时，可重新进入测量查看。\n'
-        '本包仅含合成信号，不能用于诊断。真实案例、账号和设备密钥均未打包。离线备用不共享账号。\n'
+        '模拟记录不进入个人实采趋势或心电周报。合成信号不做心搏分类，本包不能用于诊断。真实案例、账号和设备密钥均未打包。离线备用不共享账号。\n'
         '本机数据库位于 %LOCALAPPDATA%\\ECG-Workbench-1226。请勿在共享电脑上保留私人记录。\n',
         encoding='utf-8-sig')
     subprocess.run([runtime/'python.exe','-B','-X','utf8','-m','course','--check'],cwd=out,check=True)
@@ -117,8 +189,9 @@ def build(out):
                     "ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); "
                     "d=tempfile.TemporaryDirectory(); p=Pair('127.0.0.1',12345,d.name); "
                     "assert '<svg' in qr_svg(p.code); d.cleanup()"],cwd=out,check=True)
-    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.jks','.key','.csv','.env'}
-    if any(p.suffix.lower() in restricted and p!=runtime/'Lib'/distrust.name
+    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
+    if any((p.suffix.lower() in restricted or p.name.lower().startswith('.env')
+            or p.name.lower().endswith(('-wal','-shm','-journal'))) and p!=runtime/'Lib'/distrust.name and p!=out/'heartlife/lib/certifi/cacert.pem'
            for p in out.rglob('*') if p.is_file()):
         raise ValueError('发现不应分发的文件，请检查打包目录')
     if Path(str(out)+'.zip').exists(): raise FileExistsError(out)
@@ -128,4 +201,6 @@ def build(out):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('destination',type=Path)
-    build(parser.parse_args().destination.resolve())
+    parser.add_argument('--heartlife-env',type=Path,help='心伴专用 Python 3.12 虚拟环境')
+    args=parser.parse_args()
+    build(args.destination.resolve(),args.heartlife_env)

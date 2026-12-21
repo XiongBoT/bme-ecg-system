@@ -51,11 +51,11 @@ def delete_link(user: User = Depends(get_current_user), db: Session = Depends(ge
 
 
 @router.get("/summary")
-def get_summary(period: Literal["day", "month", "year"], anchor: date = Query(),
+def get_summary(period: Literal["day", "month", "year"], anchor: date = Query(), include_demo: bool = False,
                 user: User = Depends(get_current_user), db: Session = Depends(get_db),
                 settings: Settings = Depends(get_settings), clock: Clock = Depends(get_clock),
                 upstream: EcgClient = Depends(get_ecg_client)) -> dict:
-    return service.summary(db, user.id, period, anchor, settings, clock, upstream)
+    return service.summary(db, user.id, period, anchor, settings, clock, upstream, include_demo=include_demo)
 
 
 def _query(request: Request, allowed: set[str]) -> None:

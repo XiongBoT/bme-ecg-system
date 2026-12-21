@@ -35,6 +35,19 @@ beforeEach(() => {
 afterEach(() => { wrappers.splice(0).forEach((w) => w.unmount()); vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('explicitly authorized ECG measurement', () => {
+  it('starts the only virtual terminal with the selected source and keeps the request key', async () => {
+    const send = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+      if (options?.method === 'POST') return response({ ...envelope, measurement: { ...measurement(), simulation: 'flat' } }, 202)
+      return String(input).includes('/devices') ? response({ ...envelope, devices: [{ ...devices.devices[0], simulated: true }] }) : response({ ...envelope, measurements: [] })
+    })
+    const wrapper = await mountPanel()
+    await wrapper.get('#ecg-simulation').setValue('flat')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const post = send.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ device_id: 'pi-ready', simulation: 'flat', duration_s: 60 })
+    expect(wrapper.text()).toContain('模拟')
+  })
   it('keeps old read-only grants read-only without requesting device or measurement APIs', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     const wrapper = await mountPanel(false)

@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
-from health_routes import (MeasurementRequest, TREND_QUERY, create_measurement,
+from health_routes import (MeasurementRequest, TREND_QUERY, start_measurement, period_bounds,
                            public_measurement, read_trends, reconcile_measurements)
 
 
@@ -136,16 +136,51 @@ MEASUREMENT_MESSAGES = {
 }
 
 
+def demo_records(db, owner, period, anchor, offset):
+    start, end, _ = period_bounds(period, anchor, offset)
+    rows = db.execute("""SELECT s.id,s.metadata,s.sample_count FROM sessions s
+        LEFT JOIN session_details d ON d.session_id=s.id
+        WHERE s.owner_id=? AND s.complete=1 AND d.trashed_at IS NULL
+          AND json_extract(s.metadata,'$.source')='demo'
+          AND json_extract(s.metadata,'$.studio.kind') IN ('sim','flat')
+          AND json_extract(s.metadata,'$.studio.example')=0
+          AND (json_extract(s.metadata,'$.studio.device') IS NOT NULL
+               OR json_extract(s.metadata,'$.studio.archived')=1)
+          AND julianday(json_extract(s.metadata,'$.started_utc'))>=julianday(?)
+          AND julianday(json_extract(s.metadata,'$.started_utc'))<julianday(?)
+        ORDER BY julianday(json_extract(s.metadata,'$.started_utc')) DESC, s.id DESC LIMIT 10""",
+        (owner,start.isoformat(),end.isoformat()))
+    records = []
+    for row in rows:
+        meta = json.loads(row['metadata'])
+        studio = meta['studio']
+        records.append(dict(session_id=row['id'], started_utc=meta['started_utc'],
+            duration_s=round(row['sample_count']/360, 1), hr_mean=studio['rate'],
+            quality=studio['quality'], simulation=studio['kind'], interrupted=bool(studio.get('interrupted'))))
+    return records
+
+
 def bridge_measurement(db, workflow, owner_id, row):
     item = public_measurement(row)
     item['message'] = MEASUREMENT_MESSAGES.get(row['status'], '请到原心电工作台查看测量状态')
     item['report'] = {'model': 'not_started', 'physiology': 'not_started'}
+    control = db.execute('SELECT * FROM measurement_control WHERE mid=?', (row['id'],)).fetchone()
+    if control and control['simulation']:
+        item['simulation'] = control['simulation']
+        end = control['stop_at'] or time.time()
+        item['elapsed_s'] = min(row['duration_s'], max(0, int(end - (control['started'] or end))))
+        item['message'] = {'recording':'模拟测量中，可在工作台提前结束', 'uploading':'正在保存模拟片段',
+                           'completed':'模拟测量已结束', 'failed':'模拟任务未完成'}.get(row['status'], item['message'])
+        item['report'] = dict(model='ineligible', physiology='ineligible')
     # A device-provided session id is not evidence that a usable report exists.
     session = db.execute('''SELECT s.* FROM sessions s LEFT JOIN session_details d ON d.session_id=s.id
         WHERE s.id=? AND s.owner_id=? AND s.ingest_device_id=? AND s.complete=1 AND d.trashed_at IS NULL''',
                          (row['session_id'], owner_id, row['device_id'])).fetchone()
     if session is None:
         item['session_id'] = None
+        return item
+    if item.get('simulation'):
+        item['elapsed_s'] = round(session['sample_count']/360, 1)
         return item
     manifest = json.dumps([dict(chunk) for chunk in db.execute(
         'SELECT chunk_id,sha256,sample_count FROM chunks WHERE session_id=? ORDER BY chunk_id', (session['id'],))])
@@ -325,7 +360,7 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
     @app.get('/api/heartlife/summary')
     def summary(request: Request, period: Literal['day', 'month', 'year'],
                 anchor: str = Query(pattern=r'^\d{4}-\d{2}-\d{2}$'),
-                utc_offset_minutes: int = Query(default=480, ge=-720, le=840)):
+                utc_offset_minutes: int = Query(default=480, ge=-720, le=840), include_demo: bool = False):
         with closing(connect()) as db:
             # The grant and result share a read snapshot. No caller-supplied owner.
             db.execute('BEGIN')
@@ -345,7 +380,12 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
                 hr = (details.get('analysis_stats') or {}).get('hr')
                 recent.append(dict(session_id=row['id'], started_utc=meta['started_utc'],
                                    duration_s=round(row['sample_count']/360, 1), hr_mean=hr['mean'] if hr else None))
-            return envelope(grant, recent_records=recent, trends=trends)
+            result = envelope(grant, recent_records=recent, trends=trends)
+            if getattr(app.state, 'simulator', None):
+                result['demo_available'] = True
+                if include_demo:
+                    result['demo_records'] = demo_records(db, grant['owner_id'], period, anchor, utc_offset_minutes)
+            return result
 
     @app.get('/api/heartlife/devices')
     def available_devices(request: Request):
@@ -361,6 +401,14 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
             result, now = [], time.time()
             for row in rows:
                 devices.require_recipient(row['id'], grant['owner_id'], db)
+                simulator = getattr(app.state, 'simulator', None)
+                if simulator and row['legacy_shared'] and not row['seen']:
+                    continue  # Unconfigured legacy placeholder, not a bound terminal.
+                if simulator and simulator.ready(db, row['id'], grant['owner_id']):
+                    ready = row['id'] not in busy
+                    result.append(dict(device_id=row['id'], label=row['name'], simulated=True, online=True,
+                                       ready=ready, reason='模拟终端已就绪' if ready else '模拟测量进行中'))
+                    continue
                 info = json.loads(row['payload']) if row['payload'] else {}
                 online = row['seen'] is not None and now-row['seen'] <= 35
                 ready = online and info.get('state') == 'standby' and bool(info.get('remote_ready')) and row['id'] not in busy
@@ -374,7 +422,7 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
         with closing(connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             grant = bridge.require_grant(request, db, measurement=True)
-            row = create_measurement(db, devices, grant['owner_id'], payload)
+            row = start_measurement(app, db, devices, grant['owner_id'], payload)
             return envelope(grant, measurement=bridge_measurement(db, workflow, grant['owner_id'], row))
 
     @app.get('/api/heartlife/measurements')

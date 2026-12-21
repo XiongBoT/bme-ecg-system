@@ -17,7 +17,7 @@
     $('bridge-code-expiry').textContent=date(state.code_expires_at);
     $('bridge-code-scope').textContent=scope(state.code_measurement_allowed);
     $('bridge-generate').textContent=state.code?'重新生成绑定码':'生成一次性绑定码';
-    $('bridge-open').hidden=!state.url;if(state.url)$('bridge-open').href=state.url;else $('bridge-open').removeAttribute('href');
+    $('bridge-open').hidden=!state.url;if(state.url)$('bridge-open').href=state.url.replace(/\/$/,'')+'/ecg';else $('bridge-open').removeAttribute('href');
     $('bridge-revoke').hidden=!state.linked&&!state.code;
     for(const id of ['bridge-login-submit','bridge-generate','bridge-revoke','bridge-refresh'])$(id).disabled=busy;
     if(!state.user){$('bridge-consent').checked=false;$('bridge-measurement-consent').checked=false;}
