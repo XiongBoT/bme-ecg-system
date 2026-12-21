@@ -1,0 +1,295 @@
+'use strict';
+let data,summary,cases,planned=1800,mode='real',running=false,busy=false,startTime,playingId,
+    page='watch',tick=0,point=0,active=-1,limit=0,preview=true,saved=false,stamp='',expert=true;
+const pct=v=>fix(v*100,1)+'%';
+const item=(label,value,unit='',note='')=>`<div class="tile">${label}<strong>${value} <i>${unit}</i></strong><small>${note}</small></div>`;
+const table=(heads,rows)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
+function notice(msg=''){$('notice').hidden=!msg;$('notice').textContent=msg}
+async function api(path,method='GET'){
+  const r=await fetch('/api/'+path,{method,headers:{'X-ECG-Course':'1'}});
+  if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(typeof error.detail==='string'?error.detail:'本机服务暂时不可用')}
+  return r.json();
+}
+function lock(on){
+  busy=on;
+  $('kind').disabled=running||on;
+  document.querySelectorAll('[data-min]').forEach(b=>{
+    b.disabled=running||on||(mode==='real'&&b.dataset.min==='5');
+    b.classList.toggle('on',Number(b.dataset.min)*600===planned);
+  });
+  $('nav').querySelectorAll('button').forEach(b=>b.disabled=running||on||(b.dataset.page==='study'&&!data));
+  $('example').disabled=running||on||!data;
+  $('play').disabled=on;
+  $('play').textContent=on?'正在处理…':running?'结束并保存':data?'▶  开始回放':'重试载入';
+  $('play').classList.toggle('stop',running);
+}
+async function task(fn){
+  if(busy||running)return;
+  notice();lock(true);
+  try{await fn()}catch(e){notice(e.message+'。请检查启动窗口是否仍在运行。')}
+  finally{lock(false)}
+}
+function display(name){
+  page=name;
+  for(const el of document.querySelectorAll('main>section'))el.hidden=el.id!==page;
+  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('on',b.dataset.page===page));
+  window.scrollTo(0,0);
+}
+async function loadCase(){
+  mode=$('kind').value;
+  if(mode==='real'&&planned>1800)planned=1800;
+  data=summary=null;preview=true;saved=false;stamp='';
+  lock(true);
+  $('origin').textContent=cases[mode];
+  $('caseHint').textContent=mode==='real'?'原记录 3 分钟 · 不循环拼接':mode==='flat'?'合成信号 · 20–25 秒模拟平直':'合成信号 · 心率随时间变化';
+  $('advice').textContent='正在本机计算波形和心搏，请稍候…';
+  $('status').textContent='准备中';$('badge').textContent='正在载入';
+  for(const id of ['bpm','rr','count','quality','classified','clock'])$(id).textContent='—';
+  for(const id of ['raw','clean','spark','track'])surface(id);
+  $('trackHint').textContent='正在准备波形与检测结果…';$('progress').value=0;$('total').textContent=clock(planned/10);
+  data=await api(`case/${mode}/${planned}`);
+  summary=data;tick=Math.min(data.ticks,150);playingId=crypto.randomUUID();
+  drawWatch();
+}
+function drawWatch(){
+  if(!data)return;
+  const n=data.frames.length,k=clamp(tick,1,n),frame=data.frames[k-1],s=frame[0];
+  const endSample=running?clamp(Math.floor((performance.now()-startTime)*.36),0,n*36):tick*36;
+  const len=Number($('scale').value)*360,start=Math.max(0,endSample-len),end=start+len;
+  const visible=$('showR').checked?data.peaks.filter(p=>p.seen<=endSample):[];
+  if(expert)drawWave('raw',data.raw,start,end,[],blue,-1,endSample);
+  drawWave('clean',data.filtered,start,end,visible,teal,-1,endSample);
+  $('badge').textContent=preview?'片段预览':running?'回放中 · 1×':'回放结束';
+  $('clock').textContent=clock(tick/10);$('total').textContent=clock(n/10);
+  $('progress').value=tick/n;
+  $('status').textContent=stateText[s]||'等待信号';
+  $('bpm').textContent=fix(frame[1],0);
+  $('rr').innerHTML=fix(frame[2],0)+' <i>ms</i>';
+  $('count').textContent=frame[4];$('quality').textContent=pct(frame[3]/(k*36));
+  $('classified').textContent=data.kind==='real'?frame[5]:'—';
+  $('advice').textContent=s==='flat'?'信号平直，已暂停心率显示。恢复后将重新积累心搏。':
+    s==='recovering'?'干扰结束，等待连续稳定的信号。':s!=='good'?'正在检查信号质量，尚不能显示心率。':
+    data.kind!=='real'?'合成案例仅演示波形与心率，未进入分类模型。':
+    frame[5]?'已启用 CardioEdgeAI 逐搏分类。结果仅供研究。':'正积累相邻心搏和分类所需的上下文。';
+  $('trackHint').textContent=preview?'预览前 15 秒 · 点击开始后从头回放':`质量通过 ${fix(frame[3]/360)} 秒 · 已播放 ${fix(tick/10)} 秒`;
+  drawTrack('track',data.frames,tick);spark(data.frames,tick);
+}
+let lastPaint=0, deadlineTimer;
+function animate(now){
+  if(!running)return;
+  if(now-lastPaint>=30){
+    tick=clamp(Math.floor((now-startTime)/100),0,data.ticks);drawWatch();lastPaint=now;
+    if(tick>=data.ticks){finish();return}
+  }
+  requestAnimationFrame(animate);
+}
+async function saveReport(){
+  $('save').disabled=true;
+  try{
+    summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`,'POST');
+    saved=true;stamp=new Date().toLocaleString();$('save').textContent='已保存';
+  }finally{$('save').disabled=saved}
+}
+function finish(){
+  if(!running)return;
+  clearTimeout(deadlineTimer);
+  running=false;tick=clamp(Math.floor((performance.now()-startTime)/100),1,data.ticks);limit=tick;
+  drawWatch();
+  task(async()=>{
+    summary=limit===data.ticks?data:await api(`summary/${data.kind}/${limit}`);
+    openReport();
+    await saveReport();
+  });
+}
+function play(){
+  if(!data)return task(loadCase);
+  if(running)return finish();
+  running=true;preview=false;saved=false;stamp='';playingId=crypto.randomUUID();tick=0;summary=data;
+  notice();lock(false);startTime=performance.now();requestAnimationFrame(animate);
+  // Animation frames can pause when switching slides. Also check the deadline
+  // from a timer so a background page can finish without waiting for a repaint.
+  function due(){
+    if(!running)return;
+    const remaining=startTime+data.ticks*100-performance.now();
+    if(remaining<=0)finish();
+    else deadlineTimer=setTimeout(due,Math.ceil(remaining));
+  }
+  due();
+}
+function openReport(){
+  display('study');limit=summary.ticks;
+  $('save').textContent=saved?'已保存':'保存到演示记录';$('save').disabled=saved;
+  $('subtitle').textContent=`${cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
+  const s=summary,rr=s.stats,beats=s.peaks,real=data.kind==='real',ct=s.counts;
+  $('summary').innerHTML=item('平均心率',fix(rr.mean_rate_bpm),'bpm',`平滑范围 ${fix(s.low,0)} – ${fix(s.high,0)} bpm`)+
+    item('质量通过率',pct(s.quality),'',`通过 ${fix(s.quality*limit/10)} 秒 · 含预热限制`)+
+    item('检出 R 峰',beats.length,'个',`有效 RR 间期 ${rr.intervals} 个`)+
+    item('完成模型分类',real?ct.N+ct.S+ct.V:'—',real?'搏':'',real?`N ${ct.N}　S ${ct.S}　V ${ct.V}`:'合成数据不分类');
+  const missing=Object.entries(beats.reduce((acc,p)=>{if(p.reason)acc[p.reason]=(acc[p.reason]||0)+1;return acc},{}))
+    .map(([reason,count])=>reason+' '+count+' 搏').join('，');
+  $('classes').innerHTML=real?`<b>心搏关联</b>　${s.matched} 搏已匹配 · ${beats.length-s.matched} 搏无对应分类 · 模型主动拒绝 ${s.rejected} 搏。分类需要连续上下文和后续心搏，${missing||"记录首尾可能无输出"}。两条路径按 ±50 ms 一对一关联。`:'合成案例不参与模型分类。';
+  $('end').textContent=clock(limit/10);$('seek').max=limit*36-1;
+  $('explain').innerHTML=`<b>如何理解本次结果</b><br>360 Hz · 0.5 Hz 高通 → 50 Hz 陷波 → 40 Hz 低通。独立纵轴按窗口缩放，数值为 ADC 计数，未经电极电压标定。<br>通过率按质量合格且完成预热的采样点数计算。心率按有效 RR 总时长加权，平滑曲线采用最近最多 5 个有效间期的中位数。信号不可用时停止统计。<br>${real?'CardioEdgeAI 的 N 类包含束支阻滞，不代表临床正常。S、V 结果需复核。':'合成信号的滤波曲线用于教学，检测采用项目原有模拟路径。'} RR 变化仅描述这一段记录，未确认正常搏，不能用来评定健康等级。`;
+  active=beats.findIndex(p=>p.model);
+  if(active<0&&beats.length)active=Math.min(3,beats.length-1);
+  point=active>=0?beats[active].r:0;
+  drawReport();
+}
+function drawReport(){
+  if(!summary)return;
+  inspect();
+  const s=summary,rr=s.stats;
+  const rates=s.peaks.map(p=>p.rr?[p.r/360,60000/p.rr]:null);
+  const smooth=data.frames.slice(0,limit).map((f,i)=>f[1]==null?null:[i/10,f[1]]);
+  chart('rate',[[blue,rates],[teal,smooth]],limit/10,t=>fix(t,0)+'s');
+  $('variation').innerHTML=`<b style="color:${blue}">逐搏</b>　<b style="color:${teal}">平滑</b>　点击曲线定位心搏<br>平均 RR ${fix(rr.mean_ms)} ms · SDRR ${fix(rr.sdrr_ms)} ms<br>相邻 RR 差值均方根 ${fix(rr.rmssd_ms)} ms · ${rr.successive_pairs} 对`;
+  const sp=s.spectrum;
+  chart('power',sp?[[blue,sp.raw.map((v,i)=>[i/4,v])],[teal,sp.filtered.map((v,i)=>[i/4,v])]]:[],100,t=>t+'Hz');
+  $('powerText').innerHTML=sp?`<b style="color:${blue}">原始</b>　<b style="color:${teal}">滤波后</b>　Welch 功率谱 · dB/Hz<br>49–51 Hz 频带功率变化 <b>${fix(sp.change,2)} dB</b><br>去掉预热 2 秒，4 秒窗，50% 重叠。`:'至少需要 6 秒记录才能计算完整的频谱窗口。';
+}
+let windowVersion=0;
+async function showDecision(){
+  const id=++windowVersion,beat=summary?.peaks[active];
+  if(!$('decision').open)return;
+  $('steps').hidden=true;
+  if(!beat){$('algorithm').textContent='请选择带有 R 峰的区间。';return}
+  const kind=data.kind;
+  $('algorithm').textContent='正在复算检测窗口…';
+  try{
+    const w=await api(`window/${kind}/${limit}/${beat.r}`);
+    if(id!==windowVersion)return;
+    const t=(beat.r-w.start)/360,end=(w.qrs.length-1)/360;
+    const line=vs=>vs.map((v,i)=>[i/360,v]);
+    const label=v=>fix(v+w.start/360,1)+'s';
+    $('steps').hidden=false;
+    $('algorithm').textContent=`第 ${active+1} 搏 · 确认窗口 ${label(0)} 至 ${label(end)}。带通后平方并进行约 80 ms 移动平均，红线为能量阈值 ${fix(w.threshold,0)}，橙线为局部搜索后确定的 R 峰位置。`;
+    chart('qrs',[[blue,line(w.qrs)]],end,label,false,t);
+    chart('energy',[[teal,line(w.energy)],[red,[[0,w.threshold],[end,w.threshold]]]],end,label,false,t);
+  }catch(e){if(id===windowVersion)$('algorithm').textContent=e.message}
+}
+$('decision').ontoggle=showDecision;
+function inspect(){
+  showDecision();
+  const peaks=summary.peaks,beat=peaks[active],stage=$('stage').value;
+  const n=limit*36,size=Math.min(n,1800),start=clamp(point-Math.floor(size/2),0,n-size);
+  $('seek').value=point;
+  $('stageLabel').textContent=$('stage').selectedOptions[0].textContent+' · 检测路径 R 峰';
+  drawWave('before',data.raw,start,start+size,[],blue);
+  drawWave('after',data[stage],start,start+size,peaks,teal,beat?.r);
+  drawTrack('qbar',data.frames.slice(0,limit),limit);
+  const frame=data.frames[Math.min(limit-1,Math.floor(point/36))];
+  $('loc').textContent=`${fix(point/360,2)} s · ${stateText[frame[0]]||'评估中'}　点击波形选择心搏，点击下方色带查看质量区间。`;
+  $('prev').disabled=active<=0;$('next').disabled=active>=peaks.length-1;
+  $('beatnum').textContent=beat?`第 ${active+1} / ${peaks.length} 搏`:'选中区间';
+  const pair=(name,v)=>`<div class="row"><span>${name}</span><b>${v}</b></div>`;
+  if(!beat){$('details').innerHTML='<p>此处未选中心搏。可点击 R 峰标记或切换到下一搏。</p>';return}
+  const m=beat.model;
+  $('details').innerHTML=pair('R 峰位置',fix(beat.r/360,3)+' s')+pair('RR 间期',fix(beat.rr,1)+' ms')+
+    pair('逐搏心率',fix(60000/beat.rr,1)+' bpm')+(m?
+    `<div class="big">${m.label} 类</div><p>模型输出分数 · 非诊断概率</p>`+
+    ['N','S','V'].map(l=>pair(l,fix(m.scores[l],3))).join('')+
+    `<p>模型定位 ${fix(m.r/360,3)} s · 信号等待 ${fix(m.latency,0)} ms</p>`:
+    `<p>${data.kind==='real'?(beat.reason||'未匹配到分类输出'):'合成数据不分类。'}</p>`);
+}
+function selectPoint(n,snap){
+  point=clamp(Math.round(n),0,limit*36-1);
+  let delta=Infinity;active=-1;
+  summary.peaks.forEach((p,i)=>{const d=Math.abs(p.r-point);if(d<delta){delta=d;active=i}});
+  if(delta>(snap?230:160))active=-1;
+  if(snap&&active>=0)point=summary.peaks[active].r;
+  inspect();
+}
+function moveBeat(dir){
+  const i=active>=0?active+dir:summary.peaks.findIndex(p=>p.r>=point);
+  if(summary.peaks[i])selectPoint(summary.peaks[i].r,true);
+}
+let historyRows=[];
+function drawTrend(){
+  const list=historyRows.slice(0,12).reverse();
+  chart('trend',[[teal,list.map((r,i)=>r.rate==null?null:[i+1,r.rate])]],Math.max(1,list.length),t=>Number.isInteger(t)&&t>0?'#'+t:'',true);
+}
+async function history(){
+  historyRows=await api('history');
+  display('history');drawTrend();
+  $('rows').innerHTML=historyRows.length?table(['演示时间','案例','时长','质量通过率','平均心率','操作'],
+    historyRows.map((r,i)=>[new Date(r.stamp).toLocaleString(),cases[r.kind],
+      fix(r.ticks/10)+' 秒'+(r.ticks<r.planned?' · 提前结束':''),pct(r.quality),fix(r.rate)+' bpm',
+      `<button data-open="${i}">查看报告</button><button data-delete="${i}">删除</button>`])):
+    '<p>尚无演示记录。完成回放后将自动保存在本机。</p>';
+}
+async function bench(){
+  const b=await api('benchmark'),s=b.scores,c=s.end_to_end,q=b.qrs.current.qrs_150ms;
+  const acc=n=>fix(n*100,2)+'%';
+  display('bench');
+  $('evidence').innerHTML='<div class="summary">'+item('QRS 检测 F1',acc(q.f1),'',b.qrsN+' 条全长记录 · ±150 ms')+
+    item('分类宏平均 F1',acc(c.macro_f1),'',b.clsN+' 条全长记录 · 实际链路')+item('分类目标覆盖率',acc(s.target_coverage),'','含未输出目标心搏')+
+    item('S 类 F1',acc(c.f1[1]),'','该类别需要重点复核')+'</div>'+
+    '<article class="card"><h2>QRS 检测对比</h2>'+table(['算法','正确检出','误检','漏检','F1 · ±150 ms','F1 · ±50 ms'],
+    Object.entries(b.qrs).map(([k,v])=>[{current:'现有算法 + 质量检查',xqrs:'XQRS',fastnvg:'FastNVG'}[k]||k,v.qrs_150ms.tp,v.qrs_150ms.fp,v.qrs_150ms.fn,acc(v.qrs_150ms.f1),acc(v.qrs_50ms.f1)]))+
+    '<p>现有算法分块处理，另两种方法整段输入。三条路径的预处理和质量筛选不同。</p></article>'+
+    '<article class="card"><h2>心搏分类 · 端到端混淆矩阵</h2>'+table(['参考类别','预测 N','预测 S','预测 V','未输出','召回率','F1'],
+    s.labels.map((l,i)=>[l,...s.confusion[i],s.unclassified_target_beats[i],acc(c.recall[i]),acc(c.f1[i])]))+
+    '<p>行表示参考标注，列表示模型输出。以 ±150 ms 一对一匹配，F1 统计还计入未匹配及范围外的预测。公开数据评估不代表本机实采记录的准确率。</p></article>'+
+    '<article class="card"><details><summary>早期短片段评测 · 10 条 × 5 分钟 · F1 '+acc(b.pilot.f1)+'</summary>'+
+    table(['记录','正确检出','误检','漏检','F1'],b.pilotRows.map(([r,v])=>[r,v.tp,v.fp,v.fn,acc(v.f1)]))+
+    '<p>这组短片段中的 50 次误检均来自 207 号记录。与上方全长评测分别统计。</p></details></article>';
+}
+async function go(name){
+  if(name==='history')return history();
+  if(name==='bench')return bench();
+  if(name==='study'&&summary){openReport();return}
+  display('watch');
+  if(!data||data.ticks!==planned||data.kind!==mode||saved||!preview)await loadCase();
+  else drawWatch();
+}
+$('rows').onclick=e=>task(async()=>{
+  const el=e.target.dataset;
+  if(el.delete!==undefined){
+    const r=historyRows[+el.delete];
+    if(confirm('仅删除本机这条演示记录？原始案例文件将保留。')){
+      await api('history/'+r.id,'DELETE');
+      if(playingId===r.id){saved=false;playingId=crypto.randomUUID()}
+      await history();
+    }
+  }else if(el.open!==undefined){
+    const r=historyRows[+el.open];
+    const d=await api(`case/${r.kind}/${r.ticks}?fingerprint=${r.fingerprint}`);
+    data=summary=d;planned=r.planned;mode=r.kind;$('kind').value=mode;
+    playingId=r.id;saved=true;stamp=new Date(r.stamp).toLocaleString();preview=false;openReport();
+  }
+});
+$('nav').onclick=e=>{if(e.target.dataset.page)task(()=>go(e.target.dataset.page))};
+$('kind').onchange=()=>task(loadCase);
+$('duration').onclick=e=>{if(e.target.dataset.min)task(()=>{planned=Number(e.target.dataset.min)*600;return loadCase()})};
+$('play').onclick=play;
+$('example').onclick=()=>task(()=>{summary=data;playingId=crypto.randomUUID();saved=false;preview=true;stamp='';openReport()});
+$('save').onclick=()=>task(saveReport);
+$('back').onclick=$('again').onclick=()=>task(()=>go('watch'));
+$('print').onclick=()=>window.print();
+$('full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{notice('请使用 F11 切换全屏。')}};
+document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'};
+$('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
+$('expert').textContent='切换简洁视图';
+$('scale').onchange=$('showR').onchange=drawWatch;
+$('stage').onchange=inspect;
+$('seek').oninput=e=>selectPoint(+e.target.value,false);
+$('prev').onclick=()=>moveBeat(-1);$('next').onclick=()=>moveBeat(1);
+$('qbar').onclick=e=>selectPoint(pointer(e)*limit*36,false);
+$('rate').onclick=e=>selectPoint(pointer(e,39,13)*limit*36,true);
+$('before').onclick=$('after').onclick=e=>{
+  const n=limit*36,size=Math.min(n,1800);
+  selectPoint(clamp(point-Math.floor(size/2),0,n-size)+pointer(e,41,12)*size,true);
+};
+function redraw(){
+  if(page==='watch')drawWatch();
+  if(page==='study')drawReport();
+  if(page==='history')drawTrend();
+}
+window.onresize=window.onbeforeprint=window.onafterprint=redraw;
+task(async()=>{
+  const options=await api('options');
+  cases=options.cases;
+  $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  if(!options.real){$('kind').value='sim';notice('本机没有配套实采文件，已进入合成演示。')}
+  await loadCase();
+});
