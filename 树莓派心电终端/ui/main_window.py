@@ -184,6 +184,7 @@ class MainWindow:
         self.cloud_owner_name = '未分配'
         self._show_next_summary = False
         self._summary_session = None
+        self._upload_owner = None
         if isinstance(getattr(controller, "data_dir", None), (str, Path)):
             from cloud.service import CloudService
             self.cloud = CloudService(controller.data_dir, controller=controller)
@@ -535,7 +536,8 @@ class MainWindow:
 
     def show_measurement_summary(self,session_id):
         from ui.measurement import show_summary
-        show_summary(self,session_id)
+        selected,self._upload_owner=self._upload_owner,None
+        show_summary(self,session_id,selected)
 
     def start(self, duration=None, _owner_checked=False):
         if self._closing or self._action_pending or self._last_snapshot.get("running"):

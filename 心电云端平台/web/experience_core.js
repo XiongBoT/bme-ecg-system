@@ -15,6 +15,7 @@
     if(record.upload_status!=='complete')return {...info,title:'记录尚未上传完成',next:'请在采集终端等待或重试上传，完成后刷新这里。已收到的数据仍可查看。'};
     if(record.source_status!=='complete')return {...info,tone:'attention',title:'上传完成，采集完整性需核对',next:'上传成功不代表采集完整。保留这条记录，检查设备后再测量。'};
     if(!record.sample_count)return {...info,tone:'attention',title:'未收到采样数据',next:'请在设备端检查连接并重新测量；没有数据不能判断结果正常。'};
+    if(record.studio)return {...info,title:record.studio.ticks<record.studio.planned?'回放提前结束，已保存':'回放已完成',next:'记录已归入当前账号。查看专业分析可逐搏定位，演示结果不计入个人趋势。'};
     if(record.source!=='serial')return {...info,title:'演示或回放记录',next:'此记录不作为本次人体测量结果。实际测量需在终端确认实采模式。'};
     const results=[classification,physiology],known=results.filter(Boolean);
     if(known.some(r=>r.analysis_status==='unavailable'))return {...info,title:'记录已上传，分析状态读取失败',next:'请重试读取结果。下方分别显示两个分析任务的状态。'};

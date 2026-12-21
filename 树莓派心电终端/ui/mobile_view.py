@@ -14,7 +14,7 @@ def show_mobile(view, sid, owner_name):
     dialog.title('手机查看'); view._place_dialog(dialog, 640, 350)
     frame = ttk.Frame(dialog, padding=18); frame.pack(fill='both', expand=True)
     ttk.Label(frame, text='在手机查看本次记录', font=(view.family,16,'bold')).pack(anchor='w')
-    ttk.Label(frame, text='1. 在测量总结中点击“上传并分析”，等待上传确认。\n'
+    ttk.Label(frame, text='1. 查看上传状态。未自动上传时，点击“上传并分析”。\n'
         '2. 手机浏览器打开下方网址，用本次记录所属账号登录。\n'
         '3. 点击“刷新记录”，按下方记录编号选择本次测量。',
         wraplength=590, justify='left').pack(anchor='w',pady=14)

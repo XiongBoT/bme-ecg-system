@@ -3,12 +3,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,"><title>心电健康助手 · 本地演示</title>
 <link rel="stylesheet" href="/assets/studio.css">
-<script defer src="/assets/plots.js"></script><script defer src="/assets/studio.js"></script>
+<script type="module" src="/assets/standalone.js"></script>
 </head><body>
 <header><div class="bar">
 <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#086b62"/><path d="M5 21H12L16 11L22 30L27 17L30 21H35" fill="none" stroke="white" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>心电健康助手</div>
 <nav id="nav"><button data-page="watch" class="on">心电回放</button><button data-page="study">专业分析</button><button data-page="history">演示记录</button><button data-page="bench">算法验证</button></nav>
-<span class="local">本机演示</span>
+<button id="closeStudio" hidden>返回我的记录</button><span id="localLabel" class="local">本机演示</span>
 </div></header>
 <main>
 <div id="notice" role="alert" hidden></div>
@@ -42,6 +42,7 @@
 <section id="study" hidden>
 <div class="heading"><div><small>ECG &nbsp;/&nbsp; 02 &nbsp; 记录详情</small><h1>心电回放报告</h1><div id="subtitle"></div></div>
 <div class="actions"><button id="back">返回回放</button><button id="save">保存到演示记录</button><button class="primary" id="print">打印 / PDF</button></div></div>
+<div id="personal-result" role="status"></div>
 <div id="summary" class="summary"></div>
 <article class="card review">
 <div class="row"><h2>波形与心搏定位</h2><select id="stage" aria-label="滤波阶段"><option value="filtered">完整滤波 · 40 Hz 低通后</option><option value="hp">第 1 步 · 0.5 Hz 高通后</option><option value="notch">第 2 步 · 50 Hz 陷波后</option></select></div>

@@ -36,7 +36,7 @@ var HealthAssistant=(()=>{
     try{const response=await fetch('/health',{cache:'no-store'});if(!response.ok)throw new Error('服务状态未读取成功');const health=await response.json();if(!current(epoch))return;support=health.health_assistant_version>=1;}
     catch(_){if(!current(epoch))return;support=false;}
     measurementControls();clearInterval(timer);
-    setText('health-capability',support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
+    setText('health-capability',typeof state!=='undefined' && state.studio?'回放历史或合成信号，查看分析过程。设备实采单独计入个人趋势。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
     if(support)loadTasks();
     timer=setInterval(()=>{if(!current(epoch)||document.hidden)return;if($('measurement-dialog').open)loadTasks();if(Date.now()-lastRefresh>prefs.refreshSeconds*1000){lastRefresh=Date.now();if($('trends-dialog').open)loadTrends();}},3000);
   }
@@ -47,7 +47,8 @@ var HealthAssistant=(()=>{
     setText('trends-feedback','正在读取趋势…');
     try{
       const offset=-new Date(anchor+'T12:00:00').getTimezoneOffset();
-      const payload=await(await api('/api/records/trends?'+new URLSearchParams({period,anchor,utc_offset_minutes:offset}))).json();
+      const demo=state.studio&&$('trend-source').value==='demo';
+      const payload=await(await api((demo?'/api/studio/trends?':'/api/records/trends?')+new URLSearchParams({period,anchor,utc_offset_minutes:offset}))).json();
       if(!current(epoch)||ticket!==revision)return;trend=payload;paintTrend();
       setText('trends-feedback',payload.note+' 时区 UTC'+(offset>=0?'+':'')+(offset/60)+'。');
     }catch(e){if(current(epoch)&&ticket===revision){trend=null;$('health-chart').replaceChildren();$('trend-table-body').replaceChildren();setText('trend-total','—');setText('trend-duration','—');setText('trends-feedback','统计未读取成功：'+e.message);}}
@@ -127,6 +128,7 @@ var HealthAssistant=(()=>{
   $('health-trends-open').onclick=()=>{$('trends-dialog').showModal();loadTrends();};$('health-measure-open').onclick=openMeasurement;$('app-preferences').onclick=openPreferences;
   for(const name of ['trends','measurement','preferences'])$(name+'-close').onclick=()=>$(name+'-dialog').close();
   for(const button of document.querySelectorAll('[data-trend-period]'))button.onclick=()=>{period=button.dataset.trendPeriod;for(const b of document.querySelectorAll('[data-trend-period]'))b.setAttribute('aria-pressed',String(b===button));loadTrends();};
+  if($('trend-source'))$('trend-source').onchange=()=>{trend=null;$('health-chart').replaceChildren();$('trend-table-body').replaceChildren();for(const id of ['trend-duration','trend-total'])setText(id,'—');loadTrends()};
   $('trend-anchor').value=core.day();$('trend-anchor').onchange=loadTrends;$('trend-metric').onchange=paintTrend;$('trends-refresh').onclick=loadTrends;
   $('measurement-form').onsubmit=startMeasurement;$('measurement-reload').onclick=loadDevices;
   $('measurement-dialog').addEventListener('close',()=>{deviceRevision++;});

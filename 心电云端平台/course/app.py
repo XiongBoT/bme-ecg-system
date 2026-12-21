@@ -63,7 +63,7 @@ def create_app(folder=None):
 
     @app.get('/assets/{name}')
     def asset(name: str):
-        if name not in ('studio.css','studio.js','plots.js'):
+        if name not in ('studio.css','studio.js','plots.js','standalone.js'):
             raise HTTPException(404)
         return FileResponse(ASSETS / name)
 

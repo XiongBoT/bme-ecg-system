@@ -17,6 +17,7 @@ from signal_quality import SignalQualityGate
 from preprocessing import RealECGPreprocessor, WARMUP_SAMPLES
 from cardioedge.stream import StreamingClassifier
 from research.physiology import interval_statistics
+sys.path.pop(0)
 
 BLOCK = 36
 CASES = {'real': '历史实采回放', 'flat': '平直干扰实验', 'sim': '合成心电'}
@@ -24,6 +25,8 @@ SOURCE = Path('阶段产出A_三分钟采集_20261029/交付内容/data/raw-firs
 
 
 def source_path():
+    if (ROOT/'runtime/python.exe').is_file():
+        return None
     # In a checkout under work/dec26 the private file stays in the parent project.
     for base in (ROOT, ROOT.parent.parent if ROOT.parent.name == 'work' else ROOT):
         if (base / SOURCE).is_file():
@@ -48,9 +51,9 @@ def read_signal(path):
     return np.array(values), float(rows[0]['vref_v'])
 
 
-def synthetic():
+def synthetic(bpm=74):
     t = np.arange(FS*300)/FS
-    phase = (np.cumsum(74 + 7*np.sin(2*np.pi*t/24)) / (60*FS)) % 1
+    phase = (np.cumsum(bpm + 7*np.sin(2*np.pi*t/24)) / (60*FS)) % 1
     def pulse(center, width):
         return np.exp(-0.5*((phase-center)/width)**2)
     x = (2048 + 62*pulse(.14,.028) - 95*pulse(.26,.011) + 665*pulse(.30,.012)
@@ -127,7 +130,7 @@ def process(kind, raw, vref):
     frames, peaks, results, rejected = [], [], [], []
     cumulative = quality.cumsum()
     for i in range(0, len(raw), BLOCK):
-        stop = i + BLOCK
+        stop = min(i + BLOCK, len(raw))
         pts = tuple(SamplePoint(j, 0, j, j % 256, int(raw[j]), 0, 0 if real else 1)
                     for j in range(i, stop))
         batch = SampleBatch('course', 'replay' if real else 'demo', pts, stop/FS, '')
@@ -141,7 +144,7 @@ def process(kind, raw, vref):
                             for r in model.take_rejections())
         frames.append([a['signal_state'], a['hr'], a['rr_ms'], int(cumulative[stop-1]),
                        len(peaks), len(results)])
-    return dict(kind=kind, detector=analyzer.detector, raw=raw, filtered=filtered, frames=frames, peaks=peaks,
+    return dict(kind=kind, vref=vref, detector=analyzer.detector, raw=raw, filtered=filtered, frames=frames, peaks=peaks,
                 results=results, rejected=rejected,
                 candidates=sorted(model.candidates, key=lambda p:p['r']) if model else [],
                 fingerprint=hashlib.sha256(raw.astype('<i4').tobytes()).hexdigest())
@@ -176,7 +179,7 @@ def spectrum(raw, filtered):
 def report(data, ticks):
     if not 1 <= ticks <= len(data['frames']):
         raise ValueError('回放时长超出范围')
-    n = ticks * BLOCK
+    n = min(ticks * BLOCK, len(data['raw']))
     frames = data['frames'][:ticks]
     raw, filtered = data['raw'][:n], data['filtered'][:n]
     peaks = [p.copy() for p in data['peaks'] if p['seen'] <= n]

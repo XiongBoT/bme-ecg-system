@@ -1,5 +1,5 @@
 'use strict';
-const $=id=>document.getElementById(id);
+export function bindPlots($){
 const blue='#466bb6', teal='#008776', red='#ce573f';
 const fix=(n,p=1)=>Number.isFinite(n)?n.toFixed(p):'—';
 const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -83,4 +83,6 @@ function spark(frames,k){
 }
 function pointer(e,left=0,right=0){
   return clamp((e.offsetX-left)/(e.currentTarget.clientWidth-left-right),0,1);
+}
+return {blue,teal,red,fix,clock,clamp,stateText,surface,chart,drawWave,drawTrack,spark,pointer};
 }

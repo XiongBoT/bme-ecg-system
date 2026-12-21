@@ -1,5 +1,5 @@
 *{box-sizing:border-box}
-:root{--ink:#112d3b;--mint:#086b62;--sky:#4168b6;--soft:#617582;--line:#dbe5e9;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#f1f6f8}
+:host,:root{--ink:#112d3b;--mint:#086b62;--sky:#4168b6;--soft:#617582;--line:#dbe5e9;font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#f1f6f8}
 body,h1,h2,p{margin:0}button,select,input{font:inherit;accent-color:var(--mint)}
 button,select{background:white;border:1px solid var(--line);border-radius:9px;color:var(--ink);padding:9px 16px;cursor:pointer;transition:background .15s;white-space:nowrap}
 button:disabled,select:disabled{opacity:.47;cursor:default}
@@ -85,3 +85,4 @@ progress::-webkit-progress-value{background:var(--mint)}
   .pulse{padding-top:16px}#spark{height:42px}.pulse strong{font-size:55px}
   .caption{margin-top:6px}#track{margin:6px 0}
 }
+#personal-result{margin:8px 0 14px;color:#17514c;background:#e3f3ed;border-radius:10px;padding:12px 16px;line-height:1.7} @media print{#personal-result{font-size:11px;padding:4px;margin:4px}}

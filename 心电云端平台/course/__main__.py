@@ -8,7 +8,13 @@ import threading
 import webbrowser
 
 import uvicorn
-from .app import create_app
+from pathlib import Path
+
+
+def workbench(folder):
+    from server import create_app
+    from .platform import add_studio
+    return create_app(data_dir=folder, auth_enabled=True, cookie_secure=False, studio=add_studio)
 
 
 def main():
@@ -16,15 +22,30 @@ def main():
     p.add_argument('--no-browser', action='store_true')
     p.add_argument('--port', type=int, default=0)
     p.add_argument('--check', action='store_true')
+    p.add_argument('--offline', action='store_true',help='独立备用回放，不访问平台账号')
     args = p.parse_args()
     if args.check:
         from .analysis import inputs, process, report, source_path, benchmarks
         kind = 'real' if source_path() else 'sim'
         info = report(process(kind,*inputs(kind)), 1800)
+        if not args.offline:
+            from tempfile import TemporaryDirectory
+            with TemporaryDirectory() as folder:
+                app = workbench(folder)
+                for url in ('/api/auth/register', '/api/studio/options', '/api/sessions'):
+                    if url not in app.openapi()['paths']:
+                        raise RuntimeError(f'工作台路由缺失 {url}')
+                print('原平台账号、记录与回放路由已加载')
         print('自检完成',kind,'· R 峰',len(info['peaks']),'· 已分类',info['matched'],
               '· QRS 评测记录',benchmarks()['qrsN'])
         return
-    app = create_app()
+    if args.offline:
+        from .app import create_app
+        app = create_app()
+    else:
+        # Separate the local presentation database from any live deployment.
+        data = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ECG-Workbench-1226'
+        app = workbench(data)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', args.port))
         sock.listen()
@@ -32,7 +53,7 @@ def main():
         print(f'心电健康助手  ·  课程演示  {url}\n请保留此窗口，按 Ctrl+C 结束服务。', flush=True)
         if not args.no_browser:
             threading.Timer(0.8, webbrowser.open, (url,)).start()
-        uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='warning')).run(sockets=[sock])
+        uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='warning', proxy_headers=False)).run(sockets=[sock])
 
 
 if __name__ == '__main__':

@@ -1,5 +1,6 @@
 'use strict';
 function clearAccount() {
+  if(state.studio){closeStudio();state.personal?.destroy();state.personal=null;$('personal-strip').hidden=true}
   if(typeof AccountApplications!=='undefined')AccountApplications.clear();
   if(typeof HealthAssistant!=='undefined')HealthAssistant.clear();
   clearAdmin();
@@ -56,6 +57,23 @@ function enterWorkspace(payload) {
   if(linkedRecord && /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(linkedRecord)){state.filters.q=linkedRecord;$('query').value=linkedRecord;}
   $('manage-console').hidden=!state.user?.is_admin;
   text('account-name',state.user ? state.user.username : '本机工作台');
+  if(state.studio){
+    $('open-studio').hidden=false;
+    $('trend-choice').hidden=false;
+    $('trend-source').value='demo';
+    const currentEpoch=state.epoch;
+    import('/studio-assets/personal.js').then(({personal})=>{
+      if(currentEpoch!==state.epoch||!state.ready)return;
+      state.personal=personal({$,api,openStudio,reloadList,current:()=>currentEpoch===state.epoch&&state.ready});
+    }).catch(()=>{if(currentEpoch===state.epoch)notice('设备面板暂时不可用，可以直接进行回放')});
+    $('first-steps').hidden=true;
+    $('health-measure-open').textContent='设备测量';
+    $('health-measure-open').className='button secondary';
+    $('health-home-title').textContent='测量与回放';
+    $('empty').querySelector('h2').textContent='从第一次回放开始';
+    $('empty').querySelector('p').textContent='选择心电回放体验完整流程，或连接已授权设备测量。保存后可在这里查看报告。';
+    $('empty').querySelector('.pill').textContent='回放与合成案例不计入个人趋势';
+  }
   text('nav-username',state.user?.username || '本机工作台');
   text('account-role',state.user?.is_admin ? '管理员账号' : state.user ? '个人账号' : '本机联调');
   $('login-submit').disabled=false;connectionStatus();
@@ -274,6 +292,8 @@ async function initialize() {
   $('login-submit').disabled=true;
   try {
     const config=await (await api('/api/auth/config')).json();if(generation!==initializeGeneration||epoch!==state.epoch)return;state.auth=config.enabled;
+    state.studio=Boolean(config.studio);
+    if(config.self_register||state.studio)configureStudio();
     state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {
       state.token='';sessionStorage.removeItem('ecg-token');
@@ -324,3 +344,89 @@ $('password-form').onsubmit=async event=>{
 };
 initialize();setInterval(()=>{if(!document.hidden)refresh();},3000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+
+// The studio shares this page's account, CSRF handling, cancellation and record selection.
+let studioView=null, studioGeneration=0;
+function closeStudio(){
+  studioGeneration++;
+  studioView?.();
+  studioView=null;
+  const host=$('studio-root');
+  if(host){
+    host.hidden=true;
+    host.shadowRoot?.replaceChildren();
+    document.body.classList.remove('viewing-studio');
+  }
+}
+async function openStudio(record=null,device=null){
+  if(!state.studio||!state.user)return;
+  const epoch=state.epoch,version=++studioGeneration;
+  const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
+  const request=async(path,method='GET')=>{
+    if(!current())throw Error('登录状态已变更');
+    return (await api('/api/studio/'+path,{method,timeoutMs:60000})).json();
+  };
+  try{
+    const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
+    if(!current())return;
+    const host=$('studio-root');
+    const root=host.shadowRoot||host.attachShadow({mode:'open'});
+    const link=document.createElement('link');
+    link.rel='stylesheet';link.href='/studio-assets/studio.css';
+    const loaded=new Promise((ok,fail)=>{link.onload=ok;link.onerror=()=>fail(Error('样式加载失败'))});
+    const tpl=document.createElement('template');
+    tpl.innerHTML=template.html;
+    root.replaceChildren(link,tpl.content.cloneNode(true));
+    await loaded;
+    if(!current())return;
+    const exit=sid=>{
+      if(!current())return;
+      closeStudio();
+      $('workspace-shell').hidden=false;
+      if(sid && !record){
+        $('filters').reset();state.filters={};state.page=0;
+        selectSession(sid);
+        if(typeof MobileUI!=='undefined')MobileUI.filtersChanged();
+      }
+      reloadList();state.personal?.refresh();window.scrollTo(0,0);
+    };
+    $('workspace-shell').hidden=true;
+    host.hidden=false;
+    document.body.classList.add('viewing-studio');
+    studioView=module.mountStudio(root,{record,request,exit,device});
+    window.scrollTo(0,0);
+  }catch(e){
+    if(current()){
+      closeStudio();$('workspace-shell').hidden=false;
+      notice('无法打开专业工作台。'+e.message);
+    }
+  }
+}
+function configureStudio(){
+  if(state.studio)document.body.classList.add('local-studio');
+  $('apply-account').hidden=true;
+  $('login-help').hidden=true;
+  if(state.studio)$('login-download').hidden=true;
+  $('local-register').hidden=false;
+  text('signup-note','首次使用请填写账号和密码，再点击注册并登录。账号限 3–32 位，使用字母或数字开头，可含横线和下划线，密码至少 5 位。'+(state.studio?'首个账号可查看本机历史示例。':'设备授权由管理员分配。'));
+  $('local-register').onclick=async()=>{
+    if(!$('login-form').reportValidity())return;
+    const epoch=state.epoch;
+    $('local-register').disabled=$('login-submit').disabled=true;
+    text('login-error','');
+    const values={username:$('username').value,password:$('password').value};
+    try{
+      await api('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json','X-ECG-Register':state.studio?'local':'signup'},body:JSON.stringify(values)});
+      if(epoch!==state.epoch)return;
+      const payload=await jsonRequest('/api/auth/login','POST',values);
+      if(epoch!==state.epoch)return;
+      enterWorkspace(payload);
+      if(typeof HealthAssistant!=='undefined')HealthAssistant.loginSuccess(values);
+    }catch(e){if(epoch===state.epoch)text('login-error',e.message)}
+    finally{$('local-register').disabled=$('login-submit').disabled=false}
+  };
+  $('open-studio').onclick=()=>openStudio();
+  $('study-record').onclick=()=>{
+    if(state.selected && state.selected===state.wave?.session?.session_id)openStudio(state.selected);
+  };
+}

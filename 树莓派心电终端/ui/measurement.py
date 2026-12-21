@@ -24,6 +24,9 @@ def prepare_measurement(view):
     ttk.Label(fields,text='采集时长').grid(row=0,column=2,padx=(16,8))
     ttk.Combobox(fields,textvariable=duration,values=list(DURATIONS),state='readonly',width=12).grid(row=0,column=3)
     fields.columnconfigure(1,weight=1)
+    auto=tk.BooleanVar(value=True)
+    ttk.Checkbutton(frame,text='本人串口测量结束后自动上传至所选账号（未分配时仅保存在本机）',
+                    variable=auto).pack(anchor='w')
     checks=ttk.Frame(frame);checks.pack(fill='both',expand=True)
     labels=[]
     for i in range(5):
@@ -46,6 +49,7 @@ def prepare_measurement(view):
         view.cloud_owner_id=choices[owner.get()]
         view.cloud_owner_name=owner.get()
         view._measurement_duration=duration.get()
+        view._upload_owner=choices[owner.get()] if auto.get() else None
         view._show_next_summary=True
         dialog.destroy()
         view.start(duration=DURATIONS[duration.get()],_owner_checked=True)
@@ -63,7 +67,15 @@ def prepare_measurement(view):
     dialog.grab_set()
 
 
-def show_summary(view,sid):
+def auto_upload_allowed(summary, state, selected):
+    return bool(selected and summary.get('owner_id')==selected and summary.get('source')=='serial'
+                and summary.get('status')=='complete' and summary.get('sample_count',0)>0
+                and not summary.get('error') and state.get('connection')!='unauthorized'
+                and state.get('phase') not in ('waiting','uploading','watching','analyzing')
+                and any(u.get('id')==selected for u in state.get('recipients',[])))
+
+
+def show_summary(view,sid,auto_owner=None):
     if not sid:return
     existing=getattr(view,'_summary_dialog',None)
     if existing is not None and existing.winfo_exists():existing.destroy()
@@ -113,6 +125,8 @@ def show_summary(view,sid):
     ttk.Button(actions,text='手机查看',command=lambda:show_mobile(view,sid,saved_owner[0])).pack(side='left',padx=8)
     ttk.Button(actions,text='关闭',command=dialog.destroy,style='Quiet.TButton').pack(side='right')
     def loaded(summary):
+        if view.cloud and auto_upload_allowed(summary,view.cloud.snapshot(),auto_owner):
+            view._task(lambda:view.cloud.upload(sid),lambda _:None,load_failed)
         if not dialog.winfo_exists():return
         for key,value in summary_lines(summary):table.insert('','end',values=(key,value))
         saved_owner[0]=summary['owner_name']

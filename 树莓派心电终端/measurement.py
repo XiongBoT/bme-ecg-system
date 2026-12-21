@@ -34,7 +34,7 @@ def preflight_checks(*, source, port, storage, cloud, owner_name):
     add('storage','存储空间', ('剩余 %.0f MB' % (free/1048576) if isinstance(free,(int,float)) else '空间未确认')+
         ('，不足以安全开始' if state=='critical' else '，空间偏低' if state=='warning' else ''), state not in ('ok','warning'))
     add('signal','信号检查', '待检查：开始接收后自动判断实采模式和信号质量' if source=='serial' else '模拟或回放，不作为本次人体测量')
-    add('cloud','云端上传', {'online':'设备授权已验证，可手动上传','unauthorized':'设备凭据失效；可先保存在本机'}.get(cloud.get('connection'),'离线或检查中；可先保存在本机'))
+    add('cloud','云端上传', {'online':'设备授权已验证，请核对接收账号','unauthorized':'设备凭据失效；可先保存在本机'}.get(cloud.get('connection'),'离线或检查中；可先保存在本机'))
     return rows
 
 

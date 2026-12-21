@@ -1,26 +1,53 @@
 'use strict';
+import {bindPlots} from './plots.js';
+
+export function mountStudio(root,bridge=null){
+const $=id=>root.getElementById(id);
+const {blue,teal,red,fix,clock,clamp,stateText,surface,chart,drawWave,drawTrack,spark,pointer}=bindPlots($);
+const life=new AbortController();
+let savedId=bridge?.record||null;
+const viewing=!!savedId;
+if(bridge){
+  if(bridge.device){
+    $('watch').querySelector('h1').textContent='模拟测量';
+    $('watch').querySelector('small').textContent='模拟终端 · '+bridge.device;
+  }
+  $('localLabel').hidden=true;
+  $('closeStudio').hidden=false;
+  $('closeStudio').onclick=()=>bridge.exit(savedId);
+  $('nav').querySelector('[data-page="history"]').hidden=true;
+  $('nav').querySelector('[data-page="watch"]').hidden=viewing;
+  if(viewing){
+    $('watch').hidden=true;
+    $('back').hidden=true;
+    $('save').hidden=true;
+  }
+}
 let data,summary,cases,planned=1800,mode='real',running=false,busy=false,startTime,playingId,
     page='watch',tick=0,point=0,active=-1,limit=0,preview=true,saved=false,stamp='',expert=true;
+const sampleCount=()=>Math.min(limit*36,data.raw.length);
 const pct=v=>fix(v*100,1)+'%';
 const item=(label,value,unit='',note='')=>`<div class="tile">${label}<strong>${value} <i>${unit}</i></strong><small>${note}</small></div>`;
 const table=(heads,rows)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 function notice(msg=''){$('notice').hidden=!msg;$('notice').textContent=msg}
 async function api(path,method='GET'){
+  if(bridge)return bridge.request(path,method);
   const r=await fetch('/api/'+path,{method,headers:{'X-ECG-Course':'1'}});
   if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(typeof error.detail==='string'?error.detail:'本机服务暂时不可用')}
   return r.json();
 }
 function lock(on){
   busy=on;
+  if(bridge)$('closeStudio').disabled=running||on;
   $('kind').disabled=running||on;
-  document.querySelectorAll('[data-min]').forEach(b=>{
+  root.querySelectorAll('[data-min]').forEach(b=>{
     b.disabled=running||on||(mode==='real'&&b.dataset.min==='5');
     b.classList.toggle('on',Number(b.dataset.min)*600===planned);
   });
-  $('nav').querySelectorAll('button').forEach(b=>b.disabled=running||on||(b.dataset.page==='study'&&!data));
+  $('nav').querySelectorAll('button').forEach(b=>b.disabled=running||on||(b.dataset.page==='study'&&!summary));
   $('example').disabled=running||on||!data;
-  $('play').disabled=on;
-  $('play').textContent=on?'正在处理…':running?'结束并保存':data?'▶  开始回放':'重试载入';
+  $('play').disabled=on||viewing;
+  $('play').textContent=on?'正在处理…':running?'结束并保存':data?(bridge?.device?'▶  开始模拟测量':'▶  开始回放'):'重试载入';
   $('play').classList.toggle('stop',running);
 }
 async function task(fn){
@@ -31,11 +58,12 @@ async function task(fn){
 }
 function display(name){
   page=name;
-  for(const el of document.querySelectorAll('main>section'))el.hidden=el.id!==page;
-  document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('on',b.dataset.page===page));
+  for(const el of root.querySelectorAll('main>section'))el.hidden=el.id!==page;
+  root.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('on',b.dataset.page===page));
   window.scrollTo(0,0);
 }
 async function loadCase(){
+  savedId=null;
   mode=$('kind').value;
   if(mode==='real'&&planned>1800)planned=1800;
   data=summary=null;preview=true;saved=false;stamp='';
@@ -86,8 +114,20 @@ function animate(now){
 async function saveReport(){
   $('save').disabled=true;
   try{
-    summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`,'POST');
+    summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`+(bridge?.device?'?device='+encodeURIComponent(bridge.device):''),'POST');
+    savedId=summary.session_id||null;
     saved=true;stamp=new Date().toLocaleString();$('save').textContent='已保存';
+  }catch(error){
+    if(!summary){
+      display('study');
+      for(const el of $('study').children)el.hidden=!el.classList.contains('heading');
+      $('subtitle').textContent='已播放 '+fix(limit/10)+' 秒，保存失败。请保留此页面并重试。';
+      $('print').hidden=true;
+      $('save').textContent='重试保存';
+      $('save').hidden=false;
+      $('save').onclick=()=>task(async()=>{await saveReport();openReport()});
+    }
+    throw error;
   }finally{$('save').disabled=saved}
 }
 function finish(){
@@ -96,15 +136,16 @@ function finish(){
   running=false;tick=clamp(Math.floor((performance.now()-startTime)/100),1,data.ticks);limit=tick;
   drawWatch();
   task(async()=>{
-    summary=limit===data.ticks?data:await api(`summary/${data.kind}/${limit}`);
-    openReport();
+    // A failed request can be retried with the same ID and the same played length.
+    summary=null;
     await saveReport();
+    openReport();
   });
 }
 function play(){
   if(!data)return task(loadCase);
   if(running)return finish();
-  running=true;preview=false;saved=false;stamp='';playingId=crypto.randomUUID();tick=0;summary=data;
+  savedId=null;running=true;preview=false;saved=false;stamp='';playingId=crypto.randomUUID();tick=0;summary=data;
   notice();lock(false);startTime=performance.now();requestAnimationFrame(animate);
   // Animation frames can pause when switching slides. Also check the deadline
   // from a timer so a background page can finish without waiting for a repaint.
@@ -118,17 +159,29 @@ function play(){
 }
 function openReport(){
   display('study');limit=summary.ticks;
-  $('save').textContent=saved?'已保存':'保存到演示记录';$('save').disabled=saved;
-  $('subtitle').textContent=`${cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
+  for(const el of $('study').children)el.hidden=false;
+  $('print').hidden=false;
+  $('save').onclick=()=>task(saveReport);
+  $('save').textContent=saved?'已保存':bridge?'保存到我的记录':'保存到演示记录';$('save').disabled=saved;
+  $('subtitle').textContent=`${data.label||cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
+  if(data.original){
+    $('subtitle').textContent='本人记录 · '+fix(data.raw.length/360,2)+' 秒 · '+stamp;
+  }
   const s=summary,rr=s.stats,beats=s.peaks,real=data.kind==='real',ct=s.counts;
   $('summary').innerHTML=item('平均心率',fix(rr.mean_rate_bpm),'bpm',`平滑范围 ${fix(s.low,0)} – ${fix(s.high,0)} bpm`)+
-    item('质量通过率',pct(s.quality),'',`通过 ${fix(s.quality*limit/10)} 秒 · 含预热限制`)+
+    item('质量通过率',pct(s.quality),'',`通过 ${fix(s.quality*sampleCount()/360)} 秒 · 含预热限制`)+
     item('检出 R 峰',beats.length,'个',`有效 RR 间期 ${rr.intervals} 个`)+
     item('完成模型分类',real?ct.N+ct.S+ct.V:'—',real?'搏':'',real?`N ${ct.N}　S ${ct.S}　V ${ct.V}`:'合成数据不分类');
+  const seconds=sampleCount()/360,usable=s.quality*seconds;
+  $('personal-result').textContent=(limit<planned?'提前结束。':'')+
+    '本段共 '+fix(seconds)+' 秒，可用于统计的信号有 '+fix(usable)+' 秒。'+
+    (rr.mean_rate_bpm==null?'能用的连续心搏不足，暂不显示平均心率。':('平均心率 '+fix(rr.mean_rate_bpm)+' 次/分。'))+
+    (data.frames.slice(0,limit).some(f=>f[0]==='flat')?'检测到平直信号，已跳过受影响的区间。':'')+
+    (!real?'合成信号用于演示，不能反映你的身体状况。':'心搏分类用于复核波形，不能据此判断疾病。');
   const missing=Object.entries(beats.reduce((acc,p)=>{if(p.reason)acc[p.reason]=(acc[p.reason]||0)+1;return acc},{}))
     .map(([reason,count])=>reason+' '+count+' 搏').join('，');
   $('classes').innerHTML=real?`<b>心搏关联</b>　${s.matched} 搏已匹配 · ${beats.length-s.matched} 搏无对应分类 · 模型主动拒绝 ${s.rejected} 搏。分类需要连续上下文和后续心搏，${missing||"记录首尾可能无输出"}。两条路径按 ±50 ms 一对一关联。`:'合成案例不参与模型分类。';
-  $('end').textContent=clock(limit/10);$('seek').max=limit*36-1;
+  $('end').textContent=clock(sampleCount()/360);$('seek').max=sampleCount()-1;
   $('explain').innerHTML=`<b>如何理解本次结果</b><br>360 Hz · 0.5 Hz 高通 → 50 Hz 陷波 → 40 Hz 低通。独立纵轴按窗口缩放，数值为 ADC 计数，未经电极电压标定。<br>通过率按质量合格且完成预热的采样点数计算。心率按有效 RR 总时长加权，平滑曲线采用最近最多 5 个有效间期的中位数。信号不可用时停止统计。<br>${real?'CardioEdgeAI 的 N 类包含束支阻滞，不代表临床正常。S、V 结果需复核。':'合成信号的滤波曲线用于教学，检测采用项目原有模拟路径。'} RR 变化仅描述这一段记录，未确认正常搏，不能用来评定健康等级。`;
   active=beats.findIndex(p=>p.model);
   if(active<0&&beats.length)active=Math.min(3,beats.length-1);
@@ -156,7 +209,7 @@ async function showDecision(){
   const kind=data.kind;
   $('algorithm').textContent='正在复算检测窗口…';
   try{
-    const w=await api(`window/${kind}/${limit}/${beat.r}`);
+    const w=await api(viewing?`record/${savedId}/window/${beat.r}`:`window/${kind}/${limit}/${beat.r}`);
     if(id!==windowVersion)return;
     const t=(beat.r-w.start)/360,end=(w.qrs.length-1)/360;
     const line=vs=>vs.map((v,i)=>[i/360,v]);
@@ -171,7 +224,7 @@ $('decision').ontoggle=showDecision;
 function inspect(){
   showDecision();
   const peaks=summary.peaks,beat=peaks[active],stage=$('stage').value;
-  const n=limit*36,size=Math.min(n,1800),start=clamp(point-Math.floor(size/2),0,n-size);
+  const n=sampleCount(),size=Math.min(n,1800),start=clamp(point-Math.floor(size/2),0,n-size);
   $('seek').value=point;
   $('stageLabel').textContent=$('stage').selectedOptions[0].textContent+' · 检测路径 R 峰';
   drawWave('before',data.raw,start,start+size,[],blue);
@@ -192,7 +245,7 @@ function inspect(){
     `<p>${data.kind==='real'?(beat.reason||'未匹配到分类输出'):'合成数据不分类。'}</p>`);
 }
 function selectPoint(n,snap){
-  point=clamp(Math.round(n),0,limit*36-1);
+  point=clamp(Math.round(n),0,sampleCount()-1);
   let delta=Infinity;active=-1;
   summary.peaks.forEach((p,i)=>{const d=Math.abs(p.r-point);if(d<delta){delta=d;active=i}});
   if(delta>(snap?230:160))active=-1;
@@ -262,22 +315,22 @@ $('nav').onclick=e=>{if(e.target.dataset.page)task(()=>go(e.target.dataset.page)
 $('kind').onchange=()=>task(loadCase);
 $('duration').onclick=e=>{if(e.target.dataset.min)task(()=>{planned=Number(e.target.dataset.min)*600;return loadCase()})};
 $('play').onclick=play;
-$('example').onclick=()=>task(()=>{summary=data;playingId=crypto.randomUUID();saved=false;preview=true;stamp='';openReport()});
+$('example').onclick=()=>task(()=>{savedId=null;summary=data;playingId=crypto.randomUUID();saved=false;preview=true;stamp='';openReport()});
 $('save').onclick=()=>task(saveReport);
-$('back').onclick=$('again').onclick=()=>task(()=>go('watch'));
+$('back').onclick=$('again').onclick=()=>viewing?bridge.exit(savedId):task(()=>go('watch'));
 $('print').onclick=()=>window.print();
 $('full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{notice('请使用 F11 切换全屏。')}};
-document.onfullscreenchange=()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'};
+document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'},{signal:life.signal});
 $('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
 $('expert').textContent='切换简洁视图';
 $('scale').onchange=$('showR').onchange=drawWatch;
 $('stage').onchange=inspect;
 $('seek').oninput=e=>selectPoint(+e.target.value,false);
 $('prev').onclick=()=>moveBeat(-1);$('next').onclick=()=>moveBeat(1);
-$('qbar').onclick=e=>selectPoint(pointer(e)*limit*36,false);
-$('rate').onclick=e=>selectPoint(pointer(e,39,13)*limit*36,true);
+$('qbar').onclick=e=>selectPoint(pointer(e)*sampleCount(),false);
+$('rate').onclick=e=>selectPoint(pointer(e,39,13)*sampleCount(),true);
 $('before').onclick=$('after').onclick=e=>{
-  const n=limit*36,size=Math.min(n,1800);
+  const n=sampleCount(),size=Math.min(n,1800);
   selectPoint(clamp(point-Math.floor(size/2),0,n-size)+pointer(e,41,12)*size,true);
 };
 function redraw(){
@@ -285,11 +338,22 @@ function redraw(){
   if(page==='study')drawReport();
   if(page==='history')drawTrend();
 }
-window.onresize=window.onbeforeprint=window.onafterprint=redraw;
+for(const event of ['resize','beforeprint','afterprint'])window.addEventListener(event,redraw,{signal:life.signal});
 task(async()=>{
+  if(viewing){
+    notice('正在读取记录并复算心搏与质量…');
+    $('advice').textContent='从我的记录读取数据，正在复算心搏与质量。';
+    data=summary=await api('record/'+savedId);
+    notice();planned=data.planned;mode=data.kind;stamp=new Date(data.stamp).toLocaleString();
+    saved=true;preview=false;openReport();return;
+  }
+  if(bridge?.bench)return bench();
   const options=await api('options');
   cases=options.cases;
   $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-  if(!options.real){$('kind').value='sim';notice('本机没有配套实采文件，已进入合成演示。')}
+  if(bridge?.device)$('kind').value='sim';
+  if(!options.real){$('kind').value='sim';notice('当前账号没有关联的实采示例，已进入合成演示。')}
   await loadCase();
 });
+return ()=>{running=false;clearTimeout(deadlineTimer);life.abort()};
+}

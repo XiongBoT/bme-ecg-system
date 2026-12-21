@@ -72,7 +72,16 @@ def period_bounds(period, anchor, offset):
     return start, end, count
 
 
-def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
+DEMO_QUERY = """SELECT s.metadata,s.sample_count,NULL AS details FROM sessions s
+    LEFT JOIN session_details d ON d.session_id=s.id
+    WHERE s.owner_id=? AND s.complete=1 AND d.trashed_at IS NULL
+    AND s.ingest_device_id='@local-replay'
+    AND json_extract(s.metadata,'$.source') IN ('demo','replay')
+    AND julianday(json_extract(s.metadata,'$.started_utc'))>=julianday(?)
+    AND julianday(json_extract(s.metadata,'$.started_utc'))<julianday(?)"""
+
+
+def read_trends(db, owner_id, period, anchor, utc_offset_minutes, *, demo=False):
     """Shared owner-scoped calculation; caller establishes the account identity."""
     try:
         start, end, count = period_bounds(period, anchor, utc_offset_minutes)
@@ -80,7 +89,7 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
         raise HTTPException(422, '日期无效')
     buckets = [dict(index=i, label=(f'{i:02d}:00' if period=='day' else str(i+1)), records=0,
                     duration_s=0., hr_mean=None, hr_records=0, _weight=0., _sum=0.) for i in range(count)]
-    rows = db.execute(TREND_QUERY, (owner_id, start.isoformat(), end.isoformat()))
+    rows = db.execute(DEMO_QUERY if demo else TREND_QUERY, (owner_id, start.isoformat(), end.isoformat()))
     for row in rows:
         meta = json.loads(row['metadata'])
         stamp = datetime.fromisoformat(meta['started_utc'].replace('Z','+00:00')).astimezone(start.tzinfo)
@@ -90,6 +99,10 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
         bucket['duration_s'] += row['sample_count']/360
         details = json.loads(row['details']) if row['details'] else {}
         hr = (details.get('analysis_stats') or {}).get('hr')
+        if demo:
+            replay = meta.get('studio') or {}
+            if replay.get('rate') is not None and replay.get('quality', 0)>0:
+                hr = dict(mean=replay['rate'], window_samples=row['sample_count']*replay['quality'])
         if hr:
             bucket['_weight'] += hr['window_samples']
             bucket['_sum'] += hr['mean']*hr['window_samples']
@@ -101,7 +114,7 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
     return dict(period=period, anchor=anchor, utc_offset_minutes=utc_offset_minutes, buckets=buckets,
                 total_records=sum(b['records'] for b in buckets),
                 total_duration_s=round(sum(b['duration_s'] for b in buckets),1),
-                note='按采集开始时间汇总已上传完成且未回收的串口记录；心率来自终端质量合格窗口，缺失不记为0。')
+                note='仅统计本人回放和合成示例，按质量通过时长加权。缺少心率时留空，不计入个人实采。' if demo else '按采集开始时间汇总已上传完成且未回收的串口记录；心率来自终端质量合格窗口，缺失不记为0。')
 
 
 def reconcile_measurements(db):

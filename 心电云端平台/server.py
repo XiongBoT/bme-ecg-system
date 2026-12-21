@@ -162,7 +162,7 @@ class CompleteInput(StrictModel):
     measurement_summary: measurement_store.MeasurementSummary | None = None
 
 
-def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, cookie_secure=None):
+def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, cookie_secure=None, *, studio=None):
     data = Path(data_dir or os.getenv('ECG_DATA_DIR', ROOT / 'data')).resolve()
     data.mkdir(parents=True, exist_ok=True)
     token = os.getenv('ECG_API_TOKEN', '') if token is None else token
@@ -178,6 +178,9 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
     cookie_secure = os.getenv('ECG_COOKIE_SECURE', '1') == '1' if cookie_secure is None else cookie_secure
     if os.getenv('ECG_PUBLIC_ACCESS') == '1' and not (auth_enabled and cookie_secure):
         raise ValueError('公网入口必须开启账号模式和安全登录 Cookie')
+    if studio and (not auth_enabled or deployment != 'local' or os.getenv('ECG_PUBLIC_ACCESS') == '1'):
+        raise ValueError('本机工作台需要账号模式，不能启用公网部署')
+    registration = bool(studio) or (auth_enabled and os.getenv('ECG_SELF_REGISTER') == '1')
     identity = ContextVar('ecg_identity', default={'kind': 'legacy'})
     model_service = AnalysisService(data, os.getenv('ECG_MODEL', ''))
     physiology_service = PhysiologyService(data)
@@ -249,8 +252,14 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
     heartlife = add_heartlife_routes(app, connect, identity, auth_enabled, devices, workflow)
     app.state.heartlife = heartlife
 
+    if studio:
+        from starlette.middleware.trustedhost import TrustedHostMiddleware
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
+
     @app.middleware('http')
     async def guard(request: Request, call_next):
+        if studio and (not request.client or request.client.host not in ('127.0.0.1', '::1', 'testclient')):
+            return JSONResponse({'detail': '工作台仅限本机使用'}, status_code=403)
         who = {'kind': 'legacy'}
         if request.url.path.startswith('/api/'):
             public_update = request.method == 'GET' and request.url.path == '/api/updates'
@@ -262,6 +271,9 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                 except HTTPException as exc:
                     return JSONResponse({'detail': exc.detail}, status_code=exc.status_code,
                                         headers={'Cache-Control': 'no-store'})
+            elif registration and request.url.path == '/api/auth/register' and request.method == 'POST':
+                if request.headers.get('x-ecg-register') != ('local' if studio else 'signup'):
+                    return JSONResponse({'detail':'请使用注册页面'},status_code=403)
             elif auth_enabled and not public_update and request.url.path not in ('/api/auth/config', '/api/auth/login', '/api/account-applications'):
                 who = auth.authenticate(request)
                 if who is None:
@@ -322,7 +334,37 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
 
     @app.get('/api/auth/config')
     def auth_config():
-        return {'enabled': auth_enabled, 'heartlife_url': heartlife.public_url}
+        config = {'enabled': auth_enabled, 'heartlife_url': heartlife.public_url}
+        if registration:
+            config['self_register'] = True
+        if studio:
+            config['studio'] = True
+        return config
+
+    if registration:
+        @app.post('/api/auth/register',status_code=201)
+        def self_register(payload: LoginInput, request: Request):
+            if not studio:
+                import time
+                bucket = 'signup-' + hashlib.sha256((request.client.host if request.client else 'unknown').encode()).hexdigest()
+                with closing(connect()) as db, db:
+                    db.execute('BEGIN IMMEDIATE')
+                    db.execute('DELETE FROM application_limits WHERE started<?', (time.time()-3600,))
+                    db.execute("""INSERT INTO application_limits VALUES(?,?,1) ON CONFLICT(bucket)
+                                  DO UPDATE SET attempts=attempts+1""", (bucket,time.time()))
+                    if db.execute('SELECT attempts FROM application_limits WHERE bucket=?',(bucket,)).fetchone()[0]>5:
+                        raise HTTPException(429,'注册过于频繁，请稍后再试')
+            try:
+                user=auth.create_user(payload.username,payload.password,admin=False,signup=not studio)
+                if not studio:
+                    return user
+                with lock, closing(connect()) as db, db:
+                    db.execute("""INSERT OR IGNORE INTO settings(name,value)
+                                  SELECT 'studio_example_owner', id FROM users
+                                  WHERE id=? AND (SELECT COUNT(*) FROM users)=1""",(user['id'],))
+                return user
+            except ValueError as error:
+                raise HTTPException(422,str(error)) from error
 
     @app.post('/api/auth/login')
     def login(payload: LoginInput, request: Request):
@@ -847,6 +889,10 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                         signal_origin(meta['source'],mode)])
         return Response(out.getvalue().encode('utf-8-sig'), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="{session_id}.csv"'})
+
+    if studio:
+        # Only the local launcher supplies the extra routes. The deployment has no course dependency.
+        studio(app, connect, identity.get, lock, chunk_path, find_session, read_rows, now)
 
     add_workflow_routes(app, workflow, identity.get, find_session, require_admin)
     add_annotation_routes(app, connect, identity.get, find_session)
