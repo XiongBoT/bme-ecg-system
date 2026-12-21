@@ -43,6 +43,23 @@ test('merged health workspace preserves task and admin navigation with account p
   const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
   for(const id of ['manage-console','manage-operations','task-center','records-tasks','app-preferences','health-measure-open','apply-account'])assert.equal(html.split('id="'+id+'"').length-1,1);
 });
+test('companion entry follows binding and revocation and ignores stale responses',async()=>{
+  const h=harness(),entry=h.element('companion-start');
+  Object.assign(h.state,{studio:true,heartlifeUrl:'http://localhost:4567/',ready:true,user:{id:'alice'}});
+  let finish;
+  h.context.api=()=>new Promise(resolve=>{finish=resolve;});
+  const old=h.context.refreshCompanion();
+  h.context.api=async()=>({json:async()=>({linked:true})});
+  await h.context.refreshCompanion();
+  assert.equal(entry.href,'http://localhost:4567/ecg');
+  finish({json:async()=>({linked:false})});await old;
+  assert.equal(entry.textContent,'心伴日记与测量');
+  h.context.api=async()=>({json:async()=>({linked:false})});
+  await h.context.refreshCompanion();
+  assert.equal(entry.href,'/heartlife-connect');
+  assert.equal(entry.textContent,'连接心伴');
+});
+
 test('switching account clears text, device status, forms and pagination before fetch',()=>{
   const h=harness();h.state.user={id:'alice'};
   for(const id of ['record-name','record-note','record-id','model-message','device-signal','session-count']) h.element(id).textContent='Alice private';

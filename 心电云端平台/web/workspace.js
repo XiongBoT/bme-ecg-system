@@ -39,6 +39,19 @@ function showLogin(message='') {
   $('login-submit').disabled=false;
   if(typeof HealthAssistant!=='undefined')HealthAssistant.loginShown();
 }
+let companionRevision=0;
+async function refreshCompanion(){
+  if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl||document.hidden)return;
+  const epoch=state.epoch,revision=++companionRevision;
+  try{
+    const link=await (await api('/api/heartlife/link')).json();
+    if(epoch!==state.epoch||revision!==companionRevision||!state.ready)return;
+    const entry=$('companion-start');
+    entry.href=link.linked?state.heartlifeUrl.replace(/\/$/,'')+'/ecg':'/heartlife-connect';
+    entry.textContent=link.linked?'心伴日记与测量':'连接心伴';
+  }catch{ /* The authorization page remains usable while offline. */ }
+}
+
 function enterWorkspace(payload) {
   clearAccount(); state.user=payload?.user || null; state.csrf=payload?.csrf_token || ''; state.ready=true;
   $('login-panel').hidden=true; $('workspace-shell').hidden=false; $('password').value='';
@@ -67,11 +80,7 @@ function enterWorkspace(payload) {
     if(state.heartlifeUrl){
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';
-      api('/api/heartlife/link').then(r=>r.json()).then(link=>{
-        if(currentEpoch!==state.epoch||!state.ready||!link.linked)return;
-        companion.href=state.heartlifeUrl.replace(/\/$/,'')+'/ecg';
-        companion.textContent='心伴日记与测量';
-      }).catch(()=>{});
+      void refreshCompanion();
     }
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;
@@ -395,7 +404,8 @@ $('password-form').onsubmit=async event=>{
   finally {if(epoch===state.epoch && generation===passwordGeneration)$('password-submit').disabled=false;}
 };
 initialize();setInterval(()=>{if(!document.hidden)refresh();},3000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();void refreshCompanion();}});
+window.addEventListener('focus',refreshCompanion);
 
 // The studio shares this page's account, CSRF handling, cancellation and record selection.
 let studioView=null, studioGeneration=0;

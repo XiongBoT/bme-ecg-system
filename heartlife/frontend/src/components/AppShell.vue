@@ -99,13 +99,13 @@ function isNavActive(item: NavItem): boolean {
           <button
             type="button"
             class="hl-font-btn"
+            :aria-label="prefs.fontSize === 'large' ? '标准字阅读模式' : '大字阅读模式'"
             :class="{ 'hl-font-btn-active': prefs.fontSize === 'large' }"
             :aria-pressed="prefs.fontSize === 'large'"
             @click="prefs.toggleFontSize()"
           >
             <Type :size="19" aria-hidden="true" />
             <span>{{ prefs.fontSize === 'large' ? '标准字' : '大字' }}</span>
-            <span class="sr-only">阅读模式</span>
           </button>
 
           <template v-if="auth.isAuthenticated && auth.user">
@@ -369,7 +369,27 @@ function isNavActive(item: NavItem): boolean {
   display: none;
 }
 
-@media (max-width: 1340px) {
+/* The second row, when needed, should contain navigation, not a lone account menu. */
+@media (min-width: 961px) {
+  .hl-topbar-inner {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .hl-desktop-nav { justify-content: center; }
+}
+
+@media (min-width: 961px) and (max-width: 1440px) {
+  .hl-nav-link { padding-inline: 8px; }
+  .hl-user-name { max-width: 84px; }
+}
+
+@media (min-width: 961px) and (max-width: 1160px) {
+  .hl-topbar-inner { row-gap: 4px; }
+  .hl-right-actions { grid-column: 3; grid-row: 1; }
+  .hl-desktop-nav { grid-column: 1 / -1; grid-row: 2; }
+}
+
+@media (max-width: 1440px) {
   .hl-action-text {
     position: absolute;
     width: 1px;

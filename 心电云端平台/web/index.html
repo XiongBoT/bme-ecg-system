@@ -48,11 +48,13 @@
     <form id="login-form" class="panel login-card">
       <span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 17h6l3-9 6 17 3-8h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><p class="eyebrow">ECG WORKSPACE</p>
       <h1>心电健康助手</h1><p class="muted" id="account-source">登录后查看自己的采集记录、波形与分析结果。</p>
-      <a id="login-pair" href="/pair" target="_blank" rel="noopener" hidden>查看手机配对码</a>
-      <a id="cloud-entry" href="https://62.234.150.104/" target="_blank" rel="noopener noreferrer" hidden>使用原项目云端账号</a>
+      <div class="login-links">
+        <a id="login-pair" href="/pair" target="_blank" rel="noopener" hidden>查看手机配对码</a>
+        <a id="cloud-entry" href="https://62.234.150.104/" target="_blank" rel="noopener noreferrer" hidden>前往云端工作台</a>
+      </div>
       <label for="username">账号</label><input id="username" autocomplete="username" required maxlength="32" autocapitalize="none" spellcheck="false">
       <label for="password">密码</label><div class="password-entry"><input id="password" type="password" autocomplete="current-password" required maxlength="128"><button id="toggle-password" type="button" class="button secondary" aria-controls="password" aria-pressed="false">显示</button></div>
-      <div class="remember-options"><label><input id="remember-account" type="checkbox">记住账号</label><label><input id="remember-password" type="checkbox">记住密码</label></div><p id="remember-feedback" class="small muted">个人手机可记住登录信息；共用设备请勿勾选。</p>
+      <div class="remember-options"><label><input id="remember-account" type="checkbox">记住账号</label><label><input id="remember-password" type="checkbox">记住密码</label></div><p id="remember-feedback" class="small muted">仅在个人设备上记住登录信息。</p>
       <p id="login-error" class="form-error" role="alert"></p><button id="login-submit" class="button primary" type="submit">登录工作台</button>
       <p id="signup-note" class="small muted">可申请账号，管理员审核通过后使用。此系统用于课程研究。</p><button type="button" class="button secondary" id="local-register" hidden>注册并登录</button><button id="apply-account" type="button" class="button secondary">申请账号</button><button id="login-help" type="button" class="text-action">申请帮助或忘记密码？</button><button id="login-download" type="button" class="login-download">下载 Windows 免安装版</button>
     </form>

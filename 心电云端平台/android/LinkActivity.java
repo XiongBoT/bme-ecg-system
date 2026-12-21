@@ -48,16 +48,15 @@ public final class LinkActivity extends Activity {
         title.setTextSize(22);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("选择记录所在的工作台。手机与电脑连接同一服务，登录同一账号即可查看相同的记录。");
+        welcome.setText("课堂联测请选择电脑工作台。连接后，手机与电脑登录同一个工作台账号。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
         Button cloud=new Button(this);
         cloud.setText("云端工作台 · 使用原项目账号");
         cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
-        root.addView(cloud);
         Button life=new Button(this);
-        life.setText("心伴 · 日记、周报与云端测量");
+        life.setText("云端心伴 · 日记与周报");
         life.setOnClickListener(v -> {
             try {
                 startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
@@ -66,7 +65,6 @@ public final class LinkActivity extends Activity {
                 Toast.makeText(this,"请在浏览器中打开心伴",Toast.LENGTH_LONG).show();
             }
         });
-        root.addView(life);
         TextView local=new TextView(this);
         local.setText("电脑工作台 · 同网联测");
         local.setTextColor(Color.rgb(8,110,99));
@@ -111,7 +109,28 @@ public final class LinkActivity extends Activity {
         });
         root.addView(paste);
         root.addView(pair);
+        TextView remote=new TextView(this);
+        remote.setText("公网服务 · 与电脑工作台分别保存数据");
+        remote.setPadding(0,dp(24),0,dp(10));
+        remote.setTextColor(Color.rgb(65,92,92));
+        root.addView(remote);
+        root.addView(cloud);
+        root.addView(life);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+    }
+
+    private void confirmDisconnect() {
+        new AlertDialog.Builder(this).setTitle("断开电脑联测？")
+            .setMessage("断开后需重新配对和登录。正在进行的测量会在电脑上继续。")
+            .setNegativeButton("继续联测",null)
+            .setPositiveButton("断开",(dialog,which)->recreate()).show();
+    }
+
+    @Override public void onBackPressed() {
+        if(web!=null)confirmDisconnect();
+        else super.onBackPressed();
     }
 
     private void open(LinkClient client) {
@@ -121,7 +140,7 @@ public final class LinkActivity extends Activity {
         root.setPadding(0,0,0,0);
         Button close=new Button(this);
         close.setText("电脑联测 · "+client.address+"　断开");
-        close.setOnClickListener(v->recreate());
+        close.setOnClickListener(v->confirmDisconnect());
         root.addView(close);
         web=new WebView(this);
         WebSettings s=web.getSettings();

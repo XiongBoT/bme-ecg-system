@@ -30,6 +30,17 @@ class PairingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 copy_companion_ui(dist, Path(tmp)/'wrong-base')
 
+    @unittest.skipUnless(importlib.util.find_spec('cryptography'),'optional pairing dependency')
+    def test_pairing_page_matches_phone_actions_and_viewport(self):
+        from course.link import Pair
+        with tempfile.TemporaryDirectory() as folder:
+            pair = Pair('127.0.0.1', 12345, folder)
+            html = pair.page().body.decode()
+            self.assertIn('width=device-width', html)
+            self.assertIn('从剪贴板粘贴并核对', html)
+            self.assertIn('一致，连接', html)
+            self.assertIn('aria-label="配对文本"', html)
+
     def test_host_boundary(self):
         self.assertEqual(choose_host('192.168.1.18'),'192.168.1.18')
         for address in ('0.0.0.0','127.0.0.1','172.32.2.2','8.8.8.8'):
