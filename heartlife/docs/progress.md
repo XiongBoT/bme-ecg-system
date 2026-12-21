@@ -70,6 +70,31 @@
 
 ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名及私钥标记检查。APK 的 60 个页面资源与源码准备结果逐一相符。未包含运行数据库、实采文件或私钥。公共证书和运行时信任策略保留。**待验收**：Android 真机 WebView 和局域网配对、实际硬件、正式部署。下一步优先在课堂用手机与电脑上排练一次。
 
+## 2026-12-21 分屏排练与页面检查
+
+基于 PR #96 合并后的 `16533d7`，在 `codex/p2-ui-rehearsal` 检查心伴、工作台、配对和报告页。下列命令从仓库根目录运行，另标目录的除外。前端测试使用 `$env:NODE_OPTIONS='--no-experimental-webstorage'`。本机辅助脚本、隔离账号、截图和日志留在受忽略的 work 目录。
+
+| 范围 | 命令及结果 |
+| --- | --- |
+| 修复前的回归用例 | `node --test --test-name-pattern="companion entry" 心电云端平台/tests/web_state.test.cjs`、心电云端平台内 `python -m unittest discover -s tests -p test_course_link.py -k pairing_page_matches`、heartlife/frontend 内 `node node_modules/vitest/vitest.mjs run tests/redesign-system.spec.ts` 均退出 1。分别缺少重新聚焦时的关联状态刷新、配对页移动视口声明、大字按钮的无障碍名称 |
+| 页面与操作 | `node work/p2/audit.cjs layout` 和 `node work/p2/audit.cjs after` 均退出 0。对照截图和页面尺寸，39 个页面或状态分别按 375×780、768×1000、1366×820 打开。修复后 117 组检查均未检出整页横向溢出、被裁切或越界的受检控件。包括心伴 16 条路由。未遍历全部业务数据组合 |
+| 心电工作台 | `python tools/run_checks.py --suite web` 退出 0，191 项通过。心电云端平台内 `python -m unittest discover -s tests -p test_course_link.py -v` 和 `python -m unittest discover -s tests -p test_android_package.py -v` 均退出 0，分别 4、6 项通过 |
+| 心伴前端 | heartlife/frontend 内 `node node_modules/vitest/vitest.mjs run` 与 `node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit` 均退出 0，58 项通过。设置 `$env:VITE_BASE_PATH='/'` 后执行 `node --permission --allow-fs-read=* --allow-fs-write="$((Get-Location).Path)" --allow-addons --allow-child-process --allow-worker node_modules/vite/bin/vite.js build` 退出 0，保留大分块提示 |
+| 本机打包 | `python -B 心电云端平台/course/package_windows.py work/p2/final/心电健康助手-Windows --heartlife-env work/hl-env` 和 `python -B 心电云端平台/android/build.py --linked --companion --sdk <本机SDK> --jdk <本机JDK> --signing-dir <原签名目录> --build-root <本机临时目录>/p2-android` 退出 0。首次 APK 构建使用 SDK 下的构建目录，中止后退出 1，改用临时目录。APK 证书摘要与旧版相同 |
+| 独立包联测 | 以解压后的 runtime/python.exe 设置 PYAPP，执行 `node work/p2-pc.cjs`、`node work/p2-linked.cjs` 和 `node work/p2-double.cjs`。前两项退出 0。分屏首次退出 1，原因是脚本等待宽屏自动进入波形。改为点击“查看同步波形”后退出 0，关联及撤销后回到工作台均正确刷新入口 |
+| Java 客户端 | `javac -encoding UTF-8 -d work/p2/java 心电云端平台/android/src/com/xiongbot/ecgrecords/LinkClient.java 心电云端平台/android/tests/LinkClientTest.java` 与 `java -cp work/p2/java com.xiongbot.ecgrecords.LinkClientTest companion` 均退出 0。解压包回环 TLS 配对、独立会话、CSRF 检查和退出通过 |
+
+分屏排练使用两个隔离的 Edge 浏览器上下文。左窗宽 790 像素，右窗宽 680 像素。右窗心伴发起平直干扰测量，左窗提前结束，记录 27.0 秒，质量通过 19.9 秒。APK 内置页面在 375 像素浏览器中另测得 27.7 秒和 20.5 秒。两轮均核对任务与记录编号、报告、日记活动 35 分钟及睡眠 420 分钟、日月年实采统计和周报，回收、恢复及撤销授权符合预期。ZIP 的 5,341 个文件和 APK 的 68 个文件经过完整性、敏感文件名与私钥标记检查，60 个 APK 页面资源与构建输入一致。
+
+**一键展示回归**。初版 `work/p2/showcase.py` 在受限环境启动 Edge 退出 1，改用本机隔离目录后首次计时测试退出 1。模拟终端准备信号用时约 8 秒，从下发起算 30 秒时实际只采集了 22.4 秒。改为读取工作台实时采集进度，达到 300 个 0.1 秒计时单位后结束。使用 Playwright 1.62.1 和本机 Edge，依次执行下列检查。
+
+| 命令 | 退出码和结果 |
+| --- | --- |
+| `& './work/p2/final/独立运行/runtime/python.exe' -B -X utf8 tools/showcase/showcase.py --verify` | 0。新建隔离目录，心伴和工作台通过现有接口登录和关联，双端记录编号、质量和实采统计校验通过 |
+| `& './tools/showcase/一键展示.cmd' './work/p2/final/独立运行' --verify` | 0。平直干扰记录 30.1 秒，质量通过率约 76.1%。另有 10 条合成历史，个人实采为 0。8 天日记，上周 18/21 次打卡，活动 225 分钟，已核对心电页、上周周报和首页 |
+
+待实机核对 Android 安装、软键盘、系统返回键、局域网配对和同一记录跨设备复看。按[四分钟流程](../../docs/12月26日软件汇报.md#手机实机与四分钟排练)排练。未进行实物采集或部署。
+
 ## 待人工验收项（诚实登记，不冒充自动化完成）
 
 1. **T-0508（科普来源人工核验）**：11 篇内置科普已整理公开权威来源链接并标记「课程内容审核（演示核验）」，正式对外发布前须由课程成员逐条点击外链核对原文并签字（清单见 `docs/knowledge-sources-review.md`）。

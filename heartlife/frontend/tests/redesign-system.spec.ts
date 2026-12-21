@@ -62,6 +62,12 @@ describe('UI-01 Design System, Navigation & Elderly Display Preferences', () => 
       slots: { default: '<div>页面内容</div>' },
     })
 
+    const fontButton = wrapper.get('.hl-font-btn')
+    expect(fontButton.attributes('aria-label')).toBe('大字阅读模式')
+    await fontButton.trigger('click')
+    expect(fontButton.attributes('aria-label')).toBe('标准字阅读模式')
+    await fontButton.trigger('click')
+
     const desktopCurrent = wrapper.find('nav[aria-label="主导航"] a[aria-current="page"]')
     expect(desktopCurrent.exists()).toBe(true)
     expect(desktopCurrent.text()).toContain('社区')

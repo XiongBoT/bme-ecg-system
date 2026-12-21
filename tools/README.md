@@ -4,6 +4,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
+| [一键展示](showcase/一键展示.cmd) | 配合 [Windows 心伴版](../docs/12月26日软件汇报.md#一键展示与样例数据) 启动双窗口，在独立目录生成模拟记录、日记与周报 |
 | [run_checks.py](run_checks.py) | 分别启动终端 Python、云端 Python 和网页测试 |
 | [check_repository.py](check_repository.py) | 检查已跟踪文件的常见私密/生成路径、私钥块及 Python 语法 |
 | [check_docs.py](check_docs.py) | 离线检查已跟踪 Markdown 链接、章节锚点和四份终端/云端打包白名单 |

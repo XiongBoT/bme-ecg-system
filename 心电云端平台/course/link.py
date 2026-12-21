@@ -89,18 +89,26 @@ class Pair:
         except (ImportError, OSError):
             svg = '当前环境缺少二维码组件，请使用下方配对文本。'
         return HTMLResponse(f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>连接手机 · 心电健康助手</title><style>
-body{{font:16px/1.65 system-ui;background:#edf5f5;color:#17354b;margin:5vh auto;max-width:920px}}
-main{{display:grid;grid-template-columns:1.2fr 1fr;align-items:center;gap:24px;background:white;
-padding:36px;border-radius:20px}}h1{{margin:8px 0}}b,a{{color:#006c64}}textarea{{width:100%}}
-svg{{width:100%}}a{{display:inline-block;padding:10px 18px;color:white;background:#006c64;
-border-radius:10px;text-decoration:none}}@media(max-width:700px){{main{{display:block}}}}
-</style><main><section><b>心电健康助手　/　同网联测</b><h1>连接这台电脑</h1>
-<p>手机和电脑连接同一可信网络。用手机本地扫码工具扫描右侧二维码，复制全部文字。在配套安卓应用点「连电脑」，粘贴后核对地址和指纹。</p>
-<p>电脑地址　<b>{self.host}:{self.port}</b><br>证书指纹　<b>{self.fingerprint}</b></p>
-<p>两端登录同一个工作台账号。联测数据保留在这台电脑。请勿分享配对码或投屏此页，结束后在命令窗口按 Ctrl+C。</p>
-<a href="/" rel="noreferrer">进入电脑工作台</a></section><section>{svg}
-<details><summary>无法扫码时复制配对文本</summary><textarea readonly rows="5">{self.code}</textarea></details>
+*{{box-sizing:border-box}}body{{font:16px/1.65 system-ui,"Microsoft YaHei",sans-serif;background:#edf5f5;
+color:#17354b;margin:0 auto;max-width:1000px;padding:clamp(12px,4vw,40px)}}
+main{{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:center;gap:24px;
+background:white;padding:clamp(18px,3vw,36px);border-radius:20px;border:1px solid #d4e5e2}}
+h1{{font-size:clamp(24px,3vw,32px);margin:6px 0}}b,summary{{color:#006c64}}
+ol{{padding-left:1.5em}}li+li{{margin-top:8px}}
+.address{{background:#eef8f6;padding:12px 16px;border-radius:12px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}}
+textarea{{width:100%;resize:vertical}}summary{{padding:10px 0;cursor:pointer}}svg{{display:block;width:100%;max-width:420px;margin:auto}}
+a{{display:inline-block;padding:10px 18px;color:white;background:#006c64;border-radius:10px;text-decoration:none}}
+.note{{font-size:14px;color:#405958}}@media(max-width:700px){{main{{grid-template-columns:minmax(0,1fr);gap:14px}}}}
+</style><main><section><b>心电健康助手 · 手机联测</b><h1>连接这台电脑</h1>
+<ol><li>手机和电脑连入同一可信网络。用手机本地扫码工具扫描本页二维码，复制完整的配对文本。</li>
+<li>打开「心电助手联测」，在「电脑工作台」点「从剪贴板粘贴并核对」，也可手动粘贴后点「连电脑」。</li>
+<li>核对地址和指纹，完全相同再点「一致，连接」。两端登录同一工作台账号。</li></ol>
+<p class="address">电脑地址　<b>{self.host}:{self.port}</b><br>证书指纹　<b>{self.fingerprint}</b></p>
+<p class="note">请勿分享配对码或投屏此页。重启后需重新配对。演示结束后在命令窗口按 Ctrl+C。</p>
+<a href="/" rel="noreferrer">进入电脑工作台</a></section><section aria-label="扫码配对">{svg}
+<details><summary>无法扫码时复制配对文本</summary><textarea readonly rows="5" aria-label="配对文本">{self.code}</textarea></details>
 </section></main></html>""",headers={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
                                     'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'})
 
