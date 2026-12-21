@@ -57,10 +57,6 @@ async function handleSubmit() {
     errorMessage.value = '请填写账号与密码'
     return
   }
-  if (mode.value === 'register' && !nickname.value.trim()) {
-    errorMessage.value = '请填写昵称'
-    return
-  }
 
   loading.value = true
   try {
@@ -68,7 +64,7 @@ async function handleSubmit() {
       await auth.register({
         account: cleanAccount,
         password: password.value,
-        nickname: nickname.value.trim(),
+        nickname: nickname.value.trim() || '心伴用户' + crypto.getRandomValues(new Uint32Array(1))[0].toString(36).slice(-5),
         timezone: timezone.value || 'Asia/Shanghai',
       })
     }
@@ -149,16 +145,15 @@ async function handleSubmit() {
         </div>
 
         <div v-if="mode === 'register'" class="field">
-          <label for="auth-nickname" class="field-label">您的称呼（昵称）</label>
+          <label for="auth-nickname" class="field-label">昵称（选填）</label>
           <input
             id="auth-nickname"
             v-model="nickname"
             type="text"
             class="input"
             autocomplete="nickname"
-            placeholder="例如：林阿姨、老陈"
+            placeholder="留空将生成独立昵称"
             maxlength="32"
-            required
           />
         </div>
 

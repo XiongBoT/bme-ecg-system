@@ -1,22 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { demoTarget, localRoot } from '../../utils/ecgEntry'
 import { apiRequest, ApiClientError } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
 import { clearPendingMeasurement, readPendingMeasurement, savePendingMeasurement } from '../../utils/ecgPending'
 import type { EcgAnalysisStatus, EcgDevice, EcgDevices, EcgMeasurement, EcgMeasurementRequest, EcgMeasurementResult, EcgMeasurements, EcgMeasurementStatus } from '../../types/ecg'
 
 const props = defineProps<{ measurementAllowed: boolean; ecgUrl: string | null; connectUrl: string | null; authorizationExpiresAt?: number | null }>()
-const emit = defineEmits<{ completed: [] }>()
+const emit = defineEmits<{ completed: []; demo: [] }>()
 const auth = useAuthStore()
 const devices = ref<EcgDevice[]>([])
 const measurements = ref<EcgMeasurement[]>([])
 const deviceId = ref('')
+const simulation = ref<'sim' | 'flat'>('sim')
 const duration = ref<60 | 180 | 300>(60)
 const loading = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const denied = ref(false)
-const offline = ref(typeof navigator !== 'undefined' && !navigator.onLine)
+const disconnected = () => location.hostname !== 'localhost' && !navigator.onLine
+const offline = ref(disconnected())
 const pending = ref<EcgMeasurementRequest | null>(null)
 const canRestore = ref(true)
 let generation = 0
@@ -50,6 +53,7 @@ function reset() {
   measurements.value = []
   deviceId.value = ''
   duration.value = 60
+  simulation.value = 'sim'
   pending.value = null
   canRestore.value = true
   loading.value = false
@@ -98,7 +102,11 @@ async function refresh() {
     const newlyUploaded = measurementData.measurements.some((item) => item.status === 'completed' && measurements.value.some((old) => old.id === item.id && old.status !== 'completed'))
     devices.value = deviceData.devices
     measurements.value = measurementData.measurements
-    if (newlyUploaded) emit('completed')
+    if (newlyUploaded) {
+      if (measurements.value.some(item => item.simulation && item.status === 'completed' && item.device_id === deviceId.value)) emit('demo')
+      emit('completed')
+    }
+    if (!pending.value && !deviceId.value && devices.value.length === 1 && devices.value[0].simulated) deviceId.value = devices.value[0].device_id
     if (deviceId.value && !devices.value.some((device) => device.device_id === deviceId.value) && !pending.value) deviceId.value = ''
   } catch (err) {
     if (current(ctx) && seq === readSequence && !(err instanceof Error && err.name === 'AbortError')) handleError(err)
@@ -117,7 +125,7 @@ function requestKey() {
 async function submit(retry = false) {
   if (!allowed.value || offline.value || submitting.value || (retry ? !pending.value : !canStart.value)) return
   if (!retry) {
-    try { pending.value = { device_id: deviceId.value, duration_s: duration.value, request_key: requestKey() } }
+    try { pending.value = { device_id: deviceId.value, duration_s: duration.value, request_key: requestKey(), ...(selectedDevice.value?.simulated ? { simulation: simulation.value } : {}) } }
     catch { error.value = '当前浏览器无法创建测量请求，请更新浏览器后重试。'; return }
     canRestore.value = savePendingMeasurement(auth.user!.id, props.authorizationExpiresAt ?? null, pending.value)
   }
@@ -142,6 +150,7 @@ async function submit(retry = false) {
     }
     pending.value = null
     clearPendingMeasurement(auth.user?.id)
+    if (item.simulation) emit('demo')
     measurements.value = [data.measurement, ...measurements.value.filter((item) => item.id !== data.measurement.id)].slice(0, 10)
   } catch (err) {
     if (!current(ctx)) return
@@ -164,7 +173,7 @@ function safeReportUrl(item: EcgMeasurement) {
   try {
     const url = new URL(item.report_url)
     const base = new URL(props.ecgUrl)
-    if (url.protocol !== 'https:' || url.origin !== base.origin || url.username || url.password || url.pathname !== '/' || url.searchParams.get('record') !== item.session_id) return null
+    if ((url.protocol !== 'https:' && !localRoot(props.ecgUrl)) || url.origin !== base.origin || url.username || url.password || url.pathname !== '/' || url.searchParams.get('record') !== item.session_id) return null
     return url.toString()
   } catch { return null }
 }
@@ -172,7 +181,7 @@ function timestamp(value: number) {
   return new Intl.DateTimeFormat('zh-CN', { timeZone: auth.user?.timezone || 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'short' }).format(new Date(value * 1000))
 }
 function resume() {
-  offline.value = !navigator.onLine
+  offline.value = disconnected()
   stopPolling()
   if (visible() && !offline.value) void refresh()
   else { readSequence += 1; readController?.abort(); loading.value = false }
@@ -182,7 +191,7 @@ watch(() => [auth.user?.id, props.measurementAllowed, props.authorizationExpires
   reset()
   if (allowed.value) {
     pending.value = readPendingMeasurement(auth.user!.id, props.authorizationExpiresAt ?? null)
-    if (pending.value) { deviceId.value = pending.value.device_id; duration.value = pending.value.duration_s }
+    if (pending.value) { deviceId.value = pending.value.device_id; duration.value = pending.value.duration_s; simulation.value = pending.value.simulation || 'sim' }
     void refresh()
   }
 }, { immediate: true, flush: 'sync' })
@@ -204,7 +213,8 @@ onBeforeUnmount(() => { reset(); document.removeEventListener('visibilitychange'
     </div>
     <p v-if="offline" role="status">当前网络已断开，恢复连接后可刷新进度。</p>
     <template v-if="allowed">
-      <p class="text-sm hl-muted">佩戴好电极，在终端确认本人账号并进入待机。测量由采集终端执行。</p>
+      <p v-if="selectedDevice?.simulated" class="text-sm hl-muted">模拟终端使用合成信号，结果仅供演示，不计入个人心电周报。</p>
+      <p v-else class="text-sm hl-muted">佩戴好电极，在终端确认本人账号并进入待机。测量由采集终端执行。</p>
       <form class="stack-sm" @submit.prevent="submit()">
         <div class="measure-fields">
           <div class="field"><label class="field-label" for="ecg-measure-device">采集设备</label>
@@ -217,7 +227,14 @@ onBeforeUnmount(() => { reset(); document.removeEventListener('visibilitychange'
             <select id="ecg-measure-duration" v-model.number="duration" class="input" :disabled="submitting || Boolean(pending)"><option :value="60">1 分钟</option><option :value="180">3 分钟</option><option :value="300">5 分钟</option></select>
           </div>
         </div>
-        <p v-if="!loading && !devices.length" class="hl-muted">暂无已授权设备，请联系管理员开通设备权限。</p>
+        <div v-if="selectedDevice?.simulated" class="field">
+          <label for="ecg-simulation" class="field-label">模拟信号</label>
+          <select id="ecg-simulation" v-model="simulation" class="input" :disabled="submitting || Boolean(pending) || selectedBusy">
+            <option value="sim">合成心电</option>
+            <option value="flat">平直干扰实验（20–25 秒）</option>
+          </select>
+        </div>
+        <p v-if="!loading && !devices.length" class="hl-muted">暂无已授权设备。请在心电工作台绑定模拟设备，或联系管理员开通采集终端。</p>
         <p v-if="selectedBusy" class="hl-muted">该设备已有测量任务，请等待完成。</p>
         <button type="submit" class="btn btn-primary" :disabled="!canStart">{{ submitting ? '正在提交…' : '开始测量' }}</button>
       </form>
@@ -230,16 +247,24 @@ onBeforeUnmount(() => { reset(); document.removeEventListener('visibilitychange'
         <h3 class="section-title">最近测量</h3>
         <ol class="measurement-list">
           <li v-for="item in measurements" :key="item.id" class="measurement-item stack-sm">
-            <div class="row-between"><strong aria-live="polite">{{ statusLabels[item.status] }}</strong><span class="text-sm">{{ item.duration_s / 60 }} 分钟</span></div>
+            <div class="row-between"><strong aria-live="polite">{{ item.simulation ? '模拟 · ' : '' }}{{ item.simulation && item.status === 'completed' ? '已保存' : statusLabels[item.status] }}</strong><span class="text-sm">{{ item.duration_s / 60 }} 分钟</span></div>
             <p class="text-sm hl-muted">{{ devices.find((device) => device.device_id === item.device_id)?.label || item.device_id }} · {{ timestamp(item.created_at) }}</p>
             <p v-if="item.message" class="text-sm">{{ item.message }}</p>
-            <template v-if="item.status === 'completed'">
+            <template v-if="item.simulation">
+              <div v-if="activeStatuses.has(item.status)">
+                <progress :value="item.elapsed_s || 0" :max="item.duration_s" aria-label="模拟测量进度" />
+                <span class="text-sm"> {{ item.elapsed_s || 0 }} / {{ item.duration_s }} 秒</span>
+              </div>
+              <a v-if="activeStatuses.has(item.status) && demoTarget(ecgUrl, 'live', item.id)" :href="demoTarget(ecgUrl, 'live', item.id)!" class="btn btn-soft" referrerpolicy="no-referrer">查看波形或提前结束</a>
+              <a v-if="item.status === 'completed' && demoTarget(ecgUrl, 'record', item.session_id)" :href="demoTarget(ecgUrl, 'record', item.session_id)!" class="btn btn-soft" referrerpolicy="no-referrer">查看模拟报告 · {{ item.elapsed_s }} 秒</a>
+            </template>
+            <template v-else-if="item.status === 'completed'">
               <p class="text-sm">心搏分类：{{ analysisLabels[item.report.model] }} · QRS / RR：{{ analysisLabels[item.report.physiology] }}</p>
               <a v-if="safeReportUrl(item)" :href="safeReportUrl(item)!" target="_blank" rel="noopener noreferrer" class="btn btn-soft">查看记录与分析</a>
             </template>
           </li>
         </ol>
-        <p class="text-sm hl-muted">上传与分析分别进行；尚未分析时可到心电工作台操作。</p>
+        <p v-if="measurements.some(m => !m.simulation)" class="text-sm hl-muted">上传与分析分别进行；尚未分析时可到心电工作台操作。</p>
       </section>
     </template>
   </section>
@@ -252,6 +277,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 .measurement-list { list-style: none; margin: 0; padding: 0; }
 .measurement-item { padding: 16px 0; border-top: 1px solid var(--hl-border); }
+progress { max-width: 55%; accent-color: #107663; vertical-align: middle; }
 .measurement-error { color: var(--hl-danger, #b42318); }
 @media (max-width: 560px) { .measure-fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

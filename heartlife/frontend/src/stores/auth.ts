@@ -1,3 +1,4 @@
+import { localRoot } from '../utils/ecgEntry'
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { api, ApiClientError, setCsrfToken } from '../api/client'
@@ -7,6 +8,7 @@ import { clearPendingMeasurement } from '../utils/ecgPending'
 export function sanitizeExternalHttpsUrl(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null
   const trimmed = raw.trim()
+  if (localRoot(trimmed)) return new URL(trimmed).toString()
   if (!trimmed.startsWith('https://')) return null
   try {
     const parsed = new URL(trimmed)

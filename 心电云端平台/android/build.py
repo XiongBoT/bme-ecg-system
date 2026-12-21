@@ -45,13 +45,29 @@ def prepare_assets(destination: Path):
         for linked in re.findall(r'(?:src|href)="/assets/([^"?#]+)"',(destination/'web'/name).read_text(encoding='utf-8')):
             if not (destination/'web'/linked).is_file(): raise ValueError('Unpackaged asset: '+linked)
 
-def prepare_link(destination: Path):
+def prepare_link(destination: Path, companion=False):
     web=destination/'web'
     html=(web/'index.html').read_text(encoding='utf-8').replace(' data-native-app="android"','')
     html=html.replace('</head>', '<style>.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
                       '{display:none!important}</style><script src="/assets/link.js"></script></head>')
     (web/'linked.html').write_text(html,encoding='utf-8',newline='\n')
     shutil.copyfile(ROOT/'link.js',web/'link.js')
+    if companion:
+        dist=PROJECT.parent/'heartlife'/'frontend'/'dist'
+        index=(dist/'index.html').read_text(encoding='utf8')
+        if '/assets/index-' not in index or '/heartlife/assets/' in index:
+            raise ValueError('Build HeartLife at the root URL first')
+        life=destination/'life'
+        life.mkdir()
+        for file in (dist/'assets').iterdir():
+            if re.fullmatch(r'[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)',file.name):
+                shutil.copyfile(file,life/file.name)
+        loader='<script src="/assets/link.js"></script>'
+        (life/'index.html').write_text(index.replace('<head>','<head>'+loader),encoding='utf8')
+        connect=(web/'heartlife-connect.html').read_text(encoding='utf8')
+        (web/'linked-connect.html').write_text(connect.replace('<head>','<head>'+loader),encoding='utf8')
+        linked=web/'linked.html'
+        linked.write_text(linked.read_text(encoding='utf8').replace('<head>','<head><meta name="paired-life" content="1">'),encoding='utf8')
     studio=destination/'studio-assets'
     studio.mkdir()
     for name in ('studio.js','studio.css','personal.js','plots.js'):
@@ -60,6 +76,7 @@ def prepare_link(destination: Path):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--companion',action='store_true',help='Include local HeartLife in the paired build')
     parser.add_argument('--linked',action='store_true',help='Build independent classroom pairing APK')
     parser.add_argument('--sdk',type=Path,default=os.getenv('ANDROID_HOME'))
     parser.add_argument('--jdk',type=Path,default=os.getenv('JAVA_HOME'))
@@ -75,7 +92,8 @@ def main():
     work.mkdir(parents=True,exist_ok=True)
     build=Path(tempfile.mkdtemp(prefix='build-',dir=work))
     assets=build/'assets';prepare_assets(assets)
-    if args.linked: prepare_link(assets)
+    if args.companion and not args.linked: parser.error('--companion requires --linked')
+    if args.linked: prepare_link(assets,args.companion)
     if args.prepare_only:
         print('Prepared exact app assets:',assets)
         return

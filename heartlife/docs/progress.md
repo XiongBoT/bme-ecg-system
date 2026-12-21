@@ -50,6 +50,26 @@
 | `python tools/sync_docs.py --check` | 0 | 3 份生成文档同步，无过期文件 |
 | `python -m unittest discover -s tools -p "test_*.py" -v` | 0 | 共 34 项，33 通过，1 项因 Windows 不允许创建符号链接而跳过；对应 Linux 检查由 CI 执行 |
 
+## 心伴版课程联测（2026-12-21）
+
+**PASS · 本地软件验收**。基线为 PR #95 的 `f6a7ab1`，工作分支 `feat/heartlife-personal-measurement`。[运行与接口](心电集成.md#本机心伴与工作台) · [交付位置](../../docs/版本与交付状态.md#2026-12-21-本地课程交付)。本轮使用 Windows、Python 3.12、Node 26、Edge 无头浏览器和本地 JDK。下表的 `python` 指相应项目解释器，命令从仓库根目录运行，另标目录的除外。
+
+| 阶段与范围 | 实际命令 | 退出码与证据 |
+| --- | --- | --- |
+| Red → Green，便携包前端资源筛选 | 心电云端平台内 `python -m unittest discover -s tests -p test_course_link.py -k companion_bundle` | 1 → 0。补充资源筛选，排除数据库、配置与源映射，拒绝线上子路径构建 |
+| 心电桥接、换号、回收与撤销 | 心电云端平台内 `python -m unittest discover -s tests -p test_heartlife_studio.py -v` | 初跑 1。开发环境缺少时区数据，设置 `PYTHONTZPATH` 指向解压包的 `runtime/Lib/site-packages/tzdata/zoneinfo` 后，下行全量回归的 3 项均通过 |
+| 心电后端及打包 | 心电云端平台内 `python -m unittest discover -s tests -p 'test_*.py' -v`，新增打包测试后另跑 `python -m unittest discover -s tests -p test_course_link.py -v` | 0、0。全量 288 项中 280 通过，8 项因可选研究依赖跳过。后续 3 项通过，其中 1 项为新增打包测试 |
+| 心电网页 | `python tools/run_checks.py --suite web` | 0，190 项通过 |
+| 心伴后端 | 心伴 backend 内 `../../work/hl-env/Scripts/python.exe -m pytest -q` | 0，127 项通过，1 项依赖弃用警告 |
+| 心伴前端 | 心伴 frontend 内 `node node_modules/vitest/vitest.mjs run`，`node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit` | Vitest 初跑 1，Node 26 的 localStorage 未配置。仅给主进程加参数仍为 1，设置 `$env:NODE_OPTIONS='--no-experimental-webstorage'` 让测试子进程使用 jsdom 后退出 0，新增防止日记加载覆盖输入的回归后 58 项通过。类型检查 0 |
+| Windows 离线打包 | `python -B 心电云端平台/course/package_windows.py work/hlrelease/final/心电健康助手-Windows --heartlife-env work/hl-env` | 0，平台自检、心伴依赖、时区、配对二维码及归档检查通过 |
+| 解压包与手机页面 | `node work/hl-pc-verify.cjs`、`node work/hl-linked-verify.cjs`、`python -B -X utf8 work/timerqa.py` | 均为 0。前两项的 `PYAPP` 和第三项的解释器均指向解压后的 `runtime/python.exe`，使用隔离数据目录。联测脚本和日志只保留在本机 work |
+| Java 与 APK | `javac -encoding UTF-8 -d work/hlrelease/java 心电云端平台/android/src/com/xiongbot/ecgrecords/LinkClient.java 心电云端平台/android/tests/LinkClientTest.java`，`java -cp work/hlrelease/java com.xiongbot.ecgrecords.LinkClientTest companion` | 均为 0。测试用一次性配对文本经标准输入传入，在回环 TLS 上核验拒绝未配对请求、独立登录、CSRF 和分别退出。SDK 35.0.0 的 `apksigner.jar verify --verbose` 及 `zipalign -c -p 4` 均为 0，v2/v3 签名通过 |
+
+最终解压包与 APK 内置页面的 375 像素联测中，心伴发起平直干扰测量，电脑提前结束，手机返回心伴。三端任务和记录编号一致，实录模拟片段 27.6 秒，质量通过 20.4 秒。复看专业分析后，日记活动 35 分钟、睡眠 420 分钟均在当天摘要和生活周报读回。日、月、年实采次数及私人心电周报均为 0。回收后报告不可读，恢复后重新可见。撤销授权后摘要与设备请求均被拒绝，原工作台本人仍可复看。另一次 60 秒定时测量在两个客户端断开后自动保存 21,600 点。
+
+ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名及私钥标记检查。APK 的 60 个页面资源与源码准备结果逐一相符。未包含运行数据库、实采文件或私钥。公共证书和运行时信任策略保留。**待验收**：Android 真机 WebView 和局域网配对、实际硬件、正式部署。下一步优先在课堂用手机与电脑上排练一次。
+
 ## 待人工验收项（诚实登记，不冒充自动化完成）
 
 1. **T-0508（科普来源人工核验）**：11 篇内置科普已整理公开权威来源链接并标记「课程内容审核（演示核验）」，正式对外发布前须由课程成员逐条点击外链核对原文并签字（清单见 `docs/knowledge-sources-review.md`）。

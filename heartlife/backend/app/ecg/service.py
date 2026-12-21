@@ -152,7 +152,7 @@ def unlink(db: Session, uid: str, settings: Settings, clock: Clock, upstream: Ec
 
 
 def summary(db: Session, uid: str, period: str, anchor: date,
-            settings: Settings, clock: Clock, upstream: EcgClient) -> dict:
+            settings: Settings, clock: Clock, upstream: EcgClient, *, include_demo: bool = False) -> dict:
     user = _active_user(db, uid)
     row = _row(db, uid)
     if not row or row.state != "active" or not row.grant_token:
@@ -163,6 +163,8 @@ def summary(db: Session, uid: str, period: str, anchor: date,
     local_anchor = datetime.combine(anchor, time(12), tzinfo=ZoneInfo(user.timezone))
     offset = int(local_anchor.utcoffset().total_seconds() // 60)
     params = {"period": period, "anchor": anchor.isoformat(), "utc_offset_minutes": offset}
+    if include_demo:
+        params["include_demo"] = "true"
     db.rollback()  # No database transaction remains open during network I/O.
     try:
         data = upstream.summary(uid, token, params)
@@ -185,7 +187,11 @@ def summary(db: Session, uid: str, period: str, anchor: date,
         raise AppError(409, "ECG_LINK_EXPIRED", "心电授权已过期，请解除关联后重新绑定")
     result = data.model_dump()
     public = urlsplit(settings.ecg_external_url or "")
-    for record in result["recent_records"]:
+    if not include_demo or not data.demo_available:
+        result.pop("demo_records", None)
+    if not data.demo_available:
+        result.pop("demo_available", None)
+    for record in result["recent_records"] + result.get("demo_records", []):
         record["report_url"] = urlunsplit((public.scheme, public.netloc, "/", urlencode({"record": record["session_id"]}), ""))
     return result
 
@@ -231,7 +237,7 @@ def _linked_request(db: Session, uid: str, clock: Clock, call, *, control: bool 
 
 
 def devices(db: Session, uid: str, settings: Settings, clock: Clock, upstream: EcgClient) -> dict:
-    return _linked_request(db, uid, clock, lambda token: upstream.devices(uid, token), control=True).model_dump()
+    return _linked_request(db, uid, clock, lambda token: upstream.devices(uid, token), control=True).model_dump(exclude_unset=True)
 
 
 def _report_url(settings: Settings, session_id: str | None, status: str) -> str | None:
@@ -242,7 +248,7 @@ def _report_url(settings: Settings, session_id: str | None, status: str) -> str 
 
 
 def measurements(db: Session, uid: str, settings: Settings, clock: Clock, upstream: EcgClient) -> dict:
-    result = _linked_request(db, uid, clock, lambda token: upstream.measurements(uid, token), control=True).model_dump()
+    result = _linked_request(db, uid, clock, lambda token: upstream.measurements(uid, token), control=True).model_dump(exclude_unset=True)
     for item in result["measurements"]:
         item["report_url"] = _report_url(settings, item["session_id"], item["status"])
     return result
@@ -251,10 +257,11 @@ def measurements(db: Session, uid: str, settings: Settings, clock: Clock, upstre
 def create_measurement(db: Session, uid: str, payload: MeasurementRequest, settings: Settings,
                        clock: Clock, upstream: EcgClient) -> dict:
     data = _linked_request(db, uid, clock,
-        lambda token: upstream.create_measurement(uid, token, payload.model_dump()), control=True)
-    if data.measurement.device_id != payload.device_id or data.measurement.duration_s != payload.duration_s:
+        lambda token: upstream.create_measurement(uid, token, payload.model_dump(exclude_none=True)), control=True)
+    if (data.measurement.device_id != payload.device_id or data.measurement.duration_s != payload.duration_s
+            or (payload.simulation and data.measurement.simulation != payload.simulation)):
         raise AppError(502, "ECG_INVALID_RESPONSE", "心电服务返回的测量与请求不匹配，请保留原请求重试")
-    result = data.model_dump()
+    result = data.model_dump(exclude_unset=True)
     item = result["measurement"]
     item["report_url"] = _report_url(settings, item["session_id"], item["status"])
     return result

@@ -162,6 +162,21 @@ def create_measurement(db, devices, owner_id, payload):
     return db.execute('SELECT * FROM measurement_requests WHERE id=?', (mid,)).fetchone()
 
 
+def start_measurement(app, db, devices, owner_id, payload):
+    """Both entry points run this inside their own authorized write transaction."""
+    simulator = getattr(app.state, 'simulator', None)
+    virtual = simulator and simulator.ready(db, payload.device_id, owner_id)
+    if payload.simulation and not virtual:
+        raise HTTPException(422, '真实设备不能选择模拟案例')
+    task = create_measurement(db, devices, owner_id, payload)
+    kind = (payload.simulation or 'sim') if virtual else None
+    db.execute('INSERT OR IGNORE INTO measurement_control(mid,simulation) VALUES(?,?)',
+               (task['id'],kind))
+    if db.execute('SELECT simulation FROM measurement_control WHERE mid=?',(task['id'],)).fetchone()[0] != kind:
+        raise HTTPException(409,'重试时不能更换信号来源')
+    return task
+
+
 def add_routes(app, connect, identity, devices, require_device, auth_enabled):
     initialize(connect)
 
@@ -189,17 +204,7 @@ def add_routes(app, connect, identity, devices, require_device, auth_enabled):
         with closing(connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             who = user(db)
-            simulator = getattr(app.state, 'simulator', None)
-            virtual = simulator and simulator.ready(db, payload.device_id, who['id'])
-            if payload.simulation and not virtual:
-                raise HTTPException(422, '真实设备不能选择模拟案例')
-            task = create_measurement(db, devices, who['id'], payload)
-            kind = (payload.simulation or 'sim') if virtual else None
-            db.execute('INSERT OR IGNORE INTO measurement_control(mid,simulation) VALUES(?,?)',
-                       (task['id'],kind))
-            if db.execute('SELECT simulation FROM measurement_control WHERE mid=?',(task['id'],)).fetchone()[0] != kind:
-                raise HTTPException(409,'重试时不能更换信号来源')
-            return public(task)
+            return public(start_measurement(app, db, devices, who['id'], payload))
 
     @app.post('/api/measurements/{mid}/stop')
     def stop_measurement(mid: str):

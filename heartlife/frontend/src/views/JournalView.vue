@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { dayFromLink } from '../utils/ecgEntry'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   CalendarCheck,
@@ -47,7 +48,7 @@ const TACTILE_MOOD_OPTIONS: Array<{ value: MoodValue; label: string }> = [
 ]
 
 const todayStr = computed(() => formatLocalDateToday(auth.user?.timezone))
-const selectedDate = ref(todayStr.value)
+const selectedDate = ref(dayFromLink(todayStr.value))
 
 const entries = ref<JournalEntry[]>([])
 const currentRecorded = ref(false)
@@ -213,6 +214,7 @@ function toggleMood(val: MoodValue) {
 }
 
 async function handleSave() {
+  if (loading.value || saving.value || !selectedDate.value) return
   errorMessage.value = ''
   statusMessage.value = ''
 
@@ -273,6 +275,7 @@ async function confirmDelete() {
 watch(selectedDate, (nextDate) => {
   statusMessage.value = ''
   deleteConfirmOpen.value = false
+  applyEntryToForm(null)
   if (nextDate) {
     loadMonthAndDate(nextDate)
   }
@@ -290,6 +293,7 @@ onMounted(() => {
       subtitle="如实记录睡眠、活动与心情，空白未填项将保持“未记录”，不会按 0 计入统计。"
     >
       <template #actions>
+        <RouterLink v-if="auth.publicConfig.ecg_integration_enabled" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
         <RouterLink to="/weekly-report" class="btn btn-secondary btn-sm">
           <CalendarCheck :size="18" aria-hidden="true" />
           <span>查看健康周报</span>
@@ -305,6 +309,7 @@ onMounted(() => {
           <input
             id="journal-date"
             v-model="selectedDate"
+            :disabled="saving"
             type="date"
             class="input tabular"
             style="width: auto"
@@ -313,7 +318,7 @@ onMounted(() => {
           <button
             type="button"
             class="btn btn-soft btn-sm"
-            :disabled="selectedDate === todayStr"
+            :disabled="saving || selectedDate === todayStr"
             @click="selectedDate = todayStr"
           >
             回到今天
@@ -335,7 +340,7 @@ onMounted(() => {
             'hl-day-selected': d.date === selectedDate,
             'hl-day-recorded': recordedDateSet.has(d.date),
           }"
-          :disabled="d.future"
+          :disabled="d.future || saving"
           :aria-pressed="d.date === selectedDate"
           :aria-current="d.date === todayStr ? 'date' : undefined"
           @click="selectedDate = d.date"
@@ -386,7 +391,8 @@ onMounted(() => {
     </section>
 
     <!-- Structured Single-Page Journal Form -->
-    <form class="hl-card stack" @submit.prevent="handleSave">
+    <form @submit.prevent="handleSave">
+      <fieldset class="hl-card stack journal-fields" :disabled="loading || saving || !selectedDate">
       <div class="row-between">
         <h2 class="section-title tabular">{{ selectedDate }} 记录内容</h2>
         <HlBadge :variant="currentRecorded ? 'brand' : 'neutral'">
@@ -592,6 +598,7 @@ onMounted(() => {
           {{ saving ? '保存中...' : '保存记录' }}
         </button>
       </div>
+      </fieldset>
     </form>
 
     <!-- Current Month Recorded Entries List -->
@@ -648,6 +655,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
+.journal-fields { min-inline-size: 0; margin: 0; }
 .hl-month-strip {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(48px, 1fr));

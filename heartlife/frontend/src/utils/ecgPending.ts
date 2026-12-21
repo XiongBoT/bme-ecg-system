@@ -26,10 +26,11 @@ export function readPendingMeasurement(userId: string, authorization: number | n
     const request = value.request
     if (value.userId !== userId || value.authorization !== authorization || !request ||
       !/^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/.test(request.device_id) ||
+      (request.simulation !== undefined && !['sim', 'flat'].includes(request.simulation)) ||
       ![60, 180, 300].includes(request.duration_s) || !/^[a-f0-9-]{32,36}$/.test(request.request_key)) {
       clearPendingMeasurement()
       return null
     }
-    return { device_id: request.device_id, duration_s: request.duration_s, request_key: request.request_key }
+    return { ...(request.simulation ? { simulation: request.simulation } : {}), device_id: request.device_id, duration_s: request.duration_s, request_key: request.request_key }
   } catch { clearPendingMeasurement(); return null }
 }

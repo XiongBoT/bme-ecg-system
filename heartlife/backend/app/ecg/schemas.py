@@ -29,6 +29,13 @@ class RecordSummary(BaseModel):
     hr_mean: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class DemoRecord(RecordSummary):
+    session_id: str = Field(pattern=r"^play_[a-f0-9]{32}$")
+    simulation: Literal["sim", "flat"]
+    quality: float = Field(ge=0, le=1, allow_inf_nan=False)
+    interrupted: StrictBool = False
+
+
 class TrendBucket(BaseModel):
     index: int = Field(ge=0, le=31)
     label: str = Field(max_length=32)
@@ -53,6 +60,8 @@ class SummaryResult(BaseModel):
     expires_at: float = Field(gt=0, allow_inf_nan=False)
     recent_records: list[RecordSummary] = Field(max_length=5)
     trends: Trends
+    demo_available: StrictBool = False
+    demo_records: list[DemoRecord] = Field(default_factory=list, max_length=10)
     measurement_allowed: StrictBool = False
 
 
@@ -66,6 +75,7 @@ class DeviceSummary(BaseModel):
     device_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$")
     label: str = Field(max_length=128)
     online: StrictBool
+    simulated: StrictBool = False
     ready: StrictBool
     reason: str = Field(max_length=160)
 
@@ -78,6 +88,7 @@ class MeasurementRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     device_id: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$")
     duration_s: Literal[60, 180, 300]
+    simulation: Literal["sim", "flat"] | None = None
     request_key: str = Field(pattern=r"^[a-f0-9-]{32,36}$")
 
 
@@ -100,6 +111,8 @@ class MeasurementSummary(BaseModel):
     session_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$")
     message: str = Field(max_length=160)
     report: ReportStatus
+    simulation: Literal["sim", "flat"] | None = None
+    elapsed_s: float | None = Field(default=None, ge=0, le=300, allow_inf_nan=False)
 
 
 class MeasurementsResult(GrantResult):

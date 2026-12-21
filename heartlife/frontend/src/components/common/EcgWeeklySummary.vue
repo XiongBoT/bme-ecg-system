@@ -42,7 +42,7 @@ onBeforeUnmount(() => { sequence += 1; controller?.abort() })
 <template>
   <section v-if="auth.user" class="hl-card stack no-print ecg-weekly" aria-label="本人心电周报">
     <div class="row-between"><h2 class="section-title">本周心电记录</h2><span class="text-sm hl-muted">仅本人可见</span></div>
-    <p class="text-sm hl-muted">{{ weekStart }} 起的一周 · 不加入家庭共享或生活周报打印。</p>
+    <p class="text-sm hl-muted">{{ weekStart }} 起的一周 · 仅统计个人实采，模拟测量不计入。仅本人可见，不加入家庭共享或生活周报打印。</p>
     <p v-if="loading" role="status">正在读取心电记录…</p>
     <div v-else-if="error" class="stack-sm">
       <p role="status">{{ error }}</p>
@@ -60,7 +60,7 @@ onBeforeUnmount(() => { sequence += 1; controller?.abort() })
         <summary>查看每天的测量记录</summary>
         <div class="table-wrap"><table class="data-table" aria-label="本周心电记录明细">
           <thead><tr><th scope="col">日期</th><th scope="col">记录</th><th scope="col">时长（秒）</th><th scope="col">心率（次/分）</th></tr></thead>
-          <tbody><tr v-for="(day, index) in summary.daily_series" :key="day.date"><th scope="row">{{ day.date.slice(5) }}</th><template v-if="index < summary.observed_days"><td>{{ day.records }}</td><td>{{ day.duration_s }}</td><td>{{ day.hr_mean == null ? '暂无数据' : day.hr_mean }}</td></template><td v-else colspan="3">尚未到达</td></tr></tbody>
+          <tbody><tr v-for="(day, index) in summary.daily_series" :key="day.date"><th scope="row"><RouterLink v-if="index < summary.observed_days" :to="{ path: '/ecg', query: { date: day.date } }">{{ day.date.slice(5) }}</RouterLink><span v-else>{{ day.date.slice(5) }}</span></th><template v-if="index < summary.observed_days"><td>{{ day.records }}</td><td>{{ day.duration_s }}</td><td>{{ day.hr_mean == null ? '暂无数据' : day.hr_mean }}</td></template><td v-else colspan="3">尚未到达</td></tr></tbody>
         </table></div>
       </details>
       <p class="text-sm hl-muted">按 {{ summary.timezone }} 的本地日期汇总，截至{{ summary.observed_days < 7 ? '今日' : '周日' }}。心率来自终端质量合格窗口，缺失数据不作为 0 计算。</p>

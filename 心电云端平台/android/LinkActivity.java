@@ -15,6 +15,15 @@ import org.json.JSONObject;
 /** Only packaged files run in this view. The LAN endpoint supplies JSON, never scripts. */
 public final class LinkActivity extends Activity {
     private static final String ORIGIN="https://workbench.invalid";
+    private static final String LIFE="https://heartlife.invalid";
+    private static boolean allowedPage(Uri uri) {
+        if (!"https".equals(uri.getScheme())) return false;
+        String path=uri.getPath();
+        if(path==null)return false;
+        if ("heartlife.invalid".equals(uri.getAuthority()))
+            return path.matches("/[a-zA-Z0-9_/-]*");
+        return "workbench.invalid".equals(uri.getAuthority()) && ("/".equals(path)||"/heartlife-connect".equals(path));
+    }
     private final ExecutorService pool=Executors.newFixedThreadPool(4);
     private LinearLayout root;
     private WebView web;
@@ -47,6 +56,17 @@ public final class LinkActivity extends Activity {
         cloud.setText("云端工作台 · 使用原项目账号");
         cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
         root.addView(cloud);
+        Button life=new Button(this);
+        life.setText("心伴 · 日记、周报与云端测量");
+        life.setOnClickListener(v -> {
+            try {
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    Uri.parse(WebPolicy.ORIGIN+"/heartlife/ecg")));
+            } catch(android.content.ActivityNotFoundException e) {
+                Toast.makeText(this,"请在浏览器中打开心伴",Toast.LENGTH_LONG).show();
+            }
+        });
+        root.addView(life);
         TextView local=new TextView(this);
         local.setText("电脑工作台 · 同网联测");
         local.setTextColor(Color.rgb(8,110,99));
@@ -113,16 +133,25 @@ public final class LinkActivity extends Activity {
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient(){
-            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+            @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
+                return !r.isForMainFrame() || !allowedPage(r.getUrl());
+            }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
                 Uri u=req.getUrl();
                 String path=u.getPath();
-                if ("https".equals(u.getScheme()) && "workbench.invalid".equals(u.getAuthority())
+                boolean life="heartlife.invalid".equals(u.getAuthority());
+                if ("https".equals(u.getScheme()) && (life || "workbench.invalid".equals(u.getAuthority()))
                         && path!=null && "GET".equals(req.getMethod())) {
-                    String file="/".equals(path) ? "web/linked.html" : WebPolicy.asset(path);
-                    if (path.matches("/studio-assets/(studio[.]css|(personal|plots|studio)[.]js)"))
+                    String file=null;
+                    if (req.isForMainFrame() && allowedPage(u))
+                        file=life ? "life/index.html" : "/".equals(path) ? "web/linked.html" : "web/linked-connect.html";
+                    else if ("/assets/link.js".equals(path)) file="web/link.js";
+                    else if (life && path.matches("/assets/[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)"))
+                        file="life/"+path.substring(8);
+                    else if (!life && path.matches("/studio-assets/(studio[.]css|(personal|plots|studio)[.]js)"))
                         file=path.substring(1);
-                    if (file!=null && ("/".equals(path)||!file.endsWith(".html"))) {
+                    else if (!life && path.startsWith("/assets/")) file=WebPolicy.asset(path);
+                    if (file!=null && (req.isForMainFrame()||!file.endsWith(".html"))) {
                         String mime=file.endsWith(".css")?"text/css":file.endsWith(".js")?"application/javascript":
                             file.endsWith(".png")?"image/png":"text/html";
                         try {
@@ -138,27 +167,31 @@ public final class LinkActivity extends Activity {
                 if(channel!=null){channel.close();channel=null;}
             }
             @Override public void onPageFinished(WebView v,String url) {
-                if (!(ORIGIN+"/").equals(url) || channel!=null || isDestroyed()) return;
+                Uri current=Uri.parse(url);
+                if (!allowedPage(current) || channel!=null || isDestroyed()) return;
+                boolean life="heartlife.invalid".equals(current.getAuthority());
                 WebMessagePort[] pair=web.createWebMessageChannel();
                 channel=pair[0];
                 channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
                     @Override public void onMessage(WebMessagePort port,WebMessage message) {
-                        if (!pool.isShutdown()) pool.execute(()->respond(client,port,message.getData()));
+                        if (!pool.isShutdown()) pool.execute(()->respond(client,port,message.getData(),life));
                     }
                 });
-                web.postWebMessage(new WebMessage("ecg-link",new WebMessagePort[]{pair[1]}),Uri.parse(ORIGIN));
+                web.postWebMessage(new WebMessage("ecg-link",new WebMessagePort[]{pair[1]}),Uri.parse(life ? LIFE : ORIGIN));
             }
         });
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         web.loadUrl(ORIGIN+"/");
     }
 
-    private void respond(LinkClient client,WebMessagePort sender,String payload) {
+    private void respond(LinkClient client,WebMessagePort sender,String payload,boolean life) {
         try {
             JSONObject in=new JSONObject(payload);
             JSONObject out=new JSONObject().put("id",in.getInt("id"));
             try {
-                LinkClient.Reply reply=client.send(in.getString("path"),in.getString("method"),
+                String path=in.getString("path");
+                if(life!=path.startsWith("/api/v1/") || path.contains("..") || path.contains("\\") || path.split("[?]",2)[0].contains("%"))throw new IllegalArgumentException();
+                LinkClient.Reply reply=client.send(path,in.getString("method"),
                     in.getString("body"),in.getString("csrf"));
                 out.put("status",reply.status).put("body",reply.body).put("user",reply.user);
             } catch(Exception e) {out.put("status",0);}

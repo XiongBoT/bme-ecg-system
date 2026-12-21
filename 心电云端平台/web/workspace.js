@@ -62,6 +62,17 @@ function enterWorkspace(payload) {
     $('trend-choice').hidden=false;
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
+    const companion=$('companion-start');
+    companion.hidden=!state.heartlifeUrl;
+    if(state.heartlifeUrl){
+      companion.href='/heartlife-connect';
+      companion.textContent='连接心伴';
+      api('/api/heartlife/link').then(r=>r.json()).then(link=>{
+        if(currentEpoch!==state.epoch||!state.ready||!link.linked)return;
+        companion.href=state.heartlifeUrl.replace(/\/$/,'')+'/ecg';
+        companion.textContent='心伴日记与测量';
+      }).catch(()=>{});
+    }
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;
       state.personal=personal({$,api,openStudio,reloadList,current:()=>currentEpoch===state.epoch&&state.ready});
@@ -89,6 +100,24 @@ function enterWorkspace(payload) {
   $('login-submit').disabled=false;connectionStatus();
   refresh();
   if(typeof HealthAssistant!=='undefined')HealthAssistant.ready();
+  if(state.studio && state.heartlifeUrl)void openHeartLifeTarget();
+}
+async function openHeartLifeTarget(){
+  const params=new URLSearchParams(location.search);
+  if(params.get('from')!=='heartlife')return;
+  const sid=params.get('record'),mid=params.get('live'),day=params.get('day');
+  const back=new URL(state.heartlifeUrl.replace(/\/$/,'')+'/ecg');
+  back.searchParams.set('demo','1');
+  if(/^20\d{2}-\d{2}-\d{2}$/.test(day))back.searchParams.set('date',day);
+  if(/^play_[a-f0-9]{32}$/.test(sid))return openStudio(sid,null,back.href);
+  if(!/^[a-f0-9]{32}$/.test(mid))return;
+  const epoch=state.epoch;
+  try{
+    const task=await (await api('/api/studio/live/'+mid)).json();
+    if(epoch!==state.epoch || !state.ready)return;
+    if(task.status==='completed')return openStudio(task.session_id,null,back.href);
+    return openStudio(null,{id:mid,simulation:task.kind,duration_s:task.planned/10},back.href);
+  }catch(e){if(epoch===state.epoch)notice('无法查看该任务，请核对登录账号。')}
 }
 function renderDevice(d) {
   if(d?.simulated){
@@ -381,7 +410,7 @@ function closeStudio(){
     document.body.classList.remove('viewing-studio');
   }
 }
-async function openStudio(record=null,live=null){
+async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
@@ -404,6 +433,7 @@ async function openStudio(record=null,live=null){
     if(!current())return;
     const exit=sid=>{
       if(!current())return;
+      if(returnUrl){location.assign(returnUrl);return}
       closeStudio();
       $('workspace-shell').hidden=false;
       if(sid && !record){
@@ -421,6 +451,7 @@ async function openStudio(record=null,live=null){
       return (await api('/api/measurements/'+mid+'/stop',{method:'POST'})).json();
     };
     studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid'});
+    if(returnUrl)root.getElementById('closeStudio').textContent='返回心伴';
     window.scrollTo(0,0);
   }catch(e){
     if(current()){
