@@ -162,7 +162,7 @@ class CompleteInput(StrictModel):
     measurement_summary: measurement_store.MeasurementSummary | None = None
 
 
-def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, cookie_secure=None):
+def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, cookie_secure=None, *, studio=None, link_host=None):
     data = Path(data_dir or os.getenv('ECG_DATA_DIR', ROOT / 'data')).resolve()
     data.mkdir(parents=True, exist_ok=True)
     token = os.getenv('ECG_API_TOKEN', '') if token is None else token
@@ -178,6 +178,12 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
     cookie_secure = os.getenv('ECG_COOKIE_SECURE', '1') == '1' if cookie_secure is None else cookie_secure
     if os.getenv('ECG_PUBLIC_ACCESS') == '1' and not (auth_enabled and cookie_secure):
         raise ValueError('公网入口必须开启账号模式和安全登录 Cookie')
+    if studio and (not auth_enabled or deployment != 'local' or os.getenv('ECG_PUBLIC_ACCESS') == '1'):
+        raise ValueError('本机工作台需要账号模式，不能启用公网部署')
+    cloud_workspace = not studio and os.getenv('ECG_PERSONAL_WORKSPACE') == '1'
+    if cloud_workspace and not (deployment=='cloud' and auth_enabled and cookie_secure):
+        raise ValueError('云端个人工作台需要 cloud 部署、账号认证和安全 Cookie')
+    registration = bool(studio) or (auth_enabled and os.getenv('ECG_SELF_REGISTER') == '1')
     identity = ContextVar('ecg_identity', default={'kind': 'legacy'})
     model_service = AnalysisService(data, os.getenv('ECG_MODEL', ''))
     physiology_service = PhysiologyService(data)
@@ -229,8 +235,14 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         if maintenance.has_pending(): maintenance.start()
         workflow.start()
         backup_schedule.start()
+        simulator = getattr(_app.state, 'simulator', None)
+        if simulator: simulator.start()
+        outbox = getattr(_app.state, 'outbox', None)
+        if outbox: outbox.start()
         try: yield
         finally:
+            if outbox: outbox.close()
+            if simulator: simulator.close()
             workflow.close()
             backup_schedule.close()
             maintenance.close()
@@ -249,8 +261,28 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
     heartlife = add_heartlife_routes(app, connect, identity, auth_enabled, devices, workflow)
     app.state.heartlife = heartlife
 
+    if studio:
+        from starlette.middleware.trustedhost import TrustedHostMiddleware
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'] +
+                           ([link_host] if link_host else []))
+        if link_host:
+            @app.get('/pair')
+            def pairing_page():
+                pair = getattr(app.state,'pair',None)
+                if not pair:
+                    raise HTTPException(404)
+                return pair.page()
+
     @app.middleware('http')
     async def guard(request: Request, call_next):
+        if studio:
+            local = (request.client and request.client.host in ('127.0.0.1','::1','testclient')
+                     and request.scope['scheme']=='http')
+            if local and request.url.hostname not in ('localhost','127.0.0.1'):
+                return JSONResponse({'detail':'工作台地址无效'}, status_code=400)
+            pair = getattr(app.state,'pair',None)
+            if not local and not (pair and pair.allows(request)):
+                return JSONResponse({'detail':'仅限本机或本次配对的手机'},status_code=403)
         who = {'kind': 'legacy'}
         if request.url.path.startswith('/api/'):
             public_update = request.method == 'GET' and request.url.path == '/api/updates'
@@ -262,6 +294,16 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                 except HTTPException as exc:
                     return JSONResponse({'detail': exc.detail}, status_code=exc.status_code,
                                         headers={'Cache-Control': 'no-store'})
+            elif (cloud_workspace and request.method=='POST' and request.url.path in
+                  ('/api/studio-transfer/redeem','/api/studio-transfer/accept')):
+                # The inbox resolves a narrowly scoped, expiring grant. Never use a
+                # browser or device identity to select the destination of a transfer.
+                if not request.headers.get('x-ecg-archive'):
+                    return JSONResponse({'detail':'缺少归档授权'},status_code=403)
+                who={'kind':'archive'}
+            elif registration and request.url.path == '/api/auth/register' and request.method == 'POST':
+                if request.headers.get('x-ecg-register') != ('local' if studio else 'signup'):
+                    return JSONResponse({'detail':'请使用注册页面'},status_code=403)
             elif auth_enabled and not public_update and request.url.path not in ('/api/auth/config', '/api/auth/login', '/api/account-applications'):
                 who = auth.authenticate(request)
                 if who is None:
@@ -322,7 +364,40 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
 
     @app.get('/api/auth/config')
     def auth_config():
-        return {'enabled': auth_enabled, 'heartlife_url': heartlife.public_url}
+        config = {'enabled': auth_enabled, 'heartlife_url': heartlife.public_url}
+        if registration:
+            config['self_register'] = True
+        if studio or cloud_workspace:
+            config['personal_workspace' if cloud_workspace else 'studio'] = True
+            config['studio_scope'] = 'cloud' if cloud_workspace else 'local'
+            if getattr(app.state,'pair',None):
+                config['pairing'] = True
+        return config
+
+    if registration:
+        @app.post('/api/auth/register',status_code=201)
+        def self_register(payload: LoginInput, request: Request):
+            if not studio:
+                import time
+                bucket = 'signup-' + hashlib.sha256((request.client.host if request.client else 'unknown').encode()).hexdigest()
+                with closing(connect()) as db, db:
+                    db.execute('BEGIN IMMEDIATE')
+                    db.execute('DELETE FROM application_limits WHERE started<?', (time.time()-3600,))
+                    db.execute("""INSERT INTO application_limits VALUES(?,?,1) ON CONFLICT(bucket)
+                                  DO UPDATE SET attempts=attempts+1""", (bucket,time.time()))
+                    if db.execute('SELECT attempts FROM application_limits WHERE bucket=?',(bucket,)).fetchone()[0]>5:
+                        raise HTTPException(429,'注册过于频繁，请稍后再试')
+            try:
+                user=auth.create_user(payload.username,payload.password,admin=False,signup=not studio)
+                if not studio:
+                    return user
+                with lock, closing(connect()) as db, db:
+                    db.execute("""INSERT OR IGNORE INTO settings(name,value)
+                                  SELECT 'studio_example_owner', id FROM users
+                                  WHERE id=? AND (SELECT COUNT(*) FROM users)=1""",(user['id'],))
+                return user
+            except ValueError as error:
+                raise HTTPException(422,str(error)) from error
 
     @app.post('/api/auth/login')
     def login(payload: LoginInput, request: Request):
@@ -405,18 +480,40 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         if not item['active']:result.update(connection='disabled',state='unknown',signal_state='unknown',signal_text='',session_id=None,owner_id=None,received=0,saved=0)
         return result
 
+    def visible_devices(who):
+        items = devices.list(who if auth_enabled else None)
+        if studio and device_id=='pi2-demo':
+            # An untouched bootstrap row isn't a second terminal in the local demo.
+            with closing(connect()) as db:
+                if not db.execute("""SELECT 1 FROM device_heartbeats WHERE device_id=?
+                    UNION ALL SELECT 1 FROM device_keys WHERE device_id=?
+                    UNION ALL SELECT 1 FROM device_users WHERE device_id=?
+                    UNION ALL SELECT 1 FROM sessions WHERE ingest_device_id=? LIMIT 1""",
+                    (device_id,)*4).fetchone():
+                    items=[d for d in items if d['device_id']!=device_id or not d.get('legacy_shared')]
+        return items
+
     @app.get('/api/devices')
     def list_devices():
         who=identity.get()
         if auth_enabled and who['kind']!='user':raise HTTPException(403,'需要用户登录')
-        return {'devices':[device_status(d) for d in devices.list(who if auth_enabled else None)]}
+        items = [device_status(d) for d in visible_devices(who)]
+        if studio or cloud_workspace:
+            app.state.simulator.describe(items,who)
+        return {'devices':items}
 
     @app.get('/api/device')
     def device():
         who=identity.get()
         if auth_enabled and who['kind']=='device':
             return device_status(devices.require(require_device()))
-        visible=devices.list(who if auth_enabled else None)
+        visible=visible_devices(who)
+        if studio or cloud_workspace:
+            items = [device_status(d) for d in visible]
+            app.state.simulator.describe(items,who)
+            simulated = next((d for d in items if d.get('simulated')), None)
+            if simulated and (studio or not any(d['active'] and not d.get('simulated') for d in items)):
+                return simulated
         item=next((d for d in visible if d['device_id']==device_id),visible[0] if visible else None)
         return device_status(item) if item else dict(device_id=None,connection='unknown',state='unknown')
 
@@ -847,6 +944,13 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                         signal_origin(meta['source'],mode)])
         return Response(out.getvalue().encode('utf-8-sig'), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="{session_id}.csv"'})
+
+    if cloud_workspace:
+        from course.platform import add_studio
+        add_studio(app, connect, identity.get, lock, chunk_path, find_session, read_rows, now,
+                   allow_private_example=False)
+    elif studio:
+        studio(app, connect, identity.get, lock, chunk_path, find_session, read_rows, now)
 
     add_workflow_routes(app, workflow, identity.get, find_session, require_admin)
     add_annotation_routes(app, connect, identity.get, find_session)

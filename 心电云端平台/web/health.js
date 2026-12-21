@@ -36,9 +36,9 @@ var HealthAssistant=(()=>{
     try{const response=await fetch('/health',{cache:'no-store'});if(!response.ok)throw new Error('服务状态未读取成功');const health=await response.json();if(!current(epoch))return;support=health.health_assistant_version>=1;}
     catch(_){if(!current(epoch))return;support=false;}
     measurementControls();clearInterval(timer);
-    setText('health-capability',support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
+    setText('health-capability',typeof state!=='undefined' && state.studio?'手机和电脑可同步查看测量进度与报告。演示与实采分别统计。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
     if(support)loadTasks();
-    timer=setInterval(()=>{if(!current(epoch)||document.hidden)return;if($('measurement-dialog').open)loadTasks();if(Date.now()-lastRefresh>prefs.refreshSeconds*1000){lastRefresh=Date.now();if($('trends-dialog').open)loadTrends();}},3000);
+    timer=setInterval(()=>{if(!current(epoch)||document.hidden)return;if(state.studio||$('measurement-dialog').open)loadTasks();if(Date.now()-lastRefresh>prefs.refreshSeconds*1000){lastRefresh=Date.now();if($('trends-dialog').open)loadTrends();}},3000);
   }
   async function loadTrends(){
     const epoch=state.epoch,ticket=++revision,anchor=$('trend-anchor').value;
@@ -47,7 +47,8 @@ var HealthAssistant=(()=>{
     setText('trends-feedback','正在读取趋势…');
     try{
       const offset=-new Date(anchor+'T12:00:00').getTimezoneOffset();
-      const payload=await(await api('/api/records/trends?'+new URLSearchParams({period,anchor,utc_offset_minutes:offset}))).json();
+      const demo=state.studio&&$('trend-source').value==='demo';
+      const payload=await(await api((demo?'/api/studio/trends?':'/api/records/trends?')+new URLSearchParams({period,anchor,utc_offset_minutes:offset}))).json();
       if(!current(epoch)||ticket!==revision)return;trend=payload;paintTrend();
       setText('trends-feedback',payload.note+' 时区 UTC'+(offset>=0?'+':'')+(offset/60)+'。');
     }catch(e){if(current(epoch)&&ticket===revision){trend=null;$('health-chart').replaceChildren();$('trend-table-body').replaceChildren();setText('trend-total','—');setText('trend-duration','—');setText('trends-feedback','统计未读取成功：'+e.message);}}
@@ -73,23 +74,37 @@ var HealthAssistant=(()=>{
     const locked=!!pendingRequest||startBusy;
     $('measurement-device').disabled=locked;$('measurement-duration').disabled=locked;
     const selected=devices.find(d=>d.device_id===$('measurement-device').value);
+    const simulated=!!selected?.simulated;
+    if($('sim-source-label')){
+      $('sim-source-label').hidden=!simulated;
+      $('sim-source').disabled=locked;
+      setText('measurement-confirm-label',simulated?'确认使用合成信号，结果仅用于演示。':'我已在设备旁，电极已贴好，本次记录归入我的账号。');
+      setText('measure-instructions',simulated?'服务端计时。登录同一账号即可同步波形，任一端均可提前结束。':'贴好电极，确认采集终端已连接。测量时保持静止。');
+    }
     $('measurement-start').disabled=startBusy||!support||(!pendingRequest&&(!selected||!core.readiness(selected).ready));
     $('measurement-start').textContent=pendingRequest?'确认原测量请求':'开始测量';
   }
-  async function openMeasurement(){
+  async function openMeasurement(preferred){
     if(!$('measurement-dialog').open){$('measurement-dialog').showModal();$('measurement-duration').value=String(pendingRequest?.duration_s||prefs.duration);$('measurement-confirm').checked=false;}
     await loadDevices();
+    if(typeof preferred==='string'&&devices.some(d=>d.device_id===preferred)){
+      $('measurement-device').value=preferred;$('measurement-device').onchange();
+    }
   }
   async function loadDevices(){
     const epoch=state.epoch,ticket=++deviceRevision,select=$('measurement-device'),previous=select.value;
     const visible=()=>current(epoch)&&ticket===deviceRevision&&$('measurement-dialog').open;
+    if($('setup-device'))$('setup-device').hidden=true;
     devices=[];select.replaceChildren();measurementControls();setText('measurement-feedback','正在读取设备…');
     try{
       const payload=await(await api('/api/devices')).json();if(!visible())return;devices=payload.devices||[];
       for(const d of devices){const status=core.readiness(d),opt=document.createElement('option');opt.value=d.device_id;opt.textContent=(d.name||d.device_id)+' · '+status.label;opt.disabled=!status.ready;select.append(opt);}
-      const available=devices.find(d=>d.device_id===previous&&core.readiness(d).ready)||devices.find(d=>core.readiness(d).ready);
+      const ready=d=>core.readiness(d).ready;
+      const available=devices.find(d=>d.device_id===previous&&ready(d))||devices.find(d=>!d.simulated&&ready(d))||devices.find(ready);
+      const canBind=state.studio&&!devices.some(d=>d.simulated)&&!pendingRequest;
+      if($('setup-device'))$('setup-device').hidden=!canBind;
       select.value=pendingRequest?.device_id||available?.device_id||'';
-      setText('measurement-feedback',pendingRequest?'上次请求结果未确认。设备和时长已保留，请确认原请求，避免重复测量。':!devices.length?'此账号没有获授权的设备，请联系管理员分配设备。':available?core.readiness(available).hint:[...new Set(devices.map(d=>core.readiness(d).hint))].join(' '));
+      setText('measurement-feedback',pendingRequest?'上次请求结果未确认。设备和时长已保留，请确认原请求，避免重复测量。':canBind&&!available?'没有可用的采集终端。可先绑定模拟设备，测量结果将单独标明。':!devices.length?'此账号没有获授权的设备，请联系管理员分配设备。':available?core.readiness(available).hint:[...new Set(devices.map(d=>core.readiness(d).hint))].join(' '));
     }catch(e){if(visible())setText('measurement-feedback','设备读取失败：'+e.message+'。请检查网络后刷新。');}
     if(visible()){measurementControls();loadTasks();}
   }
@@ -97,22 +112,38 @@ var HealthAssistant=(()=>{
     event.preventDefault();if(startBusy||!support)return;const selected=devices.find(d=>d.device_id===$('measurement-device').value);
     if(!$('measurement-confirm').checked||(!pendingRequest&&(!selected||!core.readiness(selected).ready))){setText('measurement-feedback','请先选择可用设备并确认测量准备。');return;}
     const epoch=state.epoch;startBusy=true;$('measurement-start').disabled=true;
-    pendingRequest=pendingRequest||{device_id:$('measurement-device').value,duration_s:Number($('measurement-duration').value),request_key:crypto.randomUUID()};measurementControls();
-    try{const task=await jsonRequest('/api/measurements','POST',{...pendingRequest});if(!current(epoch))return;autoReport=task.id;pendingRequest=null;setText('measurement-feedback','请求已确认。请查看下方终端状态；计时由终端执行。');await loadTasks();}
+    pendingRequest=pendingRequest||{device_id:$('measurement-device').value,duration_s:Number($('measurement-duration').value),request_key:crypto.randomUUID(),...(selected?.simulated?{simulation:$('sim-source').value}:{})};measurementControls();
+    try{const task=await jsonRequest('/api/measurements','POST',{...pendingRequest});if(!current(epoch))return;autoReport=task.id;const kind=pendingRequest.simulation;pendingRequest=null;
+      if(kind&&state.personal){
+        $('measurement-dialog').close();autoReport=null;
+        state.personal.monitor({...task,simulation:kind});
+      }
+      setText('measurement-feedback','请求已确认。请查看下方终端状态；计时由终端执行。');await loadTasks();}
     catch(e){if(current(epoch)){const rejected=[400,403,404,409,422].includes(e.status);if(rejected)pendingRequest=null;setText('measurement-feedback',rejected?'请求未接受：'+e.message+'。请检查设备并刷新后重试。':'发起测量未确认：'+e.message+'。请确认原请求；重试保持原设备、时长和请求编号。');}}
     finally{if(current(epoch)){startBusy=false;measurementControls();}}
   }
   async function loadTasks(){
     if(taskBusy||!support||!state.ready)return;const epoch=state.epoch;taskBusy=true;
-    try{const payload=await(await api('/api/measurements')).json();if(!current(epoch))return;tasks=payload.measurements;paintTasks();const completed=tasks.find(t=>t.id===autoReport&&t.status==='completed');if(completed&&$('measurement-dialog').open){autoReport=null;openTaskReport(completed);}}
+    try{const payload=await(await api('/api/measurements')).json();if(!current(epoch))return;tasks=payload.measurements;state.personal?.sync(tasks);paintTasks();const completed=tasks.find(t=>t.id===autoReport&&t.status==='completed');if(completed&&$('measurement-dialog').open){autoReport=null;openTaskReport(completed);}}
     catch(e){if(current(epoch)&&$('measurement-dialog').open)setText('measurement-feedback','测量状态暂未更新：'+e.message+'；已开始的采集仍由终端计时。');}
     finally{if(current(epoch))taskBusy=false;}
   }
   function paintTasks(){
     const parent=$('measurement-tasks');parent.replaceChildren();const names={queued:'等待终端',accepted:'准备采集',recording:'正在测量',uploading:'正在上传记录',completed:'记录已上传',failed:'需要检查',expired:'请求已过期'};
-    for(const task of tasks){const card=document.createElement('article');card.className='measurement-task';const title=document.createElement('h3');title.textContent=task.duration_s/60+' 分钟 · '+(names[task.status]||task.status);const message=document.createElement('p');message.textContent=task.message;card.append(title,message);if(task.status==='recording'){const bar=document.createElement('progress');bar.removeAttribute('value');bar.setAttribute('aria-label','终端正在按选定时长采集');card.append(bar);}if(task.status==='completed'&&task.session_id){const button=document.createElement('button');button.className='button secondary';button.textContent='查看测量报告';button.onclick=()=>openTaskReport(task);card.append(button);}parent.append(card);}
+    for(const task of tasks){const card=document.createElement('article');card.className='measurement-task';const title=document.createElement('h3');title.textContent=task.duration_s/60+' 分钟 · '+(names[task.status]||task.status);const message=document.createElement('p');message.textContent=task.message;card.append(title,message);if(task.status==='recording'){const bar=document.createElement('progress');bar.removeAttribute('value');bar.setAttribute('aria-label','终端正在按选定时长采集');card.append(bar);}if(['accepted','recording'].includes(task.status)){
+        if(task.simulation){
+          const show=document.createElement('button');show.className='button secondary';show.textContent='同步波形';
+          show.onclick=()=>{$('measurement-dialog').close();state.personal?.monitor(task)};card.append(show);
+        }
+        const end=document.createElement('button');end.className='button secondary';end.disabled=!!task.stop_requested;
+        end.textContent=task.stop_requested?'正在结束…':'提前结束';
+        end.onclick=async()=>{end.disabled=true;try{await api('/api/measurements/'+task.id+'/stop',{method:'POST'});await loadTasks()}catch(e){if(state.ready)setText('measurement-feedback',e.message)}};
+        card.append(end);
+      }
+      if(task.status==='completed'&&task.session_id){const button=document.createElement('button');button.className='button secondary';button.textContent='查看测量报告';button.onclick=()=>openTaskReport(task);card.append(button);}parent.append(card);}
   }
   async function openTaskReport(task){
+    if(task.simulation&&state.studio){$('measurement-dialog').close();openStudio(task.session_id);return;}
     const epoch=state.epoch;setText('measurement-feedback','记录已上传，正在提交分析并打开报告；分析状态以报告页面为准。');
     try{
       // Each task type is independently deduplicated by the server; failures stay visible in the report.
@@ -127,15 +158,16 @@ var HealthAssistant=(()=>{
   $('health-trends-open').onclick=()=>{$('trends-dialog').showModal();loadTrends();};$('health-measure-open').onclick=openMeasurement;$('app-preferences').onclick=openPreferences;
   for(const name of ['trends','measurement','preferences'])$(name+'-close').onclick=()=>$(name+'-dialog').close();
   for(const button of document.querySelectorAll('[data-trend-period]'))button.onclick=()=>{period=button.dataset.trendPeriod;for(const b of document.querySelectorAll('[data-trend-period]'))b.setAttribute('aria-pressed',String(b===button));loadTrends();};
+  if($('trend-source'))$('trend-source').onchange=()=>{trend=null;$('health-chart').replaceChildren();$('trend-table-body').replaceChildren();for(const id of ['trend-duration','trend-total'])setText(id,'—');loadTrends()};
   $('trend-anchor').value=core.day();$('trend-anchor').onchange=loadTrends;$('trend-metric').onchange=paintTrend;$('trends-refresh').onclick=loadTrends;
   $('measurement-form').onsubmit=startMeasurement;$('measurement-reload').onclick=loadDevices;
   $('measurement-dialog').addEventListener('close',()=>{deviceRevision++;});
-  $('measurement-device').onchange=()=>{measurementControls();const selected=devices.find(d=>d.device_id===$('measurement-device').value);if(selected&&!pendingRequest)setText('measurement-feedback',core.readiness(selected).hint);};
+  $('measurement-device').onchange=()=>{if(!pendingRequest)$('measurement-confirm').checked=false;measurementControls();const selected=devices.find(d=>d.device_id===$('measurement-device').value);if(selected&&!pendingRequest)setText('measurement-feedback',core.readiness(selected).hint);};
   $('preferences-form').onsubmit=event=>{event.preventDefault();prefs=core.preferences({textSize:$('preference-text').value,contrast:$('preference-contrast').value,refreshSeconds:$('preference-refresh').value,duration:$('preference-duration').value});apply();setText('preferences-feedback',save(settingsKey,prefs)?'设置已保存。':'设置已应用，但此设备不允许保存，下次打开将恢复默认。');};
   $('forget-login').onclick=forget;
   $('remember-password').onchange=()=>{if($('remember-password').checked)$('remember-account').checked=true;};
   $('remember-account').onchange=()=>{if(!$('remember-account').checked){$('remember-password').checked=false;save(accountKey,null);if(native)location.href='ecg-credentials://clear';}};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.ready&&support){loadTasks();if($('measurement-dialog').open)loadDevices();}});
   apply();if(!$('login-panel').hidden)loginShown();if(state.ready)ready();
-  return {clear,ready,loginShown,loginSuccess,restoreLogin,consumeCredentials,forget,openPreferences};
+  return {clear,ready,openMeasurement,loginShown,loginSuccess,restoreLogin,consumeCredentials,forget,openPreferences};
 })();

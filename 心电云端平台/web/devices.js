@@ -13,6 +13,12 @@ function renderDevices(payload){
  if(pending && !items.some(d=>d.device_id===pending))option(pending,pending+'（当前状态不可用）');
  selector.value=pending;
  if(!payload){renderDevice(null);return;}
+ if(state.studio&&!items.length&&!selected){
+   text('device-state','尚未绑定设备');
+   text('device-signal','绑定模拟设备，或选择案例回放。');
+   text('device-seen','已有记录仍可查看。');
+   return;
+ }
  if(selected){renderDevice(items.find(d=>d.device_id===selected) || null);return;}
  if(items.length===1){renderDevice(items[0]);return;}
  text('device-state',items.length?`在线 ${items.filter(d=>d.connection==='online').length} / ${items.length} 台设备`:'暂无可查看的设备');

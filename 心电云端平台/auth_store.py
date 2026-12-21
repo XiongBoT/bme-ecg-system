@@ -60,7 +60,7 @@ class AuthStore:
             return [dict(self.public(row), created_at=row['created_at'], last_login_at=row['last_login_at'],
                          active_sessions=row['active_sessions']) for row in rows]
 
-    def create_user(self, username, password, admin=False):
+    def create_user(self, username, password, admin=False, *, signup=False):
         username = username.strip().lower()
         if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{2,31}', username):
             raise ValueError('账号使用 3–32 位字母、数字、横线或下划线')
@@ -69,6 +69,11 @@ class AuthStore:
         encoded = password_hash(password)
         with closing(self.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
+            if signup:
+                if admin or db.execute('SELECT 1 FROM devices WHERE legacy_shared=1 AND active=1').fetchone():
+                    raise ValueError('请管理员先将共享设备切换为逐账号授权，再开放注册')
+                if db.execute("SELECT 1 FROM account_applications WHERE username=? AND status='pending'",(username,)).fetchone():
+                    raise ValueError('此用户名已有待审核申请')
             if db.execute('SELECT 1 FROM users WHERE username=?', (username,)).fetchone():
                 raise ValueError('账号已存在')
             uid = uuid.uuid4().hex

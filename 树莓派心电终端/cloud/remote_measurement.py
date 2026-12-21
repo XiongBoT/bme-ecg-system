@@ -60,10 +60,14 @@ class RemoteMeasurements:
             snapshot=self.controller.snapshot()
             if stage=='recording':
                 signal=str(snapshot.get('signal_text') or '等待采集信号')[:100]
-                self._status(client,'recording','正在采集，请保持静止。'+signal)
+                updated=self._status(client,'recording','正在采集，请保持静止。'+signal)
                 if snapshot.get('session_id')!=self.pending.get('session_id'):
                     self._save(stage='failed',message='终端记录已切换，请检查本地记录');return
-                if snapshot.get('running'):return
+                if snapshot.get('running'):
+                    if updated.get('stop_requested') and not self.pending.get('stopping'):
+                        if self.controller.stop_session(self.pending['session_id']):
+                            self._save(stopping=True)
+                    return
                 if snapshot.get('error'):
                     self._save(stage='failed',message='采集未完成：'+str(snapshot['error'])[:100]);return
                 # Record the upload intent before dispatch. Repeating upload is idempotent.

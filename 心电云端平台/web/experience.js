@@ -56,7 +56,7 @@ var UserExperience = (() => {
     const parent=$('device-list');parent.replaceChildren();
     if(!payload){text('devices-feedback','设备状态读取失败，请重试。已有历史记录仍可查看。');return;}
     const devices=payload.devices || [];
-    text('devices-feedback',devices.length?'最近刷新：'+stamp(Date.now()):'暂无可查看的设备，请联系分配账号的管理员确认设备授权。');
+    text('devices-feedback',devices.length?'最近刷新：'+stamp(Date.now()):state.studio?'尚未绑定设备，可绑定模拟设备体验完整测量。':'暂无可查看的设备，请联系分配账号的管理员确认设备授权。');
     for(const d of devices){
       const card=document.createElement('article');card.className='panel device-entry';
       const title=document.createElement('h2');title.textContent=d.name || d.device_id;
@@ -67,6 +67,12 @@ var UserExperience = (() => {
       const signal=document.createElement('p');
       signal.textContent=d.connection==='online' && d.state!=='other_user'?(d.signal_text || '请在设备屏幕查看采集状态'):'当前采集信息不显示，历史记录仍可查看。';
       const seen=document.createElement('p');seen.className='muted';seen.textContent=d.last_seen?'最近上报：'+stamp(d.last_seen*1000):'尚未收到上报，不代表设备已断电。';
+      if(d.simulated){
+        card.classList.add('sim-device');
+        connection.textContent=d.state==='recording'?'模拟测量中':'模拟终端就绪';
+        signal.textContent='模拟信号仅用于演示，记录单独统计。';
+        seen.textContent='设备编号 · '+d.device_id;
+      }
       const records=document.createElement('button');records.type='button';records.className='button secondary';records.textContent='查看该设备记录';
       records.dataset.deviceId=d.device_id;
       records.onclick=()=>{
@@ -107,10 +113,10 @@ var UserExperience = (() => {
     const summary=ECGExperience.describe(s,state.analysis,state.physiology);
     const wave=state.wave,rows=[
       ['记录名称',s.name || '未命名记录'],['记录编号',s.session_id],['账号',state.user?.username || '本机工作台'],
-      ['采集时间（设备记录）',date(s.started_utc)],['来源',sources[s.source] || '来源未知'],['设备',s.device_id || '未提供'],
+      [s.studio?'回放保存时间':'采集时间（设备记录）',date(s.started_utc)],['来源',sources[s.source] || '来源未知'],['设备',s.studio?'本机回放':s.device_id || '未提供'],
       ['记录状态',summary.title],['测量时长',ECGExperience.duration(s.sample_count)],
-      ['心率 · 终端统计',$('measurement-heart').textContent],['有效信号 · 终端统计',$('measurement-quality').textContent],
-      ['心搏分类 · 终端保存',$('measurement-class').textContent],['心搏分类 · 云端',summary.classification],
+      [s.studio?'心率 · 回放':'心率 · 终端统计',$('measurement-heart').textContent],[s.studio?'质量 · 回放':'有效信号 · 终端统计',$('measurement-quality').textContent],
+      [s.studio?'心搏分类 · 回放':'心搏分类 · 终端保存',$('measurement-class').textContent],['心搏分类 · 云端',summary.classification],
       ['心搏与间期分析 · 云端',summary.physiology],['记录备注',s.note || '无']
     ];
     if(typeof RecordReview!=='undefined')rows.push(...RecordReview.reportRows());

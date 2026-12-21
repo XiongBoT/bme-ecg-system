@@ -74,6 +74,7 @@ async function api(path, options = {}) {
   return response;
 }
 function uploadLabel(s) {
+  if(s.studio)return '演示已保存';
   if (s.upload_status === 'complete') return '上传完成';
   return !s.received_at || Date.now()-Date.parse(s.received_at)>15000 ? '等待上传' : '正在接收';
 }
@@ -99,7 +100,7 @@ function renderList() {
   if (!state.sessions.length) {
     const p=document.createElement('p'); p.className='empty-hint';
     const filtered = Object.entries(state.filters).some(([k,v]) => v && !(k === 'trashed' && v === 'false'));
-    p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' : '还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
+    p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' : state.studio?'绑定模拟设备后发起测量，或选择案例回放。结果自动归入当前账号。':'还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
     parent.append(p); return;
   }
   let previousDay='';
@@ -110,8 +111,8 @@ function renderList() {
     if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=day+' · 上传登记';parent.append(heading);previousDay=day;}
     button.setAttribute('aria-pressed', String(s.session_id===state.selected));
     const title=document.createElement('span'); title.className='session-title'; title.textContent=s.name || sources[s.source] || '来源未知';
-    const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=kinds[s.provenance?.kind] || kinds.unknown;
-    const sub=document.createElement('span'); sub.className='session-sub'; sub.textContent='采集 ' + date(s.started_utc);
+    const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=s.studio?'演示':kinds[s.provenance?.kind] || kinds.unknown;
+    const sub=document.createElement('span'); sub.className='session-sub'; sub.textContent=(s.studio?'回放保存 ':'采集 ') + date(s.started_utc);
     const data=document.createElement('span'); data.className='session-data';
     const n=document.createElement('span'); n.textContent=Number.isFinite(s.sample_count)?(s.sample_count/360).toFixed(1)+' 秒':'时长未知';
     const status=document.createElement('span'); status.className='session-status'; status.textContent=uploadLabel(s)+(s.source_status==='complete'?'':' · 采集状态待核对');
@@ -303,7 +304,8 @@ async function loadWave() {
     text('samples',count(s.sample_count));text('chunks',count(s.chunk_count)+' 个数据块已保存');
     text('duration',(s.sample_count/360).toFixed(1)+' s');
     text('valid',s.sample_count?(s.valid_count/s.sample_count*100).toFixed(1)+'%':'—');
-    text('device',s.device_id);renderProvenance(s);renderMeasurement(s);physiologyUI?.updateAvailability();
+    if(state.studio)$('study-record').hidden=!!s.trashed_at||s.upload_status!=='complete'||!s.sample_count||s.sample_count>108000||s.source==='unknown';
+    text('device',s.studio&&!s.device_id?.startsWith('SIM-')?'本机回放':s.device_id);renderProvenance(s);renderMeasurement(s);physiologyUI?.updateAvailability();
     text('source-status',({recording:'采集中',complete:'正常结束',incomplete:'未完整结束',recovered_incomplete:'中断后恢复',failed:'源记录异常',error:'源记录异常'})[s.source_status] || s.source_status);
     text('download',s.upload_status==='complete'?'下载完整 CSV':'下载已接收 CSV');
     text('upload-status',uploadLabel(s));$('upload-status').className='pill'+(uploadLabel(s)==='等待上传'?' warning':'');

@@ -28,6 +28,7 @@ class MeasurementRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     device_id: str = Field(pattern=r'^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$')
     duration_s: Literal[60, 180, 300]
+    simulation: Literal['sim','flat'] | None = None
     request_key: str = Field(pattern=r'^[a-f0-9-]{32,36}$')
 
 
@@ -47,6 +48,9 @@ def initialize(connect):
             duration_s INTEGER NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL,
             expires_at REAL NOT NULL, updated_at REAL NOT NULL, session_id TEXT, message TEXT NOT NULL,
             UNIQUE(owner_id, request_key));
+        CREATE TABLE IF NOT EXISTS measurement_control(
+            mid TEXT PRIMARY KEY REFERENCES measurement_requests(id) ON DELETE CASCADE,
+            simulation TEXT, started REAL, stop_at REAL);
         CREATE INDEX IF NOT EXISTS measurement_device_status ON measurement_requests(device_id,status);
         ''')
         # Match the query's UTC conversion exactly: ISO offsets cannot be sorted
@@ -72,7 +76,16 @@ def period_bounds(period, anchor, offset):
     return start, end, count
 
 
-def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
+DEMO_QUERY = """SELECT s.metadata,s.sample_count,NULL AS details FROM sessions s
+    LEFT JOIN session_details d ON d.session_id=s.id
+    WHERE s.owner_id=? AND s.complete=1 AND d.trashed_at IS NULL
+    AND json_type(s.metadata,'$.studio')='object'
+    AND json_extract(s.metadata,'$.source') IN ('demo','replay')
+    AND julianday(json_extract(s.metadata,'$.started_utc'))>=julianday(?)
+    AND julianday(json_extract(s.metadata,'$.started_utc'))<julianday(?)"""
+
+
+def read_trends(db, owner_id, period, anchor, utc_offset_minutes, *, demo=False):
     """Shared owner-scoped calculation; caller establishes the account identity."""
     try:
         start, end, count = period_bounds(period, anchor, utc_offset_minutes)
@@ -80,7 +93,7 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
         raise HTTPException(422, '日期无效')
     buckets = [dict(index=i, label=(f'{i:02d}:00' if period=='day' else str(i+1)), records=0,
                     duration_s=0., hr_mean=None, hr_records=0, _weight=0., _sum=0.) for i in range(count)]
-    rows = db.execute(TREND_QUERY, (owner_id, start.isoformat(), end.isoformat()))
+    rows = db.execute(DEMO_QUERY if demo else TREND_QUERY, (owner_id, start.isoformat(), end.isoformat()))
     for row in rows:
         meta = json.loads(row['metadata'])
         stamp = datetime.fromisoformat(meta['started_utc'].replace('Z','+00:00')).astimezone(start.tzinfo)
@@ -90,6 +103,10 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
         bucket['duration_s'] += row['sample_count']/360
         details = json.loads(row['details']) if row['details'] else {}
         hr = (details.get('analysis_stats') or {}).get('hr')
+        if demo:
+            replay = meta.get('studio') or {}
+            if replay.get('rate') is not None and replay.get('quality', 0)>0:
+                hr = dict(mean=replay['rate'], window_samples=row['sample_count']*replay['quality'])
         if hr:
             bucket['_weight'] += hr['window_samples']
             bucket['_sum'] += hr['mean']*hr['window_samples']
@@ -101,7 +118,7 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes):
     return dict(period=period, anchor=anchor, utc_offset_minutes=utc_offset_minutes, buckets=buckets,
                 total_records=sum(b['records'] for b in buckets),
                 total_duration_s=round(sum(b['duration_s'] for b in buckets),1),
-                note='按采集开始时间汇总已上传完成且未回收的串口记录；心率来自终端质量合格窗口，缺失不记为0。')
+                note='仅统计本人回放和合成示例，按质量通过时长加权。缺少心率时留空，不计入个人实采。' if demo else '按采集开始时间汇总已上传完成且未回收的串口记录；心率来自终端质量合格窗口，缺失不记为0。')
 
 
 def reconcile_measurements(db):
@@ -172,14 +189,52 @@ def add_routes(app, connect, identity, devices, require_device, auth_enabled):
         with closing(connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             who = user(db)
-            return public(create_measurement(db, devices, who['id'], payload))
+            simulator = getattr(app.state, 'simulator', None)
+            virtual = simulator and simulator.ready(db, payload.device_id, who['id'])
+            if payload.simulation and not virtual:
+                raise HTTPException(422, '真实设备不能选择模拟案例')
+            task = create_measurement(db, devices, who['id'], payload)
+            kind = (payload.simulation or 'sim') if virtual else None
+            db.execute('INSERT OR IGNORE INTO measurement_control(mid,simulation) VALUES(?,?)',
+                       (task['id'],kind))
+            if db.execute('SELECT simulation FROM measurement_control WHERE mid=?',(task['id'],)).fetchone()[0] != kind:
+                raise HTTPException(409,'重试时不能更换信号来源')
+            return public(task)
+
+    @app.post('/api/measurements/{mid}/stop')
+    def stop_measurement(mid: str):
+        with closing(connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            who = user(db)
+            task = db.execute('SELECT * FROM measurement_requests WHERE id=? AND owner_id=?',
+                              (mid, who['id'])).fetchone()
+            if not task:
+                raise HTTPException(404,'测量任务不存在')
+            if task['status'] in ('queued','accepted','recording'):
+                devices.require_recipient(task['device_id'],who['id'],db)
+                db.execute('INSERT OR IGNORE INTO measurement_control(mid) VALUES(?)',(mid,))
+                db.execute('UPDATE measurement_control SET stop_at=COALESCE(stop_at,?) WHERE mid=?',(time.time(),mid))
+                if task['status']=='queued':
+                    db.execute("UPDATE measurement_requests SET status='failed',message='已取消，尚未采集' WHERE id=?",(mid,))
+                else:
+                    db.execute("UPDATE measurement_requests SET message='正在结束并保存实际片段' WHERE id=?",(mid,))
+            return public(db.execute('SELECT * FROM measurement_requests WHERE id=?',(mid,)).fetchone())
 
     @app.get('/api/measurements')
     def list_measurements():
         with closing(connect()) as db, db:
             who=user(db);reconcile(db)
             rows=db.execute('SELECT * FROM measurement_requests WHERE owner_id=? ORDER BY created_at DESC LIMIT 10',(who['id'],)).fetchall()
-            return {'measurements':[public(r) for r in rows]}
+            items = []
+            for r in rows:
+                info = public(r)
+                extra = db.execute('SELECT * FROM measurement_control WHERE mid=?',(r['id'],)).fetchone()
+                if extra:
+                    info['stop_requested'] = extra['stop_at'] is not None
+                    if extra['simulation']:
+                        info['simulation'] = extra['simulation']
+                items.append(info)
+            return {'measurements':items}
 
     @app.get('/api/device/measurements/next')
     def next_measurement():
@@ -226,4 +281,7 @@ def add_routes(app, connect, identity, devices, require_device, auth_enabled):
             db.execute('UPDATE measurement_requests SET status=?,session_id=COALESCE(session_id,?),message=?,updated_at=? WHERE id=?',
                        (payload.status,payload.session_id,payload.message,time.time(),mid))
             reconcile(db)
-            return public(db.execute('SELECT * FROM measurement_requests WHERE id=?',(mid,)).fetchone())
+            result=public(db.execute('SELECT * FROM measurement_requests WHERE id=?',(mid,)).fetchone())
+            if db.execute('SELECT 1 FROM measurement_control WHERE mid=? AND stop_at IS NOT NULL',(mid,)).fetchone():
+                result['stop_requested']=True
+            return result

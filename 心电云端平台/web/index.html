@@ -47,14 +47,17 @@
   <section id="login-panel" class="login-shell" hidden>
     <form id="login-form" class="panel login-card">
       <span class="brandmark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M4 17h6l3-9 6 17 3-8h6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><p class="eyebrow">ECG WORKSPACE</p>
-      <h1>心电健康助手</h1><p class="muted">登录后查看自己的采集记录、波形与分析结果。</p>
+      <h1>心电健康助手</h1><p class="muted" id="account-source">登录后查看自己的采集记录、波形与分析结果。</p>
+      <a id="login-pair" href="/pair" target="_blank" rel="noopener" hidden>查看手机配对码</a>
+      <a id="cloud-entry" href="https://62.234.150.104/" target="_blank" rel="noopener noreferrer" hidden>使用原项目云端账号</a>
       <label for="username">账号</label><input id="username" autocomplete="username" required maxlength="32" autocapitalize="none" spellcheck="false">
       <label for="password">密码</label><div class="password-entry"><input id="password" type="password" autocomplete="current-password" required maxlength="128"><button id="toggle-password" type="button" class="button secondary" aria-controls="password" aria-pressed="false">显示</button></div>
       <div class="remember-options"><label><input id="remember-account" type="checkbox">记住账号</label><label><input id="remember-password" type="checkbox">记住密码</label></div><p id="remember-feedback" class="small muted">个人手机可记住登录信息；共用设备请勿勾选。</p>
       <p id="login-error" class="form-error" role="alert"></p><button id="login-submit" class="button primary" type="submit">登录工作台</button>
-      <p class="small muted">可申请账号，管理员审核通过后使用。此系统用于课程研究。</p><button id="apply-account" type="button" class="button secondary">申请账号</button><button id="login-help" type="button" class="text-action">申请帮助或忘记密码？</button><button id="login-download" type="button" class="login-download">下载 Windows 免安装版</button>
+      <p id="signup-note" class="small muted">可申请账号，管理员审核通过后使用。此系统用于课程研究。</p><button type="button" class="button secondary" id="local-register" hidden>注册并登录</button><button id="apply-account" type="button" class="button secondary">申请账号</button><button id="login-help" type="button" class="text-action">申请帮助或忘记密码？</button><button id="login-download" type="button" class="login-download">下载 Windows 免安装版</button>
     </form>
   </section>
+  <div id="studio-root" hidden></div>
   <div id="workspace-shell" hidden>
   <nav class="desktop-nav" aria-label="工作台导航">
     <div class="desktop-brand"><img src="/assets/icons/icon-192.png" width="36" height="36" alt=""><span>心电健康助手<small>ECG WORKSPACE</small></span></div>
@@ -81,8 +84,9 @@
       </div><p id="app-version" class="muted"></p>
     </section>
     <details id="first-steps" class="first-steps panel mobile-only"><summary>第一次使用 · 如何获得测量记录</summary><p>手机用于查看记录，测量在采集设备端完成。</p><ol><li><strong>选对账号</strong><span>在树莓派终端选择与手机登录一致的本人账号。</span></li><li><strong>测量并上传</strong><span>在设备端完成测量、保存，再点击“上传并分析”。</span></li><li><strong>手机查看</strong><span>回到这里刷新，点开记录查看摘要和波形。</span></li></ol><p class="muted">没找到记录？先确认账号、上传状态和筛选条件。</p></details>
-    <section id="mobile-devices" class="mobile-only" aria-labelledby="devices-heading"><div class="page-heading"><div><h1 id="devices-heading" tabindex="-1">设备</h1><p class="muted">在设备端测量，在手机查看进度。</p></div><button id="refresh-devices" class="button secondary" type="button">刷新状态</button></div><p id="devices-feedback" class="muted" role="status">正在读取设备状态…</p><div id="device-list"></div><div class="panel device-guidance"><h2>设备连接排查</h2><ol><li>确认终端已开机并连接网络。</li><li>在设备屏幕查看采集程序是否运行。</li><li>确认本人账号已获设备授权。</li></ol><p>终端在线只表示正在上报，不代表电极接触或信号质量合格。</p><button id="device-help" class="button secondary" type="button">查看使用帮助</button></div></section>
-    <section class="health-home" aria-labelledby="health-home-title"><div><p class="eyebrow">HEART HEALTH</p><h2 id="health-home-title">每一次测量，都有迹可循</h2><p id="health-capability">选择时长，连接设备，完成一次有记录的测量。</p></div><div class="health-actions"><button id="health-measure-open" class="button primary" type="button">开始测量</button><button id="health-trends-open" class="button secondary" type="button">日／月／年趋势</button></div></section>
+    <section id="mobile-devices" class="mobile-only" aria-labelledby="devices-heading"><div class="page-heading"><div><h1 id="devices-heading" tabindex="-1">设备</h1><p class="muted" id="devices-guide">在设备端测量，在手机查看进度。</p></div><button id="refresh-devices" class="button secondary" type="button">刷新状态</button></div><div class="health-actions" id="device-actions" hidden><button type="button" class="button primary" id="device-measure">发起测量</button><button type="button" class="button secondary" id="device-binding">管理模拟设备</button></div><p id="devices-feedback" class="muted" role="status">正在读取设备状态…</p><div id="device-list"></div><div class="panel device-guidance"><h2>设备连接排查</h2><ol><li>确认终端已开机并连接网络。</li><li>在设备屏幕查看采集程序是否运行。</li><li>确认本人账号已获设备授权。</li></ol><p>终端在线只表示正在上报，不代表电极接触或信号质量合格。</p><button id="device-help" class="button secondary" type="button">查看使用帮助</button></div></section>
+    <section class="health-home" aria-labelledby="health-home-title"><div><p class="eyebrow">HEART HEALTH</p><h2 id="health-home-title">每一次测量，都有迹可循</h2><p id="health-capability">选择时长，连接设备，完成一次有记录的测量。</p></div><div class="health-actions"><button id="health-measure-open" class="button primary" type="button">开始测量</button><button id="health-trends-open" class="button secondary" type="button">日／月／年趋势</button><button id="open-studio" class="button secondary" type="button" hidden>案例回放</button></div></section>
+    <section id="personal-strip" hidden><div><strong id="virtual-name">模拟设备</strong><p id="virtual-state" class="muted"></p></div><div class="health-actions"><button type="button" class="button primary" id="live-resume" hidden>查看同步波形</button><a href="/pair" class="button secondary" id="pair-phone" target="_blank" rel="noopener" hidden>连接手机</a><button type="button" class="button secondary" id="virtual-manage">设备管理</button><button type="button" class="button secondary" id="studio-archive">云端归档</button><button type="button" class="button secondary" id="studio-storage">存储空间</button></div></section>
     <div class="page-heading"><div><p class="eyebrow">DATA WORKSPACE</p><h1 id="records-heading" tabindex="-1">我的心电记录</h1><p class="muted">选择一次测量，查看波形、信号质量与分析结果。</p></div><div class="page-actions"><a id="records-tasks" class="button secondary" href="/tasks" hidden>任务中心</a><button id="filters-toggle" class="button secondary" aria-expanded="false" aria-controls="filter-panel">筛选记录</button><button id="refresh" class="button secondary" aria-label="刷新记录"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 7a7 7 0 0 1 12-1l2 2M4 16l2 2a7 7 0 0 0 12-1"/></svg><span>刷新记录</span></button></div></div>
     <div id="notice" class="notice" role="status" hidden></div>
     <section id="device-summary" class="panel device-card" aria-label="设备状态"><div><span class="eyebrow">采集终端</span><h2 id="device-state">尚未收到设备状态</h2></div><p id="device-signal" class="muted">设备状态与历史记录独立更新</p><span id="device-seen" class="small muted"></span><button id="open-devices" class="button secondary mobile-only" type="button">查看设备</button></section>
@@ -106,12 +110,12 @@
         <div id="empty" class="panel empty"><span class="empty-symbol">⌁</span><h2>等待你的测量记录</h2><p>在终端选择本人的账号，完成测量。<br>保存后点击“上传并分析”，再在手机刷新记录。<br>记录到达后，可查看测量总结、波形和云端分析。</p><span class="pill neutral">离线记录保留在终端，联网后可重试上传</span></div>
         <div id="content" hidden>
           <div class="record-tools"><p id="record-note" class="muted"></p><div><button id="edit-record" class="button secondary">名称与备注</button><button id="trash-record" class="button secondary">移入回收站</button></div></div>
-          <div class="record-header"><div><div class="record-title"><h2 id="record-name">采集会话</h2><span id="source" class="pill"></span><span id="provenance-kind" class="pill neutral"></span></div><p id="record-id" class="record-id"></p></div><div class="record-export"><button id="preview-report" class="button primary" type="button" disabled>预览报告</button><button id="download" class="button secondary">下载完整 CSV</button></div></div><p id="result-updated" class="muted"></p>
+          <div class="record-header"><div><div class="record-title"><h2 id="record-name">采集会话</h2><span id="source" class="pill"></span><span id="provenance-kind" class="pill neutral"></span></div><p id="record-id" class="record-id"></p></div><div class="record-export"><button id="study-record" type="button" class="button secondary" hidden>测量详情</button><button id="preview-report" class="button primary" type="button" disabled>预览报告</button><button id="download" class="button secondary">下载完整 CSV</button></div></div><p id="result-updated" class="muted"></p>
           <nav class="mobile-only result-shortcuts" aria-label="结果章节"><a href="#measurement-panel">测量总结</a><a href="#wave-panel">原始波形</a><a href="#physiology-panel">心搏与间期</a><a href="#analysis-panel">心搏分类</a></nav>
 
           <section id="measurement-panel" class="panel measurement-panel" hidden aria-labelledby="measurement-title">
             <h2 id="measurement-title">本次测量总结</h2><div id="record-progress" class="record-progress" role="status"><strong id="process-title">正在读取记录</strong><p id="process-next"></p></div>
-            <dl class="measurement-grid"><div><dt>测量时长</dt><dd id="measurement-plan"></dd></div><div><dt>心率 · 终端统计</dt><dd id="measurement-heart"></dd></div><div><dt>有效信号 · 终端统计</dt><dd id="measurement-quality"></dd></div><div><dt>心搏分类 · 终端保存</dt><dd id="measurement-class"></dd></div></dl>
+            <dl class="measurement-grid"><div><dt>测量时长</dt><dd id="measurement-plan"></dd></div><div><dt id="stat-heart">心率 · 终端统计</dt><dd id="measurement-heart"></dd></div><div><dt id="stat-quality">有效信号 · 终端统计</dt><dd id="measurement-quality"></dd></div><div><dt id="stat-class">心搏分类 · 终端保存</dt><dd id="measurement-class"></dd></div></dl>
             <dl class="analysis-progress"><div><dt>心搏分类 · 云端</dt><dd id="classification-progress">正在读取</dd></div><div><dt>心搏与间期 · 云端</dt><dd id="physiology-progress">正在读取</dd></div></dl><details class="measurement-notes"><summary>统计口径与说明</summary><p id="measurement-state" class="measurement-state"></p><p id="measurement-next" class="measurement-next"></p><p class="measurement-caption">采样时长不包含断流等待时间。质量通过时间逐点累计，心率按有效实采 RR 间期加权。有效采样比例不等同可分析比例；N 类不代表临床正常，分类用于课程研究。</p></details><p class="mobile-only research-caption">课程研究用途，分类结果不作为临床诊断。</p>
           </section>
           <div id="wave-panel" class="wave-panel"><div class="wave-heading"><div><span class="wave-dot"></span><strong>原始波形</strong><span id="wave-origin" class="wave-note"></span></div><div class="wave-controls"><label for="window">窗口</label><select id="window"><option value="5">5 秒</option><option value="10">10 秒</option><option value="30">30 秒</option><option value="60">60 秒</option></select><label for="amplitude">幅度</label><select id="amplitude"><option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option></select><button id="wave-focus" class="follow" aria-pressed="false">专注波形</button><button id="follow" class="follow active" aria-pressed="true">跟随最新</button></div></div><div class="chart-wrap"><canvas id="chart" aria-label="原始ADC波形，横轴为接收采样序号对应秒数，模型R点可在下方心搏明细中定位" role="img"></canvas><div id="chart-empty" hidden>该范围暂无数据</div></div><div id="marker-legend" class="marker-legend" hidden><label><input id="show-markers" type="checkbox" checked> 显示模型 R 点</label><span class="legend-N">● N</span><span class="legend-S">● S</span><span class="legend-V">● V</span><span id="marker-count"></span></div><div class="wave-footer"><span>纵轴：ADC 原始值</span><span>无效点与段边界断开显示 · 标记不改变原始数据</span></div></div>
@@ -226,8 +230,37 @@
   <dialog id="password-dialog"><form id="password-form"><h2 id="password-title">修改密码</h2><p>密码修改后，该账号的原有登录全部失效，采集记录保留。</p><div id="current-password-field"><label for="current-password">旧密码</label><input id="current-password" type="password" maxlength="128" autocomplete="current-password" required></div><label for="replacement-password">新密码（5–128 个字符）</label><input id="replacement-password" type="password" minlength="5" maxlength="128" autocomplete="new-password" required><label for="confirm-password">再次输入新密码</label><input id="confirm-password" type="password" minlength="5" maxlength="128" autocomplete="new-password" required><p id="password-error" class="form-error" role="alert"></p><div class="dialog-actions"><button type="button" class="button secondary" onclick="this.closest('dialog').close();document.getElementById('password-form').reset()">取消</button><button id="password-submit" type="submit" class="button primary">确认修改</button></div></form></dialog>
   <dialog id="desktop-download" aria-labelledby="desktop-download-title"><h2 id="desktop-download-title">把工作台放到电脑桌面</h2><p>Windows 10/11 · 免安装版 1.2.0（公开试用）</p><ol><li>下载并完整解压压缩包。</li><li>双击“心电工作台.exe”。</li><li>使用现有账号登录，查看自己的记录。</li></ol><a class="button primary" href="https://github.com/XiongBoT/bme-ecg-system/releases/download/desktop-v1.2.0/ecg-workspace-windows-1.2.0.zip">↓ 下载 Windows 压缩包</a><p class="desktop-download-note">需要联网和 Edge 或 Chrome。无需 Python / Node.js，包内不含账号或采集数据。程序暂未签名，若系统限制运行，可直接使用当前网页。</p><a href="https://github.com/XiongBoT/bme-ecg-system/releases/download/desktop-v1.2.0/ecg-workspace-windows-1.2.0.zip.sha256">查看 SHA256 校验</a><div class="dialog-actions"><button id="desktop-download-close" class="button secondary">关闭</button></div></dialog>
 
+  <dialog id="archive-dialog" class="health-dialog" aria-labelledby="archive-title">
+    <header><h2 id="archive-title">云端归档</h2><button type="button" class="button secondary" id="archive-close">关闭</button></header>
+    <p id="archive-state" role="status"></p>
+    <div id="archive-cloud" hidden>
+      <p>在电脑工作台的“云端归档”中输入连接码，再核对接收账号。每个码仅限使用一次，5 分钟内有效。新码会使原授权失效。</p>
+      <button type="button" class="button primary" id="archive-issue">生成连接码</button>
+      <label id="archive-output" hidden>仅限本人使用，请勿投屏<input id="archive-code" readonly autocomplete="off"></label>
+    </div>
+    <div id="archive-local" hidden>
+      <p>手机和电脑连同一工作台时，记录已经共享。仅在需要把模拟记录另存到云端时连接。</p>
+      <p>先用原项目账号登录云端工作台，打开“云端归档”生成连接码。此功能需要云端启用归档服务。</p>
+      <label>云端连接码<input id="archive-input" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="32" placeholder="粘贴 32 位连接码"></label>
+      <button type="button" class="button secondary" id="archive-preview">核对接收账号</button>
+      <section id="archive-check" hidden>
+        <strong id="archive-name"></strong>
+        <label><input type="checkbox" id="archive-history">同时补传此前的模拟测量</label>
+        <button type="button" class="button primary" id="archive-confirm">确认并开启自动归档</button>
+      </section>
+      <button type="button" class="button secondary" id="archive-retry" hidden>立即重试</button>
+    </div>
+    <p class="muted">仅传输模拟测量的编号、时间和信号生成参数。实采、回放、示例和备注不上传。重启电脑服务或登录过期后需重新授权。两端各自管理已保存的副本。</p>
+    <button type="button" class="button secondary" id="archive-revoke" hidden>断开授权</button>
+    <p id="archive-feedback" role="status"></p>
+  </dialog>
+  <dialog id="personal-dialog" class="health-dialog" aria-labelledby="personal-title">
+    <header><h2 id="personal-title">模拟设备</h2><button type="button" class="button secondary" id="personal-close">关闭</button></header>
+    <div id="personal-content"></div><p role="status" id="personal-feedback"></p>
+  </dialog>
   <dialog id="trends-dialog" class="health-dialog" aria-labelledby="trends-title">
     <header><h2 id="trends-title">心电记录趋势</h2><button id="trends-close" class="button secondary" type="button">关闭</button></header>
+    <label id="trend-choice" hidden>数据来源 <select id="trend-source"><option value="real">个人实采</option><option value="demo">演示记录（独立统计）</option></select></label>
     <div class="health-controls"><div class="period-switch" aria-label="统计周期"><button data-trend-period="day" aria-pressed="false" type="button">日</button><button data-trend-period="month" aria-pressed="true" type="button">月</button><button data-trend-period="year" aria-pressed="false" type="button">年</button></div><label>选择日期<input id="trend-anchor" type="date" required></label><label>查看指标<select id="trend-metric"><option value="records">测量次数</option><option value="duration">记录时长</option><option value="hr">平均心率</option></select></label><button id="trends-refresh" class="button secondary" type="button">刷新统计</button></div>
     <dl class="health-stats"><div><dt>测量记录</dt><dd id="trend-total">—</dd></div><div><dt>累计记录时长</dt><dd id="trend-duration">—</dd></div></dl>
     <svg id="health-chart" viewBox="0 0 620 200" role="img" aria-label="心电记录趋势图"></svg><p id="trends-feedback" class="muted" role="status"></p>
@@ -235,8 +268,9 @@
   </dialog>
   <dialog id="measurement-dialog" class="health-dialog" aria-labelledby="remote-measurement-title">
     <header><h2 id="remote-measurement-title">定时心电测量</h2><button id="measurement-close" class="button secondary" type="button">关闭</button></header>
-    <div class="measure-steps">贴好电极，确认采集终端已连接。测量时保持静止，结束后终端自动保存和上传，报告随后显示。关闭本页不会停止已开始的测量；需要提前结束时使用终端的停止按钮。</div>
-    <form id="measurement-form" class="measure-form"><label>采集设备<select id="measurement-device" required></select></label><label>测量时长<select id="measurement-duration"><option value="60">1 分钟</option><option value="180">3 分钟</option><option value="300">5 分钟</option></select></label><label class="measure-consent"><input id="measurement-confirm" type="checkbox" required><span>我已在设备旁，电极已贴好，本次记录归入我的账号。</span></label><button id="measurement-start" class="button primary" type="submit">开始测量并生成报告</button><button id="measurement-reload" class="button secondary" type="button">刷新设备</button></form>
+    <div class="measure-steps" id="measure-instructions">贴好电极，确认采集终端已连接。测量时保持静止，结束后终端自动保存和上传，报告随后显示。关闭本页不会停止已开始的测量；需要提前结束时使用终端的停止按钮。</div>
+    <button type="button" class="button secondary" id="setup-device" hidden>绑定模拟设备</button>
+    <form id="measurement-form" class="measure-form"><label>采集设备<select id="measurement-device" required></select></label><label>测量时长<select id="measurement-duration"><option value="60">1 分钟</option><option value="180">3 分钟</option><option value="300">5 分钟</option></select></label><label id="sim-source-label" hidden>模拟信号<select id="sim-source"><option value="sim">合成心电</option><option value="flat">平直干扰实验</option></select></label><label class="measure-consent"><input id="measurement-confirm" type="checkbox" required><span id="measurement-confirm-label">我已在设备旁，电极已贴好，本次记录归入我的账号。</span></label><button id="measurement-start" class="button primary" type="submit">开始测量并生成报告</button><button id="measurement-reload" class="button secondary" type="button">刷新设备</button></form>
     <p id="measurement-feedback" role="status" class="muted"></p><div id="measurement-tasks" aria-live="polite"></div>
   </dialog>
   <dialog id="preferences-dialog" class="health-dialog" aria-labelledby="preferences-title">

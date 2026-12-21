@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 from fastapi.testclient import TestClient
 from server import create_app
-from deploy.package_cloud import MEMBERS
+from deploy.package_cloud import MEMBERS, personal_files
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -60,11 +60,18 @@ class PwaTests(unittest.TestCase):
 
     def test_deployment_contains_entrypoint_local_imports_and_linked_assets(self):
         tree=ast.parse((ROOT/'server.py').read_text(encoding='utf-8'))
+        # Only an import inside "if cloud_workspace" can depend on the optional bundle.
+        optional = {child for block in ast.walk(tree)
+                    if isinstance(block,ast.If) and isinstance(block.test,ast.Name)
+                    and block.test.id=='cloud_workspace'
+                    for statement in block.body for child in ast.walk(statement)}
+        extended = set(MEMBERS) | set(dict(personal_files()))
         for node in ast.walk(tree):
             modules=[node.module] if isinstance(node,ast.ImportFrom) and node.module else [a.name for a in node.names] if isinstance(node,ast.Import) else []
             for module in modules:
                 name=module.replace('.','/')+'.py'
-                if (ROOT/name).is_file():self.assertIn(name,MEMBERS,'服务器包缺少本地依赖')
+                if (ROOT/name).is_file():
+                    self.assertIn(name,extended if node in optional else MEMBERS,'服务器包缺少本地依赖')
         for page in ['web/index.html','web/device-manager.html','web/database-manager.html','web/admin-overview.html','web/account-manager.html']:
             if not (ROOT/page).exists():continue
             for name in re.findall(r'(?:src|href)="/assets/([^"?#]+)"',(ROOT/page).read_text(encoding='utf-8')):

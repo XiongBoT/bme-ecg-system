@@ -19,6 +19,22 @@ installer=importlib.util.module_from_spec(sdk_spec)
 sdk_spec.loader.exec_module(installer)
 
 class AndroidPackageTests(unittest.TestCase):
+    def test_linked_assets_are_opt_in_and_do_not_replace_the_cloud_page(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dest=Path(temp)
+            builder.prepare_assets(dest)
+            original=(dest/'web/index.html').read_bytes()
+            self.assertNotIn(b'/assets/link.js',original)
+            self.assertFalse((dest/'web/linked.html').exists())
+            builder.prepare_link(dest)
+            self.assertEqual(original,(dest/'web/index.html').read_bytes())
+            page=(dest/'web/linked.html').read_text(encoding='utf8')
+            self.assertIn('/assets/link.js',page)
+            self.assertNotIn('data-native-app="android"',page)
+            self.assertEqual((dest/'web/link.js').read_bytes(),(ROOT/'android/link.js').read_bytes())
+            for name in ('studio.js','studio.css','plots.js','personal.js'):
+                self.assertEqual((dest/'studio-assets'/name).read_bytes(),(ROOT/'course/web'/name).read_bytes())
+
     def test_combined_mobile_and_desktop_navigation_has_unique_targets(self):
         class Elements(HTMLParser):
             def __init__(self):super().__init__();self.ids=[]

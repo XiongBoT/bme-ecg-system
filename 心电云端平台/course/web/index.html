@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>心电健康助手 · 本地演示</title>
+<link rel="stylesheet" href="/assets/studio.css">
+<script type="module" src="/assets/standalone.js"></script>
+</head><body>
+<header><div class="bar">
+<div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#086b62"/><path d="M5 21H12L16 11L22 30L27 17L30 21H35" fill="none" stroke="white" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/></svg>心电健康助手</div>
+<nav id="nav"><button data-page="watch" class="on">心电回放</button><button data-page="study">测量报告</button><button data-page="history">演示记录</button><button data-page="bench">算法验证</button></nav>
+<button id="closeStudio" hidden>返回我的记录</button><span id="localLabel" class="local">本机演示</span>
+</div></header>
+<main>
+<div id="notice" role="alert" hidden></div>
+<section id="watch">
+<div class="heading"><div><small>ECG &nbsp;/&nbsp; 01 &nbsp; 回放工作台</small><h1>单导联心电回放</h1></div>
+<div class="actions"><button id="expert">专业视图</button><button id="full">全屏</button></div></div>
+<div class="card setup">
+<label>数据来源<select id="kind" aria-label="数据来源"></select></label>
+<div class="group" id="duration"><button data-min="1">1 分钟</button><button data-min="3" class="on">3 分钟</button><button data-min="5">5 分钟</button></div>
+<span class="info" id="caseHint"></span>
+<button id="example" disabled>查看全段报告</button><button id="play" class="primary" disabled>正在准备…</button>
+</div>
+<div class="monitor">
+<article class="card wave">
+<div class="row"><div><b id="badge">信号预览</b><span class="muted" id="origin"></span></div>
+<div class="actions"><label class="check"><input type="checkbox" id="showR" checked>R 峰</label><select id="scale" aria-label="显示窗口"><option value="2">2 秒</option><option selected value="5">5 秒</option><option value="10">10 秒</option></select></div></div>
+<div id="rawPanel"><div class="caption blue">原始信号 <em>ADC 计数</em></div><canvas id="raw"></canvas></div>
+<div class="caption">滤波信号 <em>去直流后的等效计数</em></div><canvas id="clean"></canvas>
+<div class="row timing"><span id="clock">00:00</span><progress id="progress" max="1" value="0"></progress><span id="total">03:00</span></div>
+</article>
+<aside class="card readings">
+<div class="pulse"><div class="row">心率 <span id="status">等待数据</span></div><strong id="bpm">—</strong> bpm<canvas id="spark"></canvas></div>
+<div class="metrics">
+<div>RR 间期<strong id="rr">—</strong></div><div>已检测心搏<strong id="count">—</strong></div>
+<div>质量通过率<strong id="quality">—</strong></div><div>已分类心搏<strong id="classified">—</strong></div>
+</div><p id="advice">正在载入本地案例…</p>
+</aside></div>
+<article class="card timeline"><div class="row"><b>信号质量时间轴</b><div class="legend"><span>可用</span><span>准备 / 恢复</span><span>干扰</span></div></div>
+<canvas id="track"></canvas><div class="row muted"><span id="trackHint">回放按原采样速度进行</span><span>360 Hz · 单导联</span></div></article>
+</section>
+<section id="study" hidden>
+<div class="heading"><div><small>ECG &nbsp;/&nbsp; 02 &nbsp; 记录详情</small><h1 id="report-heading">心电测量报告</h1><div id="subtitle"></div></div>
+<div class="actions"><button id="back">返回回放</button><button id="save">保存到演示记录</button><button class="primary" id="print">打印 / PDF</button></div></div>
+<div class="report-switch" role="group" aria-label="报告内容">
+<button id="summary-mode" aria-pressed="true">个人摘要</button><button id="review-mode" aria-pressed="false">专业分析</button>
+</div>
+<div class="report-insight" role="status"><div id="personal-result"></div>
+<div id="comparison" hidden></div><div id="recommendation"></div></div>
+<div id="summary" class="summary"></div>
+<article id="overview" class="card">
+<div class="row"><h2>本次信号</h2><span class="muted" id="report-source"></span></div>
+<div class="row overview-time"><span>00:00</span><span id="overview-end"></span></div>
+<canvas id="overview-track" aria-label="全程信号状态"></canvas>
+<div class="legend"><span>可用</span><span>准备 / 恢复</span><span>干扰</span></div>
+<p id="quality-reason"></p>
+<div class="row"><b>波形片段</b><span id="snippet-time" class="muted"></span></div>
+<canvas id="snippet" aria-label="滤波后的波形片段"></canvas>
+<div class="row"><span class="muted">滤波后 · ADC 计数</span><button id="inspect-snippet">查看心搏与滤波过程</button></div>
+</article>
+<div id="review-content" hidden>
+<article class="card review">
+<div class="row"><h2>波形与心搏定位</h2><select id="stage" aria-label="滤波阶段"><option value="filtered">完整滤波 · 40 Hz 低通后</option><option value="hp">第 1 步 · 0.5 Hz 高通后</option><option value="notch">第 2 步 · 50 Hz 陷波后</option></select></div>
+<div class="inspect"><div>
+<div class="caption blue">原始信号 <em>ADC 计数</em></div><canvas id="before"></canvas>
+<div class="caption" id="stageLabel"></div><canvas id="after"></canvas>
+<div class="row"><span>00:00</span><input id="seek" type="range" min="0" step="1" aria-label="波形中心时间"><span id="end"></span></div>
+<canvas id="qbar" title="单击质量时间轴定位"></canvas>
+<div class="muted" id="loc"></div>
+</div><aside class="beat"><div class="row"><b id="beatnum">心搏</b><div class="actions"><button id="prev" aria-label="前一搏">‹</button><button id="next" aria-label="后一搏">›</button></div></div>
+<div id="details"></div></aside></div>
+<div class="muted" id="classes"></div>
+<details id="decision"><summary>查看这一搏的检测过程</summary>
+<p id="algorithm"></p>
+<div class="two" id="steps"><div class="caption blue">5–20 Hz 带通分量 · ADC 等效计数<canvas id="qrs"></canvas></div>
+<div class="caption">滑动能量与自适应阈值 · 计数²<canvas id="energy"></canvas></div></div>
+</details></article>
+<div class="two">
+<article class="card"><h2>逐搏心率与 RR 变化</h2><canvas id="rate" title="单击定位心搏"></canvas><div id="variation"></div></article>
+<article class="card"><h2>工频干扰对比</h2><canvas id="power"></canvas><div id="powerText"></div></article>
+</div>
+<article class="card" id="explain"></article>
+</div>
+</section>
+<section id="history" hidden><div class="heading"><div><small>ECG &nbsp;/&nbsp; 03 &nbsp; 本机档案</small><h1>演示记录</h1></div><button id="again">开始新回放</button></div>
+<article class="card"><h2>最近 12 次演示的平均心率</h2><canvas id="trend"></canvas><p>按演示顺序排列，含重复回放和合成案例，不计入个人健康趋势。</p></article><article class="card" id="rows"></article></section>
+<section id="bench" hidden><div class="heading"><div><small>ECG &nbsp;/&nbsp; 04 &nbsp; MIT-BIH</small><h1>算法验证</h1></div><span class="local">仓库离线评测快照</span></div><div id="evidence"></div></section>
+<footer>心电健康助手 &nbsp;·&nbsp; 生物医学工程课程演示 &nbsp; / &nbsp; 演示与实采分别统计，研究结果不能用于临床诊断。</footer>
+</main></body></html>
