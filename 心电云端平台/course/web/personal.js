@@ -2,7 +2,23 @@
 export function personal({$,api,openStudio,reloadList,current}){
   const life=new AbortController(),dialog=$('personal-dialog'),feedback=$('personal-feedback');
   const listen=(id,fn)=>$(id).addEventListener('click',fn,{signal:life.signal});
-  let data,view='device',revision=0,busy=false;
+  let data,view='device',revision=0,busy=false,active=null,seen=null;
+  const monitor=task=>{
+    if(!current()||!task)return;
+    seen=task.id;
+    openStudio(null,task);
+  };
+  function sync(tasks){
+    if(!current())return;
+    const next=tasks.find(t=>t.simulation&&['queued','accepted','recording','uploading'].includes(t.status));
+    if(active&&!next)refresh();
+    active=next;
+    $('live-resume').hidden=!active;
+    $('virtual-start').hidden=!data?.device||!!active;
+    if(active&&active.id!==seen&&window.innerWidth>=900&&!document.hidden&&!document.querySelector('dialog[open]')&&
+       !$('workspace-shell').hidden&&!document.querySelector('input:focus,textarea:focus,select:focus'))monitor(active);
+  }
+  listen('live-resume',()=>monitor(active));
   const fmt=bytes=>bytes>=1048576?(bytes/1048576).toFixed(2)+' MB':(bytes/1024).toFixed(1)+' KB';
   const request=async(path,method='GET')=>{
     if(!current())throw Error('登录已变化');
@@ -48,7 +64,7 @@ export function personal({$,api,openStudio,reloadList,current}){
     const {code,pending,linked}=data.device;
     add('h3',code);
     add('p',new Date(linked).toLocaleString()+' 绑定 · 仅当前账号可用');
-    button('start-sim','开始模拟测量',()=>{dialog.close();openStudio(null,code)},true);
+    button('start-sim','开始模拟测量',()=>{dialog.close();HealthAssistant.openMeasurement(code)},true);
     if(pending){
       add('h3','绑定前的模拟记录 · 10 条待认领');
       add('p','本设备提供 10 段一分钟合成示例，日期分布在最近 100 天。认领后可查看波形和演示趋势，跳过后不再导入。');
@@ -71,7 +87,7 @@ export function personal({$,api,openStudio,reloadList,current}){
       $('virtual-name').textContent=data.device?'模拟终端 · '+data.device.code:'还没有模拟设备';
       $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 测量结束自动保存到本机账号'):'无需硬件，绑定后可模拟测量、认领示例和查看趋势。';
       $('virtual-manage').textContent=data.device?'设备管理':'绑定模拟设备';
-      $('virtual-start').hidden=!data.device;
+      $('virtual-start').hidden=!data.device||!!active;
       $('studio-storage').textContent='存储 · '+fmt(data.total);
       if(dialog.open)actions();
     }catch(e){if(current()&&ticket===revision){feedback.textContent=e.message;$('virtual-state').textContent=e.message;$('personal-strip').hidden=false;}}
@@ -93,11 +109,12 @@ export function personal({$,api,openStudio,reloadList,current}){
     refresh();
   }
   listen('virtual-manage',()=>show('device'));
-  listen('virtual-start',()=>{if(data?.device)openStudio(null,data.device.code)});
+  listen('virtual-start',()=>{if(data?.device)HealthAssistant.openMeasurement(data.device.code)});
   listen('studio-storage',()=>show('storage'));
   listen('personal-close',()=>dialog.close());
   refresh();
-  return {refresh,destroy(){revision++;life.abort();dialog.close();$('personal-content').replaceChildren();
+  const timer=setInterval(()=>{if(current()&&!document.hidden&&!dialog.open&&!busy&&$('studio-root').hidden)refresh()},6000);
+  return {refresh,sync,monitor,destroy(){clearInterval(timer);$('live-resume').hidden=true;revision++;life.abort();dialog.close();$('personal-content').replaceChildren();
     for(const id of ['virtual-name','virtual-state','studio-storage','personal-feedback'])$(id).textContent='';
     $('virtual-start').hidden=true;data=null;}};
 }

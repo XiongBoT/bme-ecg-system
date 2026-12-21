@@ -67,11 +67,12 @@ function enterWorkspace(payload) {
       state.personal=personal({$,api,openStudio,reloadList,current:()=>currentEpoch===state.epoch&&state.ready});
     }).catch(()=>{if(currentEpoch===state.epoch)notice('设备面板暂时不可用，可以直接进行回放')});
     $('first-steps').hidden=true;
-    $('health-measure-open').textContent='设备测量';
-    $('health-measure-open').className='button secondary';
+    $('health-measure-open').textContent='发起测量';
+    $('open-studio').textContent='案例回放';
+    $('open-studio').className='button secondary';
     $('health-home-title').textContent='测量与回放';
-    $('empty').querySelector('h2').textContent='从第一次回放开始';
-    $('empty').querySelector('p').textContent='选择心电回放体验完整流程，或连接已授权设备测量。保存后可在这里查看报告。';
+    $('empty').querySelector('h2').textContent='从第一次测量开始';
+    $('empty').querySelector('p').textContent='绑定模拟设备或选择已授权的采集终端。在任一端发起测量，结束后均可复看报告。';
     $('empty').querySelector('.pill').textContent='回放与合成案例不计入个人趋势';
   }
   text('nav-username',state.user?.username || '本机工作台');
@@ -293,6 +294,7 @@ async function initialize() {
   try {
     const config=await (await api('/api/auth/config')).json();if(generation!==initializeGeneration||epoch!==state.epoch)return;state.auth=config.enabled;
     state.studio=Boolean(config.studio);
+    $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
     if(config.self_register||state.studio)configureStudio();
     state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {
@@ -358,7 +360,7 @@ function closeStudio(){
     document.body.classList.remove('viewing-studio');
   }
 }
-async function openStudio(record=null,device=null){
+async function openStudio(record=null,live=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
@@ -393,7 +395,11 @@ async function openStudio(record=null,device=null){
     $('workspace-shell').hidden=true;
     host.hidden=false;
     document.body.classList.add('viewing-studio');
-    studioView=module.mountStudio(root,{record,request,exit,device});
+    const stop=async mid=>{
+      if(!current())throw Error('登录状态已改变');
+      return (await api('/api/measurements/'+mid+'/stop',{method:'POST'})).json();
+    };
+    studioView=module.mountStudio(root,{record,request,exit,live,stop});
     window.scrollTo(0,0);
   }catch(e){
     if(current()){

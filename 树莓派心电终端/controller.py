@@ -643,6 +643,14 @@ class Controller:
             if self._recorder:
                 self._recorder.add_event("analysis_error", {"message": str(exc)})
 
+    def stop_session(self, sid):
+        """A delayed command must never interrupt the next capture."""
+        with self._lock:
+            if not sid or not self._state.get('running') or self._state.get('session_id') != sid:
+                return False
+            self.stop()
+            return True
+
     def stop(self):
         self._stop.set()
         if self._classification:

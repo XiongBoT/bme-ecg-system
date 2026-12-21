@@ -31,12 +31,22 @@ def build(out):
             shutil.copytree(src,dst,ignore=ignore)
         elif src.suffix=='.py':
             shutil.copy2(src,dst)
+    # Some distributions require a public CA distrust list in SSLContext.__new__.
+    # Keep the runtime policy intact, never copy an arbitrary PEM or key.
+    distrust = base/'Lib/codex-rejected-cas.pem'
+    if distrust.is_file() and distrust.name in (base/'Lib/ssl.py').read_text(encoding='utf-8'):
+        import re
+        content = distrust.read_bytes()
+        if not re.fullmatch(rb'-----BEGIN TRUSTED CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END TRUSTED CERTIFICATE-----\s*', content):
+            raise ValueError('Unexpected content in the runtime CA distrust list')
+        shutil.copy2(distrust,runtime/'Lib'/distrust.name)
     shutil.copytree(base/'DLLs',runtime/'DLLs',ignore=ignore)
     packages = runtime/'Lib/site-packages'
     packages.mkdir()
     names = set('fastapi starlette pydantic pydantic_core typing_extensions typing_inspection '
                 'annotated_types annotated_doc anyio idna uvicorn click h11 numpy scipy tzdata '
-                'opentelemetry opentelemetry_api bcrypt colorama sniffio'.split())
+                'opentelemetry opentelemetry_api bcrypt colorama sniffio '
+                'cryptography cffi pycparser _cffi_backend'.split())
     for location in (Path(sys.prefix),base):
         for src in (location/'Lib/site-packages').iterdir():
             name = src.name.split('-')[0].split('.')[0].lower()
@@ -52,8 +62,11 @@ def build(out):
                     helper = Path('_core/tests/_natype.py')
                     (dst/helper.parent).mkdir(parents=True,exist_ok=True)
                     shutil.copy2(src/helper,dst/helper)
-            elif src.suffix == '.py':
+            elif src.suffix in ('.py','.pyd'):
                 shutil.copy2(src,dst)
+    # The MIT-licensed, standalone encoder retains its copyright notice.
+    qr = Path('Lib/site-packages/reportlab/graphics/barcode/qrencoder.py')
+    shutil.copy2(next(p/qr for p in (Path(sys.prefix),base) if (p/qr).is_file()),packages/'qrencoder.py')
     # Explicit imports isolate the portable build from host Python and the user site.
     (runtime/f'python3{sys.version_info.minor}._pth').write_text(
         'Lib\nDLLs\nLib/site-packages\n../'+WEB+'\n',encoding='utf-8')
@@ -75,20 +88,31 @@ def build(out):
         dest = out/path
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(ROOT/path,dest)
-    for label,flag in [('启动心电健康助手',''),('离线备用','--offline')]:
+    for label,flag in [('启动心电健康助手',''),('启动手机联测','--share'),('离线备用','--offline')]:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',
             encoding='ascii',newline='\r\n')
     (out/'使用说明.txt').write_text(
         '解压整个文件夹，再双击“启动心电健康助手.cmd”。请保留命令窗口，结束时按 Ctrl+C。\n'
-        '首次填写用户名和密码注册。绑定模拟设备，认领 10 条合成示例。打开模拟测量，选择 1、3 或 5 分钟。\n'
+        '手机和电脑联测时，只运行“启动手机联测.cmd”。手机和电脑连接同一可信网络。若有多个地址，选择手机所在网段。\n'
+        '手机安装配套 ecg-linked.apk，用本地扫码工具复制电脑二维码的全部文字，在心电助手联测中粘贴，点“连电脑”，核对地址和指纹。\n'
+        '切回电脑工作台，先在一端用用户名和密码注册，另一端登录同一账号。联测账号与公网账号分开。二维码仅本次启动有效，请勿分享或投屏。\n'
+        '若无法连接，请检查同网段、网络隔离和 Windows 专用网络的应用访问权限。也可在电脑普通与隐私窗口分别登录演示。\n'
+        '绑定模拟设备，可选择认领 10 条合成示例。打开模拟测量，选择 1、3 或 5 分钟，确认并开始。另一端点“查看同步波形”。\n'
+        '任一端可提前结束。请等待记录保存后再关闭服务。联测依赖电脑服务运行，重启后需重新配对。\n'
         '回放结束后数据自动保存到本机账号。已保存的记录可在我的记录中查看和导出。\n'
         '本包仅含合成信号，不能用于诊断。真实案例、账号和设备密钥均未打包。离线备用不共享账号。\n'
         '本机数据库位于 %LOCALAPPDATA%\\ECG-Workbench-1226。请勿在共享电脑上保留私人记录。\n',
         encoding='utf-8-sig')
     subprocess.run([runtime/'python.exe','-B','-X','utf8','-m','course','--check'],cwd=out,check=True)
+    subprocess.run([runtime/'python.exe','-B','-X','utf8','-c',
+                    "from course.link import Pair, qr_svg; import tempfile,ssl; "
+                    "ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); "
+                    "d=tempfile.TemporaryDirectory(); p=Pair('127.0.0.1',12345,d.name); "
+                    "assert '<svg' in qr_svg(p.code); d.cleanup()"],cwd=out,check=True)
     restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.jks','.key','.csv','.env'}
-    if any(p.suffix.lower() in restricted for p in out.rglob('*') if p.is_file()):
+    if any(p.suffix.lower() in restricted and p!=runtime/'Lib'/distrust.name
+           for p in out.rglob('*') if p.is_file()):
         raise ValueError('发现不应分发的文件，请检查打包目录')
     if Path(str(out)+'.zip').exists(): raise FileExistsError(out)
     print(shutil.make_archive(str(out),'zip',root_dir=out))

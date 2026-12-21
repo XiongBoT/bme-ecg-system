@@ -53,7 +53,7 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
                 started_utc=stamp or when,source_status='complete',studio=saved)
     db.execute('''INSERT INTO sessions(id,metadata,created_at,received_at,sample_count,
                valid_count,complete,owner_id,ingest_device_id) VALUES(?,?,?,?,?,?,1,?,?)''',
-               (sid,json.dumps(meta),when,when,n,n,owner,ORIGIN))
+               (sid,json.dumps(meta),when,when,n,n,owner,device or ORIGIN))
     note = '提前结束' if ticks < plan else '完整片段'
     db.execute('INSERT INTO session_details(session_id,name,note) VALUES(?,?,?)',
                (sid,('示例 · ' if stamp else '')+CASES[kind]+' · '+str(ticks/10)+' 秒',note+' · 不计入个人趋势'))
@@ -206,4 +206,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         data,_=saved(sid)
         return decision(data,len(data['frames']),sample)
 
+    from .terminal import Simulator
+    app.state.simulator = Simulator(connect, write_lock, chunk_path, now, checked, insert_session)
+    app.state.simulator.install(router, owner)
     app.include_router(router)

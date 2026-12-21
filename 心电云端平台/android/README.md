@@ -88,3 +88,9 @@ java -cp work/update-tests com.xiongbot.ecgrecords.UpdateCheckStateTest
 - 需要实机确认：安装/启动、登录与退出、记录筛选与波形、后台再打开、断网重连、修改密码、CSV 保存、覆盖升级。云端尚未部署的接口功能仍取决于对应服务器版本。
 
 官方依据：[WebViewClient](https://developer.android.com/reference/android/webkit/WebViewClient)、[HTML 打印](https://developer.android.com/training/printing/html-docs)、[AAPT2](https://developer.android.com/tools/aapt2)、[命令行构建与签名](https://developer.android.com/build/building-cmdline)。
+
+## 独立课堂联测包
+
+在原构建命令后追加 `--linked`。产物为 `dist/linked/ecg-linked.apk`，应用标识追加 .linked，保留原有云端入口。按[同网联测流程](../../docs/12月26日软件汇报.md)配对电脑。联测窗口使用随包页面和 WebMessagePort，HTTPS 请求由 LinkClient 发送，登录会话仅在当前连接中保留。关闭联测窗口后需重新连接。配对码和电脑账号不传给项目公网入口，导出请在电脑操作。
+
+构建检查只验证 APK 文件。JVM 可运行 LinkClientTest，带参数时从标准输入接收测试进程的回环配对码。实际扫码、系统网络权限和设备 WebView 仍须真机验收。

@@ -31,6 +31,65 @@ class PlatformStudioTests(unittest.TestCase):
         self.assertFalse(response.json()['is_admin'])
         token = c.post('/api/auth/login', json=values).json()['csrf_token']
         c.headers['X-CSRF-Token'] = token
+        return values
+
+    def test_same_task_on_two_clients_and_single_early_record(self):
+        first = self.client
+        credentials = self.register()
+        other = TestClient(self.app, base_url='http://127.0.0.1')
+        self.addCleanup(other.close)
+        other.headers['X-CSRF-Token'] = other.post('/api/auth/login',json=credentials).json()['csrf_token']
+        code = first.post('/api/studio/bind/new').json()['code']
+        self.assertEqual(other.get('/api/device').json()['device_id'],code)
+        self.assertTrue(other.get('/api/device').json()['simulated'])
+        url = '/api/measurements'
+        payload = dict(device_id=code, duration_s=180, simulation='flat', request_key=uuid4().hex)
+        mid = other.post(url,json=payload).json()['id']
+        self.assertEqual(first.post(url,json=payload).json()['id'],mid)
+        self.assertEqual(first.post(url,json=dict(payload,simulation='sim')).status_code,409)
+        self.assertEqual(first.post(url,json=dict(payload,request_key=uuid4().hex)).status_code,409)
+        self.assertEqual(first.post('/api/studio/bind/'+code).status_code,409)
+        self.app.state.simulator.step()
+        watch = '/api/studio/live/'+mid
+        self.assertEqual(first.get(watch).json()['status'],'recording')
+        stop = url+'/'+mid+'/stop'
+        for client in (first,other):
+            self.assertEqual(client.post(stop).status_code,200)
+        self.app.state.simulator.step()
+        self.app.state.simulator.step()
+        task = first.get(watch).json()
+        self.assertEqual(task['status'],'completed',task)
+        self.assertLess(task['ticks'],1800)
+        self.assertEqual(other.get(watch).json(),task)
+        self.assertEqual(first.get('/api/sessions').json()['total'],1)
+        report = '/api/studio/record/'+task['session_id']
+        self.assertEqual(other.get(report).json()['ticks'],task['ticks'])
+        self.register('outsider')
+        for path in (watch,report):
+            self.assertEqual(first.get(path).status_code,404)
+        self.assertEqual(first.post(stop).status_code,404)
+
+    def test_automatic_save_and_cancel_before_capture(self):
+        import sqlite3
+        from contextlib import closing
+        self.register()
+        c = self.client
+        code = c.post('/api/studio/bind/new').json()['code']
+        url = '/api/measurements'
+        def start(seconds):
+            return c.post(url,json=dict(device_id=code,duration_s=seconds,request_key=uuid4().hex))
+        self.assertEqual(start(90).status_code,422)
+        mid = start(60).json()['id']
+        self.assertEqual(c.post(url+'/'+mid+'/stop').json()['status'],'failed')
+        mid = start(300).json()['id']
+        self.app.state.simulator.step()
+        with closing(sqlite3.connect(self.root/'cloud.sqlite')) as db, db:
+            db.execute('UPDATE measurement_control SET started=started-301 WHERE mid=?',(mid,))
+        workbench(self.root).state.simulator.step()
+        task = c.get('/api/studio/live/'+mid).json()
+        self.assertEqual(task['status'],'completed',task)
+        self.assertEqual(task['ticks'],3000)
+        self.assertEqual(c.get('/api/sessions').json()['total'],1)
 
     def test_local_only(self):
         with self.assertRaises(ValueError):

@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+import time
 import json
 import re
 from typing import Literal
@@ -15,11 +16,31 @@ from .analysis import process, report, synthetic
 
 
 def active_device(db, owner, code):
+    if not db.execute('SELECT 1 FROM users WHERE id=? AND active=1',(owner,)).fetchone():
+        raise HTTPException(403,'账号已停用')
     row = db.execute('SELECT * FROM course_devices WHERE owner=? AND code=? AND active=1',
                      (owner, code)).fetchone()
     if not row:
         raise HTTPException(409, '设备绑定已变化，请重新打开模拟设备')
+    if not db.execute("""SELECT 1 FROM devices d JOIN device_users g ON g.device_id=d.id
+                       WHERE d.id=? AND g.user_id=? AND d.active=1""",(code,owner)).fetchone():
+        raise HTTPException(403,'设备授权已撤销')
     return row
+
+
+def release(db, code):
+    if db.execute("""SELECT 1 FROM measurement_requests WHERE device_id=?
+                   AND status IN ('queued','accepted','recording','uploading')""",(code,)).fetchone():
+        raise HTTPException(409,'请先结束当前测量，保存后再换机或解绑')
+    db.execute('UPDATE course_devices SET active=0 WHERE code=?',(code,))
+    db.execute('UPDATE devices SET active=0 WHERE id=?',(code,))
+    db.execute('DELETE FROM device_users WHERE device_id=?',(code,))
+    db.execute('DELETE FROM device_heartbeats WHERE device_id=?',(code,))
+
+
+def register_device(db, code, who):
+    db.execute('INSERT INTO devices VALUES(?,?,1,0,?)',(code,'模拟终端 · '+code[-6:],time.time()))
+    db.execute('INSERT OR IGNORE INTO device_users VALUES(?,?)',(code,who))
 
 
 def check_deleted(db, sid):
@@ -43,6 +64,10 @@ def add_personal(router, connect, owner, lock, chunk_path, now, insert):
             ON course_devices(owner) WHERE active=1;
         CREATE TABLE IF NOT EXISTS course_deleted(sid TEXT PRIMARY KEY);
         """)
+        # Migrate the old course-only bindings once. Never restore revoked grants.
+        with db:
+            for row in db.execute("SELECT code,owner FROM course_devices WHERE active=1 AND code NOT IN (SELECT id FROM devices)").fetchall():
+                register_device(db,row['code'],row['owner'])
 
     @router.get('/personal')
     def personal():
@@ -53,7 +78,7 @@ def add_personal(router, connect, owner, lock, chunk_path, now, insert):
             rows = db.execute("""SELECT s.id,s.metadata,d.trashed_at,s.sample_count,
                                 (SELECT count(*) FROM chunks WHERE session_id=s.id) parts
                                 FROM sessions s LEFT JOIN session_details d ON d.session_id=s.id
-                                WHERE s.owner_id=? AND s.ingest_device_id='@local-replay'
+                                WHERE s.owner_id=? AND json_type(s.metadata,'$.studio')='object' AND s.id LIKE 'play_%'
                                 ORDER BY s.created_at DESC""", (who,)).fetchall()
             # ECGRAW01 v2 rows, plus the 20-byte header in each block.
             from protocol import HEADER, ROWS
@@ -78,8 +103,9 @@ def add_personal(router, connect, owner, lock, chunk_path, now, insert):
                     raise HTTPException(409, '账号已绑定，请刷新设备状态')
             else:
                 active_device(db, who, previous)
-                db.execute('UPDATE course_devices SET active=0 WHERE owner=? AND active=1', (who,))
+                release(db, previous)
             code = 'SIM-' + uuid4().hex[:12].upper()
+            register_device(db, code, who)
             db.execute('INSERT INTO course_devices VALUES (?,?,1,?,1)', (code, who, now()))
             return dict(code=code)
 
@@ -103,7 +129,7 @@ def add_personal(router, connect, owner, lock, chunk_path, now, insert):
             try:
                 device = active_device(db, who, code)
                 if action == 'unlink':
-                    db.execute('UPDATE course_devices SET active=0 WHERE code=?', (code,))
+                    release(db, code)
                 elif not device['pending']:
                     return dict(added=0)
                 else:
@@ -132,7 +158,7 @@ def add_personal(router, connect, owner, lock, chunk_path, now, insert):
         with lock, closing(connect()) as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute("""SELECT s.id FROM sessions s JOIN session_details d ON d.session_id=s.id
-                              WHERE s.owner_id=? AND s.id=? AND s.ingest_device_id='@local-replay'
+                              WHERE s.owner_id=? AND s.id=? AND json_type(s.metadata,'$.studio')='object' AND json_extract(s.metadata,'$.source') IN ('demo','replay')
                               AND d.trashed_at IS NOT NULL""", (owner(),sid)).fetchone()
             if not row:
                 raise HTTPException(404, '请先将本人的演示记录移入回收站')

@@ -64,6 +64,8 @@ python3 app.py --headless --demo --duration 10 --summary evidence/demo-10s-summa
 
 # 树莓派使用说明
 
+远程测量可由任务所属账号提前结束。终端在下一次上报采集中状态时接收停止请求，只停止与该任务记录编号一致的采集，随后上传已保存的片段。网络中断会延迟请求，原有定时结束仍生效。模拟测量在电脑工作台运行，无需连接树莓派。
+
 快速开始（https://github.com/XiongBoT/bme-ecg-system/blob/main/树莓派心电终端/docs/快速开始.md） · 故障排查（https://github.com/XiongBoT/bme-ecg-system/blob/main/树莓派心电终端/docs/故障排查.md） · 文档分类（https://github.com/XiongBoT/bme-ecg-system/blob/main/树莓派心电终端/docs/README.md）
 
 ## 完成一次测量

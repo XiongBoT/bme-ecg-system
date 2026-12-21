@@ -162,7 +162,7 @@ class CompleteInput(StrictModel):
     measurement_summary: measurement_store.MeasurementSummary | None = None
 
 
-def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, cookie_secure=None, *, studio=None):
+def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, cookie_secure=None, *, studio=None, link_host=None):
     data = Path(data_dir or os.getenv('ECG_DATA_DIR', ROOT / 'data')).resolve()
     data.mkdir(parents=True, exist_ok=True)
     token = os.getenv('ECG_API_TOKEN', '') if token is None else token
@@ -232,8 +232,11 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         if maintenance.has_pending(): maintenance.start()
         workflow.start()
         backup_schedule.start()
+        simulator = getattr(_app.state, 'simulator', None)
+        if simulator: simulator.start()
         try: yield
         finally:
+            if simulator: simulator.close()
             workflow.close()
             backup_schedule.close()
             maintenance.close()
@@ -254,12 +257,26 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
 
     if studio:
         from starlette.middleware.trustedhost import TrustedHostMiddleware
-        app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'])
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'] +
+                           ([link_host] if link_host else []))
+        if link_host:
+            @app.get('/pair')
+            def pairing_page():
+                pair = getattr(app.state,'pair',None)
+                if not pair:
+                    raise HTTPException(404)
+                return pair.page()
 
     @app.middleware('http')
     async def guard(request: Request, call_next):
-        if studio and (not request.client or request.client.host not in ('127.0.0.1', '::1', 'testclient')):
-            return JSONResponse({'detail': '工作台仅限本机使用'}, status_code=403)
+        if studio:
+            local = (request.client and request.client.host in ('127.0.0.1','::1','testclient')
+                     and request.scope['scheme']=='http')
+            if local and request.url.hostname not in ('localhost','127.0.0.1'):
+                return JSONResponse({'detail':'工作台地址无效'}, status_code=400)
+            pair = getattr(app.state,'pair',None)
+            if not local and not (pair and pair.allows(request)):
+                return JSONResponse({'detail':'仅限本机或本次配对的手机'},status_code=403)
         who = {'kind': 'legacy'}
         if request.url.path.startswith('/api/'):
             public_update = request.method == 'GET' and request.url.path == '/api/updates'
@@ -339,6 +356,8 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
             config['self_register'] = True
         if studio:
             config['studio'] = True
+            if getattr(app.state,'pair',None):
+                config['pairing'] = True
         return config
 
     if registration:
@@ -451,7 +470,10 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
     def list_devices():
         who=identity.get()
         if auth_enabled and who['kind']!='user':raise HTTPException(403,'需要用户登录')
-        return {'devices':[device_status(d) for d in devices.list(who if auth_enabled else None)]}
+        items = [device_status(d) for d in devices.list(who if auth_enabled else None)]
+        if studio:
+            app.state.simulator.describe(items,who)
+        return {'devices':items}
 
     @app.get('/api/device')
     def device():
@@ -459,6 +481,12 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         if auth_enabled and who['kind']=='device':
             return device_status(devices.require(require_device()))
         visible=devices.list(who if auth_enabled else None)
+        if studio:
+            items = [device_status(d) for d in visible]
+            app.state.simulator.describe(items,who)
+            simulated = next((d for d in items if d.get('simulated')), None)
+            if simulated:
+                return simulated
         item=next((d for d in visible if d['device_id']==device_id),visible[0] if visible else None)
         return device_status(item) if item else dict(device_id=None,connection='unknown',state='unknown')
 

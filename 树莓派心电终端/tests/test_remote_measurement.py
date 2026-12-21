@@ -38,6 +38,26 @@ class RemoteMeasurementTests(unittest.TestCase):
         self.cloud_state.update(phase='complete',session_id='measurement1');self.complete=True;self.remote.step(self.client)
         self.assertIsNone(self.remote.pending)
 
+    def test_stop_is_bound_to_the_capture_and_uploads_once(self):
+        self.remote.step(self.client)
+        stopped=[]
+        self.controller.stop_session=lambda sid: stopped.append(sid) or True
+        self.client.request=lambda *args: dict(status='recording',stop_requested=True)
+        self.remote.step(self.client)
+        self.remote.step(self.client)
+        self.assertEqual(stopped,['measurement1'])
+        self.snapshot['running']=False
+        self.remote.step(self.client)
+        self.assertEqual(self.uploaded,['measurement1'])
+
+    def test_late_stop_cannot_interrupt_another_session(self):
+        self.remote.step(self.client)
+        self.controller.stop_session=lambda sid: self.fail('unexpected stop')
+        self.snapshot['session_id']='new_session'
+        self.client.request=lambda *args: dict(status='recording',stop_requested=True)
+        self.remote.step(self.client)
+        self.assertEqual(self.remote.pending['stage'],'failed')
+
     def test_ambiguous_claim_is_not_retried_as_physical_capture(self):
         self.fail_claim=True
         with self.assertRaises(OSError):self.remote.step(self.client)

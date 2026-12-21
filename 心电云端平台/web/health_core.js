@@ -13,7 +13,7 @@
     if(device.connection!=='online')return {ready:false,label:device.connection==='unknown'?'尚未连接':'离线',hint:'请检查终端电源和网络，等待设备上线。'};
     if(device.state!=='standby')return {ready:false,label:'忙碌中',hint:'设备正在处理任务，请等待结束后刷新。'};
     if(!device.remote_ready)return {ready:false,label:'尚未准备好',hint:'请在终端选择真实采集串口；旧版终端需先更新。'};
-    return {ready:true,label:'可测量',hint:'请确认电极贴好并选择测量时长。'};
+    return {ready:true,label:'可测量',hint:device.simulated?'数据仅用于演示。启动后手机与电脑可同步查看。':'请确认电极贴好并选择测量时长。'};
   }
   return {defaults,preferences,day,series,points,readiness};
 });

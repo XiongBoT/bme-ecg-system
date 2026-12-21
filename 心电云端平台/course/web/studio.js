@@ -6,11 +6,11 @@ const $=id=>root.getElementById(id);
 const {blue,teal,red,fix,clock,clamp,stateText,surface,chart,drawWave,drawTrack,spark,pointer}=bindPlots($);
 const life=new AbortController();
 let savedId=bridge?.record||null;
-const viewing=!!savedId;
+let viewing=!!savedId;
 if(bridge){
-  if(bridge.device){
+  if(bridge.live){
     $('watch').querySelector('h1').textContent='模拟测量';
-    $('watch').querySelector('small').textContent='模拟终端 · '+bridge.device;
+    $('watch').querySelector('small').textContent='同步测量 · '+bridge.live.device_id;
   }
   $('localLabel').hidden=true;
   $('closeStudio').hidden=false;
@@ -87,7 +87,7 @@ function drawWatch(){
   const visible=$('showR').checked?data.peaks.filter(p=>p.seen<=endSample):[];
   if(expert)drawWave('raw',data.raw,start,end,[],blue,-1,endSample);
   drawWave('clean',data.filtered,start,end,visible,teal,-1,endSample);
-  $('badge').textContent=preview?'片段预览':running?'回放中 · 1×':'回放结束';
+  $('badge').textContent=bridge?.live?'同步测量中':preview?'片段预览':running?'回放中 · 1×':'回放结束';
   $('clock').textContent=clock(tick/10);$('total').textContent=clock(n/10);
   $('progress').value=tick/n;
   $('status').textContent=stateText[s]||'等待信号';
@@ -114,7 +114,7 @@ function animate(now){
 async function saveReport(){
   $('save').disabled=true;
   try{
-    summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`+(bridge?.device?'?device='+encodeURIComponent(bridge.device):''),'POST');
+    summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`,'POST');
     savedId=summary.session_id||null;
     saved=true;stamp=new Date().toLocaleString();$('save').textContent='已保存';
   }catch(error){
@@ -339,7 +339,80 @@ function redraw(){
   if(page==='history')drawTrend();
 }
 for(const event of ['resize','beforeprint','afterprint'])window.addEventListener(event,redraw,{signal:life.signal});
-task(async()=>{
+async function monitorMeasurement(taskInfo){
+  const {id,simulation,duration_s}=taskInfo;
+  const alive=()=>!life.signal.aborted;
+  planned=duration_s*10;mode=simulation;preview=false;
+  $('watch').querySelector('.setup label').hidden=true;
+  $('duration').hidden=$('example').hidden=$('nav').hidden=true;
+  $('save').hidden=$('back').hidden=true;
+  $('caseHint').textContent=(mode==='flat'?'平直干扰实验':'合成心电')+' · '+duration_s/60+' 分钟 · 服务端计时';
+  $('origin').textContent='模拟终端';
+  $('play').classList.add('stop');
+  $('play').disabled=false;
+  $('play').textContent='提前结束';
+  $('badge').textContent='正在连接';
+  $('advice').textContent='正在等待终端信号。离开页面不会中断任务。';
+  let stopping=false,finished=false,painted=0,serverTick=0,received=0;
+  $('play').onclick=async()=>{
+    if(stopping||finished)return;
+    stopping=true;$('play').disabled=true;$('play').textContent='正在结束…';
+    try{await bridge.stop(id)}
+    catch(e){if(alive()){stopping=false;$('play').disabled=false;$('play').textContent='重试结束';notice(e.message)}}
+  };
+  function paint(now){
+    if(!alive()||finished)return;
+    if(now-painted>=40&&data&&received){
+      const since=Math.min(1200,Math.max(0,performance.now()-received));
+      tick=clamp(serverTick+Math.floor(since/100),1,planned);
+      startTime=performance.now()-Math.min(planned*100,serverTick*100+since);
+      running=true;drawWatch();painted=now;
+      if(performance.now()-received>2500)$('badge').textContent='等待重新同步';
+    }
+    requestAnimationFrame(paint);
+  }
+  requestAnimationFrame(paint);
+  let timer;
+  life.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+  async function poll(){
+    try{
+      const info=await api('live/'+id);
+      if(!alive())return;
+      notice();
+      if(info.status==='completed'){
+        savedId=info.session_id;
+        const record=await api('record/'+savedId);
+        if(!alive())return;
+        finished=true;running=false;viewing=true;saved=true;
+        data=summary=record;stamp=new Date(record.stamp).toLocaleString();
+        $('nav').hidden=false;$('nav').querySelector('[data-page="watch"]').hidden=true;
+        openReport();return;
+      }
+      if(['failed','expired'].includes(info.status)){
+        finished=true;running=false;$('play').disabled=true;$('play').textContent='任务已结束';
+        $('badge').textContent='已结束';notice(info.message);return;
+      }
+      if(info.stopping||info.status==='uploading'){
+        stopping=true;$('play').disabled=true;$('play').textContent='正在保存…';
+      }
+      if(info.status==='recording'&&!data){
+        data=await api('case/'+mode+'/'+planned);
+        if(!alive())return;
+        return void (timer=setTimeout(poll,0));
+      }
+      if(data){serverTick=info.ticks;received=performance.now()}
+      else $('advice').textContent=info.message;
+    }catch(e){
+      if(!alive())return;
+      notice('同步暂时中断，正在重新连接。'+e.message);
+      if(e.status===404||e.status===403){finished=true;running=false;return}
+    }
+    if(alive())timer=setTimeout(poll,850);
+  }
+  await poll();
+}
+if(bridge?.live)monitorMeasurement(bridge.live);
+else task(async()=>{
   if(viewing){
     notice('正在读取记录并复算心搏与质量…');
     $('advice').textContent='从我的记录读取数据，正在复算心搏与质量。';
@@ -351,7 +424,6 @@ task(async()=>{
   const options=await api('options');
   cases=options.cases;
   $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-  if(bridge?.device)$('kind').value='sim';
   if(!options.real){$('kind').value='sim';notice('当前账号没有关联的实采示例，已进入合成演示。')}
   await loadCase();
 });
