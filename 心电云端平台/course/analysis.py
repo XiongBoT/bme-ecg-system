@@ -39,7 +39,7 @@ def read_signal(path):
     with path.open(encoding='utf-8-sig', newline='') as stream:
         rows = list(csv.DictReader(stream))
     if len(rows) != 180 * FS:
-        raise ValueError('实采案例长度不符')
+        raise ValueError('实采记录长度不符')
     values = []
     for i, r in enumerate(rows):
         adc = int(r['raw_adc'])
@@ -47,7 +47,7 @@ def read_signal(path):
                 or r['segment_id'] != rows[0]['segment_id']
                 or (int(r['sequence']) - int(rows[0]['sequence'])) % 256 != i % 256
                 or abs(float(r['time_s']) - i/FS) > 0.5/FS):
-            raise ValueError('实采案例来源、时序或连续性校验失败')
+            raise ValueError('实采记录来源、时序或连续性校验失败')
         values.append(adc)
     return np.array(values), float(rows[0]['vref_v'])
 
@@ -67,10 +67,10 @@ def inputs(kind):
     if kind == 'real':
         path = source_path()
         if not path:
-            raise ValueError('未找到本机三分钟实采案例，请选择合成心电')
+            raise ValueError('未找到本机三分钟实采记录，请选择合成心电')
         return read_signal(path)
     if kind not in ('flat', 'sim'):
-        raise ValueError('未知案例')
+        raise ValueError('未知信号来源')
     raw = synthetic()
     if kind == 'flat':
         raw[20*FS:25*FS] = 2048

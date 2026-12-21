@@ -15,7 +15,7 @@ function renderDevices(payload){
  if(!payload){renderDevice(null);return;}
  if(state.studio&&!items.length&&!selected){
    text('device-state','尚未绑定设备');
-   text('device-signal','绑定模拟设备，或选择案例回放。');
+   text('device-signal','绑定模拟设备，或选择波形回放。');
    text('device-seen','已有记录仍可查看。');
    return;
  }

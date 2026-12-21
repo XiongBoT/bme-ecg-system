@@ -155,7 +155,7 @@ def sync_article_fts(db, article: Article) -> None:
         )
 
 
-def seed_demo_data(settings: Settings) -> dict[str, int]:
+def seed_demo_data(settings: Settings, *, classroom: bool = False) -> dict[str, int]:
     if not settings.demo_mode:
         raise PermissionError("DEMO_MODE 未启用，拒绝写入演示数据")
     if settings.app_env.lower() not in ("local", "dev", "test"):
@@ -179,7 +179,7 @@ def seed_demo_data(settings: Settings) -> dict[str, int]:
                 u = User(
                     account=account,
                     password_hash=hash_password(pwd),
-                    nickname=nick,
+                    nickname=nick.removesuffix("（演示）") if classroom else nick,
                     bio=bio,
                     timezone="Asia/Shanghai",
                     roles=roles,
@@ -203,6 +203,9 @@ def seed_demo_data(settings: Settings) -> dict[str, int]:
             "reviewed_at": "2026-11-26",
             "note": "演示种子科普条目，已附公开权威机构参考链接，非临床诊疗指南。",
         }
+        if classroom:
+            review_meta.update(reviewer="课程内容组", review_type="课程资料",
+                               note="科普资料附有公开参考链接，尚待人工核验，不作为诊疗指南。")
         for idx, spec in enumerate(CURATED_ARTICLES):
             art = db.scalar(select(Article).where(Article.slug == spec["slug"]))
             if art is None:
@@ -273,6 +276,8 @@ def seed_demo_data(settings: Settings) -> dict[str, int]:
         ]
         first_post_id: str | None = None
         for idx, (author, cat, title, body, tags) in enumerate(demo_posts):
+            if classroom:
+                title = title.removeprefix("【演示】")
             p = db.scalar(select(Post).where(Post.author_id == author.id, Post.title == title))
             if p is None:
                 p = Post(
@@ -302,7 +307,7 @@ def seed_demo_data(settings: Settings) -> dict[str, int]:
                     Comment(
                         post_id=first_post_id,
                         author_id=bob.id,
-                        body="同感！把闹钟换成传统小闹钟也很有帮助（演示评论）。",
+                        body="我也换成了小闹钟，睡前就不用看手机了。" if classroom else "同感！把闹钟换成传统小闹钟也很有帮助（演示评论）。",
                         status="visible",
                         request_id="seed-comment-1",
                         created_at=now - timedelta(hours=6),
@@ -368,7 +373,7 @@ def seed_demo_data(settings: Settings) -> dict[str, int]:
                         activity_minutes=act,
                         mood=mood,
                         symptom_tags_json=json.dumps(tags, ensure_ascii=False),
-                        note=note,
+                        note=note.removeprefix("演示记录：") if classroom else note,
                         is_demo=True,
                         created_at=now,
                         updated_at=now,

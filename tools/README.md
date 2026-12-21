@@ -4,6 +4,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
+| [双窗口独立打包](showcase/package_showcase.py) | 复用已校验的 Windows 心伴版，附加离线排练入口和运行依赖。参数见下文 |
 | [一键展示](showcase/一键展示.cmd) | 配合 [Windows 心伴版](../docs/12月26日软件汇报.md#一键展示与样例数据) 启动双窗口，在独立目录生成模拟记录、日记与周报 |
 | [run_checks.py](run_checks.py) | 分别启动终端 Python、云端 Python 和网页测试 |
 | [check_repository.py](check_repository.py) | 检查已跟踪文件的常见私密/生成路径、私钥块及 Python 语法 |
@@ -37,3 +38,13 @@
 算法研究另有 `Algorithm evaluation tests`：安装云端 `requirements-research.txt` 后运行 `tests/*benchmark*.py`，检查同输入、匹配边界、分类分母、断流及报告一致性，不下载公开心电数据库。全量数据实验按[研究工具](../心电云端平台/research/README.md)独立执行，不在每次 CI 中重复长时评测。
 
 每个模块有快速开始、使用说明、故障排查三份现行 Markdown。修改这些说明或公开报告 JSON 后，执行 `python tools/sync_docs.py --write`。生成后先将新增文档纳入 Git，再运行链接与同步检查。仅改文档时优先运行仓库工具、策略、链接及生成同步检查；仓库 PR 的完整 Quality gate 仍按 CI 配置执行。历史 `docs/archive/` 原文不参与生成。链接检查支持行内/引用链接、Markdown 标题和 HTML 锚点，忽略代码示例中的链接，不访问外网；文件名大小写按 Git 跟踪清单核对。生成文本中的在线链接用于精简离线包查阅，文档原文仍采用仓库相对链接。
+
+### Windows 双窗口独立包
+
+准备课堂版 Windows ZIP、Windows x64 的 Node.js 可执行文件及同版本 LICENSE、心伴前端锁文件所对应的 playwright-core 目录。在仓库根目录运行以下命令。打包器只读取本地文件，目标 ZIP 必须是新文件。
+
+```powershell
+python tools/showcase/package_showcase.py work/base.zip work/portable.zip C:\node\node.exe C:\node\LICENSE heartlife/frontend/node_modules/playwright-core
+```
+
+完整解压后运行根目录的 `一键展示.cmd --verify`。此入口用包内运行环境和系统 Edge 检查两个登录会话、日记与周报、模拟心电及实采隔离。运行时数据另存于当前用户目录。保留原有的单机、手机联测和离线备用入口，手机不能直接接入双窗口的隔离账号。

@@ -122,7 +122,7 @@ async function handleAsk() {
       </HlAlert>
 
       <!-- Safe Example Prompts -->
-      <section class="hl-card stack-sm" aria-label="常见问题示例">
+      <section class="hl-card stack-sm" aria-label="常见问题">
         <div class="row-wrap">
           <Sparkles :size="20" style="color: var(--hl-brand)" aria-hidden="true" />
           <h2 class="card-title">您可以点选一个常见生活问题试试：</h2>

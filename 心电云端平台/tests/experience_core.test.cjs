@@ -9,7 +9,7 @@ test('an upload acknowledgment never implies intact acquisition or a successful 
 });
 test('missing, empty and simulated records cannot imply a healthy measurement',()=>{
   assert.match(UX.describe({...record,sample_count:0}).title,/未收到/);
-  assert.match(UX.describe({...record,source:'demo'}).title,/演示/);
+  assert.match(UX.describe({...record,source:'demo'}).title,/模拟/);
   assert.equal(UX.describe(record).classification,'正在读取');
   assert.doesNotMatch(UX.describe(record).title,/分析已完成/);
 });

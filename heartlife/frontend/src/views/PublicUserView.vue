@@ -116,7 +116,7 @@ onMounted(() => {
           <div class="stack-sm" style="flex: 1; min-width: 0">
             <div class="row-wrap">
               <h1 class="page-title">{{ profile.nickname }}</h1>
-              <HlBadge v-if="profile.is_demo" variant="brand">演示成员</HlBadge>
+              <HlBadge v-if="profile.is_demo && !auth.localWorkbench" variant="brand">演示成员</HlBadge>
             </div>
 
             <p v-if="profile.bio" class="user-content text-sm" style="margin: 0">

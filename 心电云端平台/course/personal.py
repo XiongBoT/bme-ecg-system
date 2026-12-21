@@ -154,14 +154,14 @@ def add_personal(router, connect, owner, lock, chunk_path, now, insert):
     @router.post('/erase/{sid}')
     def erase(sid: str, confirm: str):
         if not re.fullmatch(r'play_[a-f0-9]{32}', sid) or confirm != sid:
-            raise HTTPException(422, '请核对待清理的演示记录')
+            raise HTTPException(422, '请核对待清理的模拟与回放记录')
         with lock, closing(connect()) as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute("""SELECT s.id FROM sessions s JOIN session_details d ON d.session_id=s.id
                               WHERE s.owner_id=? AND s.id=? AND json_type(s.metadata,'$.studio')='object' AND json_extract(s.metadata,'$.source') IN ('demo','replay')
                               AND d.trashed_at IS NOT NULL""", (owner(),sid)).fetchone()
             if not row:
-                raise HTTPException(404, '请先将本人的演示记录移入回收站')
+                raise HTTPException(404, '请先将本人的模拟与回放记录移入回收站')
             paths = [chunk_path(sid,r[0]) for r in db.execute(
                 'SELECT chunk_id FROM chunks WHERE session_id=?', (sid,))]
             # Refuse cleanup of sessions with independent reviews or analyses.

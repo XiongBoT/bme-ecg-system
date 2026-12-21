@@ -301,10 +301,10 @@ onBeforeUnmount(() => {
           <section v-if="summary.demo_available" class="hl-card stack-sm demo-records" aria-label="模拟测量摘要">
             <div class="row-between">
               <h2 class="section-title">模拟测量</h2>
-              <button type="button" class="btn btn-secondary btn-sm" :aria-pressed="demo" @click="demo = !demo; loadSummary()">{{ demo ? '收起演示记录' : '查看演示记录' }}</button>
+              <button type="button" class="btn btn-secondary btn-sm" :aria-pressed="demo" @click="demo = !demo; loadSummary()">{{ demo ? '收起模拟记录' : '查看模拟记录' }}</button>
             </div>
             <template v-if="demo">
-              <p class="text-sm hl-muted">{{ periodLabel }} · 最近 10 条合成信号，仅供演示，不计入个人实采统计或周报。</p>
+              <p class="text-sm hl-muted">{{ periodLabel }} · 最近 10 条模拟记录，不计入个人实采统计或周报。</p>
               <p v-if="!summary.demo_records?.length" class="hl-muted">所选时段没有已保存的模拟测量。</p>
               <ul class="ecg-records">
                 <li v-for="r in summary.demo_records" :key="r.session_id" class="ecg-record stack-sm">

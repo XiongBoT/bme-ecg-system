@@ -118,7 +118,7 @@ def read_trends(db, owner_id, period, anchor, utc_offset_minutes, *, demo=False)
     return dict(period=period, anchor=anchor, utc_offset_minutes=utc_offset_minutes, buckets=buckets,
                 total_records=sum(b['records'] for b in buckets),
                 total_duration_s=round(sum(b['duration_s'] for b in buckets),1),
-                note='仅统计本人回放和合成示例，按质量通过时长加权。缺少心率时留空，不计入个人实采。' if demo else '按采集开始时间汇总已上传完成且未回收的串口记录；心率来自终端质量合格窗口，缺失不记为0。')
+                note='仅统计本人回放和模拟记录，按质量通过时长加权。缺少心率时留空，不计入个人实采。' if demo else '按采集开始时间汇总已上传完成且未回收的串口记录；心率来自终端质量合格窗口，缺失不记为0。')
 
 
 def reconcile_measurements(db):
@@ -167,7 +167,7 @@ def start_measurement(app, db, devices, owner_id, payload):
     simulator = getattr(app.state, 'simulator', None)
     virtual = simulator and simulator.ready(db, payload.device_id, owner_id)
     if payload.simulation and not virtual:
-        raise HTTPException(422, '真实设备不能选择模拟案例')
+        raise HTTPException(422, '真实设备不能选择模拟信号')
     task = create_measurement(db, devices, owner_id, payload)
     kind = (payload.simulation or 'sim') if virtual else None
     db.execute('INSERT OR IGNORE INTO measurement_control(mid,simulation) VALUES(?,?)',

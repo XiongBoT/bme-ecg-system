@@ -48,7 +48,7 @@ public final class LinkActivity extends Activity {
         title.setTextSize(22);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("课堂联测请选择电脑工作台。连接后，手机与电脑登录同一个工作台账号。");
+        welcome.setText("同网联测请选择电脑工作台。连接后，手机与电脑登录同一个工作台账号。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
@@ -88,7 +88,7 @@ public final class LinkActivity extends Activity {
             try {
                 LinkClient client=new LinkClient(input.getText().toString());
                 new AlertDialog.Builder(this).setTitle("请与电脑屏幕逐项核对")
-                    .setMessage("地址　"+client.address+"\n指纹　"+client.fingerprint+"\n\n确认后，手机与电脑共用电脑工作台。云端归档需另行授权。请用演示账号登录。")
+                    .setMessage("地址　"+client.address+"\n指纹　"+client.fingerprint+"\n\n确认后，手机与电脑共用电脑工作台。云端归档需另行授权。请登录电脑工作台账号。")
                     .setNegativeButton("取消",null)
                     .setPositiveButton("一致，连接",(dialog,which)->{input.setText("");open(client);}).show();
             } catch(Exception ex) {input.setError("配对文本无效或已过期，请重新扫码并检查系统时间");}

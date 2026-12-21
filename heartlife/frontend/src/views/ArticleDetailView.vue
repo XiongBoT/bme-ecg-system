@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
         <div class="row-between">
           <div class="row-wrap">
             <HlBadge variant="brand">{{ article.category }}</HlBadge>
-            <HlBadge v-if="article.is_demo" variant="neutral">演示</HlBadge>
+            <HlBadge v-if="article.is_demo && !auth.localWorkbench" variant="neutral">演示</HlBadge>
             <HlBadge variant="neutral" class="tabular">修订 v{{ article.revision }}</HlBadge>
           </div>
         </div>

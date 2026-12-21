@@ -42,17 +42,17 @@ export function personal({$,api,openStudio,reloadList,current}){
       b.type='button';b.id=id;b.onclick=fn;b.disabled=busy;
     };
     if(view==='storage'){
-      $('personal-title').textContent='演示记录存储';
+      $('personal-title').textContent='模拟与回放记录';
       add('h3',data.count+' 条记录 · '+fmt(data.total));
-      add('p','仅统计当前账号的演示波形数据块，含回收站。永久清理不可撤销，不影响原始案例和设备实采。');
+      add('p','仅统计当前账号的模拟与回放波形，含回收站。永久清理不可撤销，不影响原始文件和设备实采。');
       add('h3','回收站 · '+data.trash.length+' 条');
-      if(!data.trash.length)add('p','暂无待清理的演示记录。可先从“我的记录”移入回收站。');
+      if(!data.trash.length)add('p','暂无待清理的记录。可先从“我的记录”移入回收站。');
       data.trash.forEach((r,i)=>{
         const title=({sim:'合成心电',real:'历史回放',flat:'平直干扰'})[r.kind];
         add('p',new Date(r.date).toLocaleString()+' · '+title+' · '+r.seconds+' 秒 · '+fmt(r.size));
         add('small','记录尾号 '+r.sid.slice(-8)+'  ');
         button('erase-'+i,'永久清理',()=>{
-          if(confirm('永久清理尾号 '+r.sid.slice(-8)+' 的演示数据？清理后不能恢复。'))
+          if(confirm('永久清理尾号 '+r.sid.slice(-8)+' 的记录？清理后不能恢复。'))
             mutate('erase/'+r.sid+'?confirm='+r.sid,'已永久清理所选记录');
         });
       });
@@ -61,7 +61,7 @@ export function personal({$,api,openStudio,reloadList,current}){
     $('personal-title').textContent='我的模拟设备';
     if(!data.device){
       add('h3','绑定一台虚拟采集终端');
-      add('p','绑定后可用合成信号体验定时测量和自动上传，也可选择历史回放。记录归入当前登录账号，演示数据单独统计。');
+      add('p','绑定后可用合成信号体验定时测量和自动上传，也可选择历史回放。记录归入当前登录账号，模拟与实采分别统计。');
       button('bind-sim','绑定模拟设备',()=>mutate('bind/new','已绑定，可开始模拟测量'),true);
       return;
     }
@@ -71,12 +71,12 @@ export function personal({$,api,openStudio,reloadList,current}){
     button('start-sim','开始模拟测量',()=>{dialog.close();HealthAssistant.openMeasurement(code)},true);
     if(pending){
       add('h3','绑定前的模拟记录 · 10 条待认领');
-      add('p','本设备提供 10 段一分钟合成示例，日期分布在最近 100 天。认领后可查看波形和演示趋势，跳过后不再导入。');
-      button('claim-sim','认领 10 条示例',()=>mutate('device/'+code+'/claim','已处理。可在日／月／年趋势中查看演示记录。'));
-      button('skip-sim','跳过',()=>{if(confirm('跳过本设备的示例？'))mutate('device/'+code+'/skip','已跳过')});
+      add('p','最近 100 天有 10 条模拟记录，每条 1 分钟。认领后可查看波形和趋势，跳过后不再导入。');
+      button('claim-sim','认领 10 条记录',()=>mutate('device/'+code+'/claim','已处理。可在日／月／年趋势中查看模拟记录。'));
+      button('skip-sim','跳过',()=>{if(confirm('跳过本设备的历史记录？'))mutate('device/'+code+'/skip','已跳过')});
     }
     add('h3','更换与解绑');
-    add('p','原记录保留在当前账号。旧设备将停止接收新记录，尚未认领的示例会失效。');
+    add('p','原记录保留在当前账号。旧设备将停止接收新记录，尚未认领的记录会失效。');
     for(const [id,label,path] of [['replace-sim','换一台设备','bind/'+code],['unlink-sim','解除绑定','device/'+code+'/unlink']]){
       button(id,label,()=>{if(confirm('确认'+label+'？已保存的记录将保留。'))mutate(path,'设备状态已更新')});
     }
@@ -89,7 +89,7 @@ export function personal({$,api,openStudio,reloadList,current}){
       data=result;
       $('personal-strip').hidden=false;
       $('virtual-name').textContent=data.device?'模拟终端 · '+data.device.code:'还没有模拟设备';
-      $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 测量结束自动保存到当前账号'):'无需硬件，绑定后可模拟测量、认领示例和查看趋势。';
+      $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 测量结束自动保存到当前账号'):'无需硬件，绑定后可模拟测量、认领历史记录和查看趋势。';
       $('virtual-manage').textContent=data.device?'设备管理':'绑定模拟设备';
       $('device-binding').textContent=data.device?'管理模拟设备':'绑定模拟设备';
       $('health-measure-open').hidden=!!active;
@@ -99,7 +99,7 @@ export function personal({$,api,openStudio,reloadList,current}){
   }
   async function mutate(path,message){
     if(busy)return;
-    busy=true;actions();feedback.textContent=path.endsWith('/claim')?'正在计算 10 条示例的波形与心率…':'正在处理…';
+    busy=true;actions();feedback.textContent=path.endsWith('/claim')?'正在计算 10 条记录的波形与心率…':'正在处理…';
     try{
       await request(path,'POST');
       if(!current())return;

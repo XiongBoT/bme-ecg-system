@@ -100,6 +100,11 @@ describe('UI-02 Flagship Community Redesign (UI-T10 ~ UI-T17)', () => {
     expect(wrapper.text()).toContain('浏览话题')
     expect(wrapper.find('.hl-avatar').text()).toBe('王')
 
+    expect(wrapper.findAll('.badge').some(b => b.text() === '演示')).toBe(true)
+    auth.publicConfig.ecg_external_url = 'http://127.0.0.1:8766'
+    await flushPromises()
+    expect(wrapper.findAll('.badge').some(b => b.text() === '演示')).toBe(false)
+
     const likeBtn = wrapper.find('[data-testid="post-like-post-101"]')
     expect(likeBtn.attributes('aria-pressed')).toBe('false')
     await likeBtn.trigger('click')

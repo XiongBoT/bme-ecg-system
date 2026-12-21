@@ -354,7 +354,7 @@ onMounted(() => {
                 </RouterLink>
                 <span v-else class="hl-detail-author">{{ authorName }}</span>
                 <HlBadge variant="brand">{{ post.category }}</HlBadge>
-                <HlBadge v-if="post.is_demo" variant="neutral">演示</HlBadge>
+                <HlBadge v-if="post.is_demo && !auth.localWorkbench" variant="neutral">演示</HlBadge>
               </div>
               <time class="hl-muted text-sm tabular" :datetime="post.created_at">
                 {{ formatDateTimeShort(post.created_at) }}

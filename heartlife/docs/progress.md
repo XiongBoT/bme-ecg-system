@@ -95,6 +95,29 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 
 待实机核对 Android 安装、软键盘、系统返回键、局域网配对和同一记录跨设备复看。按[四分钟流程](../../docs/12月26日软件汇报.md#手机实机与四分钟排练)排练。未进行实物采集或部署。
 
+## 2026-12-21 课堂版文案验收
+
+以 PR #98 合并后的 `7c40aa4` 为基线。本机课堂账号在界面使用自然昵称、帖子标题和日记正文。模拟心电、波形回放与个人实采保持来源标记及统计隔离。非课堂模式沿用原有种子标签。以下命令中 Python 解释器分别使用各模块环境。
+
+| 范围 | 命令及结果 |
+| --- | --- |
+| 修复前 | 根目录 `node --test 心电云端平台/tests/experience_core.test.cjs`、heartlife/backend 内 `python -m pytest -q tests/test_epic00_bootstrap.py -k t0004` 均退出 1。heartlife/frontend 中 `node node_modules/vitest/vitest.mjs run tests/community-redesign.spec.ts` 首次选错徽章类名，修正为 .badge 后仍退出 1，本机社区卡片重复显示标签 |
+| 心伴 | backend 内 `python -m pytest -q` 退出 0，128 项通过。frontend 设置 NODE_OPTIONS 为 `--no-experimental-webstorage`，沿用上节的 Vitest、vue-tsc 和根路径 Vite 命令，均退出 0，58 项通过 |
+| 心电与配对 | `python tools/run_checks.py --suite web` 退出 0，191 项通过。心电云端平台内分别运行 `python -m unittest discover -s tests -p 文件名`，test_course_link.py、test_android_package.py、test_platform_studio.py、test_heartlife_studio.py 分别 4、6、10、3 项通过，均退出 0 |
+| 独立环境 | `python -B 心电云端平台/course/package_windows.py work/p2copy/final/心电健康助手-Windows --heartlife-env work/hl-env` 及上节同参数的 Android 联测构建均退出 0。首次误选旧版解释器，因种子接口不支持 classroom 退出 1。改用 `& './work/p2copy/final/独立运行/runtime/python.exe' -B -X utf8 tools/showcase/showcase.py --verify` 后退出 0。核对工作台、心伴、周报、日记、社区、百科和报告。模拟记录 11 条，实采 0 条。Android 真机待测 |
+
+## 2026-12-21 独立双窗口包验收
+
+使用已校验的课堂版 Windows ZIP、Node.js 26.14.0 x64、对应的发行许可及项目的 playwright-core 1.65.1。原有目录保留。命令从仓库根目录运行。
+
+| 命令 | 退出码和结果 |
+| --- | --- |
+| `python -m unittest discover -s tools -p test_showcase_package.py -v` | 1 → 0。先确认缺少打包模块，补齐后两项通过。检查拒绝不兼容的底包、不覆盖已有包、排除私密文件和保留第三方许可 |
+| `python -B -X utf8 tools/showcase/package_showcase.py dist/心电健康助手心伴版-课堂版/心电健康助手-Windows.zip work/portableQA/心电健康助手-Windows.zip "C:/Program Files/nodejs/node.exe" work/portableQA/NODE-LICENSE.txt heartlife/frontend/node_modules/playwright-core` | 0。新 ZIP 含 5,420 个文件，原包 5,341 个文件的大小和 CRC 未变，新增文件逐一核对解压内容并检查敏感文件名和私钥标记 |
+| `& './work/portableQA/课堂 离线验收/一键展示.cmd' --verify` | 0。进程 PATH 只保留 Windows 系统目录，清空 NODE_PATH、PYTHONPATH、PYTHONHOME、VIRTUAL_ENV 和 PLAYWRIGHT_BROWSERS_PATH，另设 LOCALAPPDATA。两个会话独立登录，模拟记录 11 条，平直干扰 30.4 秒，实采 0 条。日记 8 天，上周 18/21 次打卡，活动 225 分钟。常规及备用模式分别用包内解释器执行 `-m course --heartlife --no-browser` 和 `-m course --offline --no-browser`，两个本机首页均返回 HTTP 200 |
+
+以上是同一台 Windows 电脑上的隔离环境检查。第二台电脑、安卓实体手机、真实采集与新版本公网部署未验收。
+
 ## 待人工验收项（诚实登记，不冒充自动化完成）
 
 1. **T-0508（科普来源人工核验）**：11 篇内置科普已整理公开权威来源链接并标记「课程内容审核（演示核验）」，正式对外发布前须由课程成员逐条点击外链核对原文并签字（清单见 `docs/knowledge-sources-review.md`）。

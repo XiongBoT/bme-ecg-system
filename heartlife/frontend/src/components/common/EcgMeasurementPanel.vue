@@ -213,7 +213,7 @@ onBeforeUnmount(() => { reset(); document.removeEventListener('visibilitychange'
     </div>
     <p v-if="offline" role="status">当前网络已断开，恢复连接后可刷新进度。</p>
     <template v-if="allowed">
-      <p v-if="selectedDevice?.simulated" class="text-sm hl-muted">模拟终端使用合成信号，结果仅供演示，不计入个人心电周报。</p>
+      <p v-if="selectedDevice?.simulated" class="text-sm hl-muted">模拟终端使用合成信号，不计入个人心电周报。</p>
       <p v-else class="text-sm hl-muted">佩戴好电极，在终端确认本人账号并进入待机。测量由采集终端执行。</p>
       <form class="stack-sm" @submit.prevent="submit()">
         <div class="measure-fields">

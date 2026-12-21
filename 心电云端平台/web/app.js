@@ -74,7 +74,7 @@ async function api(path, options = {}) {
   return response;
 }
 function uploadLabel(s) {
-  if(s.studio)return '演示已保存';
+  if(s.studio)return '已保存';
   if (s.upload_status === 'complete') return '上传完成';
   return !s.received_at || Date.now()-Date.parse(s.received_at)>15000 ? '等待上传' : '正在接收';
 }
@@ -100,7 +100,7 @@ function renderList() {
   if (!state.sessions.length) {
     const p=document.createElement('p'); p.className='empty-hint';
     const filtered = Object.entries(state.filters).some(([k,v]) => v && !(k === 'trashed' && v === 'false'));
-    p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' : state.studio?'绑定模拟设备后发起测量，或选择案例回放。结果自动归入当前账号。':'还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
+    p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' : state.studio?'绑定模拟设备后发起测量，或选择波形回放。结果自动归入当前账号。':'还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
     parent.append(p); return;
   }
   let previousDay='';
@@ -111,8 +111,8 @@ function renderList() {
     if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=day+' · 上传登记';parent.append(heading);previousDay=day;}
     button.setAttribute('aria-pressed', String(s.session_id===state.selected));
     const title=document.createElement('span'); title.className='session-title'; title.textContent=s.name || sources[s.source] || '来源未知';
-    const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=s.studio?'演示':kinds[s.provenance?.kind] || kinds.unknown;
-    const sub=document.createElement('span'); sub.className='session-sub'; sub.textContent=(s.studio?'回放保存 ':'采集 ') + date(s.started_utc);
+    const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=s.studio?(s.studio.kind==='real'?'回放':'模拟'):kinds[s.provenance?.kind] || kinds.unknown;
+    const sub=document.createElement('span'); sub.className='session-sub'; sub.textContent=(s.studio?'记录 ':'采集 ') + date(s.started_utc);
     const data=document.createElement('span'); data.className='session-data';
     const n=document.createElement('span'); n.textContent=Number.isFinite(s.sample_count)?(s.sample_count/360).toFixed(1)+' 秒':'时长未知';
     const status=document.createElement('span'); status.className='session-status'; status.textContent=uploadLabel(s)+(s.source_status==='complete'?'':' · 采集状态待核对');
@@ -427,7 +427,7 @@ $('download').onclick=async()=>{
 new ResizeObserver(draw).observe($('chart'));
 fetch('/health',{cache:'no-store'}).then(r=>r.ok?r.json():null).then(health=>{
   state.cloud=health?.deployment==='cloud';
-  text('deployment-label',state.cloud?'云端演示':'电脑联调');
-  text('service-location',state.cloud?'课程演示 · 云端服务':'课程演示 · 本地服务');
+  text('deployment-label',state.cloud?'云端工作台':'电脑联调');
+  text('service-location',state.cloud?'云端服务':'本地服务');
   if(state.wave)renderProvenance(state.wave.session);
 }).catch(()=>{});

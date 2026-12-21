@@ -43,18 +43,18 @@ def create_app(folder=None):
 
     def dataset(kind):
         if kind not in CASES:
-            raise HTTPException(404, '案例不存在')
+            raise HTTPException(404, '记录不存在')
         with lock:
             if kind not in cache:
                 try:
                     cache[kind] = process(kind, *inputs(kind))
                 except (OSError, KeyError, ValueError) as e:
-                    raise HTTPException(422, '案例读取失败，请检查本机数据或切换合成案例') from e
+                    raise HTTPException(422, '记录读取失败，请检查本机数据或切换合成心电') from e
             return cache[kind]
 
     def checked(kind, ticks):
         if not 1 <= ticks <= (1800 if kind == 'real' else 3000):
-            raise HTTPException(422, '该时长超过案例范围')
+            raise HTTPException(422, '该时长超过记录范围')
         return dataset(kind)
 
     @app.get('/')
@@ -79,7 +79,7 @@ def create_app(folder=None):
     def load(kind: str, ticks: int, fingerprint: str = ''):
         data = checked(kind, ticks)
         if fingerprint and data['fingerprint'] != fingerprint:
-            raise HTTPException(409, '案例数据发生变化，无法按原样回看')
+            raise HTTPException(409, '记录数据发生变化，无法按原样回看')
         return dict(kind=kind, fingerprint=data['fingerprint'], **traces(data,ticks),
                     **report(data,ticks))
 
