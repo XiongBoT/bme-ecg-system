@@ -10,6 +10,7 @@ import DayJournal from '../components/common/DayJournal.vue'
 import PageHeader from '../components/common/PageHeader.vue'
 import HealthMetricCard from '../components/common/HealthMetricCard.vue'
 import EcgTrend from '../components/common/EcgTrend.vue'
+import WorkbenchAccess from '../components/common/WorkbenchAccess.vue'
 import EcgMeasurementPanel from '../components/common/EcgMeasurementPanel.vue'
 import { clearPendingMeasurement } from '../utils/ecgPending'
 import ConfirmDialog from '../components/common/ConfirmDialog.vue'
@@ -259,6 +260,7 @@ onBeforeUnmount(() => {
         <h2 class="section-title">心电摘要尚未开放</h2>
         <p>目前可在独立心电工作台登录并查看记录。</p>
       </section>
+      <WorkbenchAccess v-else-if="!linked && auth.localWorkbench && auth.user?.account?.startsWith('@workbench-')" :independent="link.independent" />
       <section v-else-if="!linked" class="hl-card stack" aria-label="关联本人心电账号">
         <div class="row-wrap"><HeartPulse :size="24" aria-hidden="true" /><h2 class="section-title">关联本人心电账号</h2></div>
         <p>先在心电平台登录本人账号并生成关联码，再回到这里完成关联。关联码 5 分钟内有效。</p>

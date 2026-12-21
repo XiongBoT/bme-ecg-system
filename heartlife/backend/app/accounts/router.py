@@ -118,7 +118,7 @@ def enter_workbench(payload: dict, request: Request, response: Response,
             db.delete(previous)
             db.commit()
         bind(db, uid, info['code'], settings, clock, upstream)
-    elif not db.get(EcgLink, uid):
+    elif not info.get('profile_only') and not db.get(EcgLink, uid):
         raise AppError(409, 'MISSING_LINK', '请先在工作台解除旧授权')
     user, raw, csrf = issue_session(db, user, settings, clock, workbench=True)
     sessions = request.app.state.workbench_leases

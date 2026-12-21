@@ -60,6 +60,22 @@ test('companion entry follows binding and revocation and ignores stale responses
   assert.equal(entry.textContent,'连接心伴');
 });
 
+test('both local entry points exchange the active session even before link status resolves',async()=>{
+  const h=harness(), calls=[], destinations=[];
+  Object.assign(h.state,{studio:true,localStudio:true,heartlifeUrl:'http://localhost:4567/',ready:true,user:{id:'alice'}});
+  h.context.location.assign=url=>destinations.push(url);
+  h.context.api=async(path,opts)=>{calls.push([path,JSON.parse(opts.body)]);return {json:async()=>({ticket:'t'.repeat(43)})}};
+  await h.context.refreshCompanion();
+  for(const id of ['heartlife-entry','companion-start']){
+    const entry=h.element(id);
+    assert.equal(entry.textContent,'我的心伴');
+    await entry.onclick({preventDefault(){}});
+    assert.deepEqual(calls.at(-1),['/api/heartlife/open',{login_only:true}]);
+    assert.equal(destinations.at(-1),'http://localhost:4567/#workspace='+'t'.repeat(43));
+  }
+  assert.equal(destinations.length,2);
+});
+
 test('switching account clears text, device status, forms and pagination before fetch',()=>{
   const h=harness();h.state.user={id:'alice'};
   for(const id of ['record-name','record-note','record-id','model-message','device-signal','session-count']) h.element(id).textContent='Alice private';

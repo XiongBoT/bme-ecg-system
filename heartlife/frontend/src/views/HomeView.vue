@@ -31,11 +31,12 @@ import { formatLocalDateToday, formatMood } from '../utils/format'
 import type { DashboardData, PostSummary, TodayItem } from '../types/api'
 
 import QuickPlan from '../components/QuickPlan.vue'
+import WorkbenchAccess from '../components/common/WorkbenchAccess.vue'
 import EcgMeasurementPanel from '../components/common/EcgMeasurementPanel.vue'
 const quick = ref<InstanceType<typeof QuickPlan>>()
 const auth = useAuthStore()
 const integrated = computed(()=>auth.localWorkbench && auth.user?.account?.startsWith('@workbench-'))
-const grant = ref<{linked:boolean;measurement_allowed:boolean;expires_at:number}|null>(null)
+const grant = ref<{linked:boolean;measurement_allowed:boolean;expires_at:number;independent?:boolean}|null>(null)
 
 const loading = ref(true)
 const loadError = ref('')
@@ -229,6 +230,7 @@ onMounted(() => {
     </section>
 
     <EcgMeasurementPanel v-if="integrated && grant?.linked && grant.measurement_allowed" :measurement-allowed="true" :ecg-url="auth.safeEcgExternalUrl" :connect-url="null" :authorization-expires-at="grant.expires_at" />
+    <WorkbenchAccess v-else-if="integrated && grant && !grant.linked" :independent="grant.independent" />
     <section v-else-if="auth.publicConfig.ecg_integration_enabled" class="hl-card row-between" aria-label="心电记录入口">
       <div class="stack-sm">
         <div class="row-wrap"><HeartPulse :size="22" aria-hidden="true" /><h2 class="section-title">我的心电记录</h2></div>

@@ -85,6 +85,10 @@ class CodeInput(BaseModel):
     measurement_allowed: StrictBool = False
 
 
+class OpenInput(CodeInput):
+    login_only: StrictBool = False
+
+
 def envelope(grant, **data):
     return dict(ecg_user=dict(id=grant['owner_id'], username=grant['username']),
                 expires_at=grant['expires_at'], measurement_allowed=bool(grant['measurement_allowed']), **data)
@@ -331,15 +335,20 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
         return {'allowed':allowed}
 
     @app.post('/api/heartlife/open')
-    def open_profile(payload: CodeInput):
+    def open_profile(payload: OpenInput):
         require_local()
         with closing(connect()) as db:
             who = user(db)
             grant = db.execute('SELECT subject_id,login_allowed,operation_id FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
                                (who['id'], time.time())).fetchone()
-            if grant and not grant['login_allowed'] and grant[0] != profile(who['id']):
+            own = profile(who['id'])
+            independent = bool(grant and not grant['login_allowed'] and grant['subject_id'] != own)
+            if independent and not payload.login_only:
                 raise HTTPException(409, '已关联独立心伴账号，请用原账号进入')
-        code = None if grant else make_code(payload)['code']
+        # Login never creates a summary grant or displaces an independent link.
+        profile_only = payload.login_only and (not grant or independent)
+        code = None if grant or profile_only else make_code(payload)['code']
+        subject = own if profile_only or not grant else grant['subject_id']
         raw = secrets.token_urlsafe(32)
         with guard:
             now = time.time()
@@ -347,7 +356,7 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
                 for key in [key for key, row in store.items() if row[0] <= now]:
                     del store[key]
             handoffs[digest(raw)] = (now + 45, who['id'], identity.get()['csrf_token'], code,
-                                     grant[0] if grant else profile(who['id']), grant['operation_id'] if grant else None)
+                                     subject, grant['operation_id'] if grant else None, profile_only)
         return {'ticket':raw}
 
     @app.post('/api/heartlife/workbench-session')
@@ -362,23 +371,29 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
             item = handoffs.pop(digest(value), None) if ticket else leases.get(digest(value))
         if not item or item[0] <= time.time():
             raise HTTPException(401)
-        _, owner, csrf, code, subject, operation = item
+        _, owner, csrf, code, subject, operation, profile_only = item
         with closing(connect()) as db:
             row = db.execute("""SELECT u.username,s.expires FROM users u JOIN browser_sessions s ON s.user_id=u.id
                 WHERE u.id=? AND u.active=1 AND s.csrf=? AND s.expires>?""", (owner,csrf,time.time())).fetchone()
             if not row:
                 raise HTTPException(401)
-            if code is None and not db.execute("""SELECT 1 FROM heartlife_grants
+            if profile_only:
+                current = db.execute("SELECT subject_id,operation_id,login_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?",
+                                     (owner,time.time())).fetchone()
+                if (subject != profile(owner) or (current and (current['login_allowed'] or current['subject_id'] == subject))
+                        or (current['operation_id'] if current else None) != operation):
+                    raise HTTPException(401)
+            elif code is None and not db.execute("""SELECT 1 FROM heartlife_grants
                     WHERE owner_id=? AND subject_id=? AND expires_at>? AND (login_allowed=1 OR subject_id=?)
                     AND (? IS NULL OR operation_id=?)""",
                     (owner,subject,time.time(),profile(owner),operation,operation)).fetchone():
                 raise HTTPException(401)
         if not ticket:
-            return {'profile':subject}
+            return {'profile':subject, 'profile_only':profile_only, 'independent':bool(profile_only and operation)}
         lease = secrets.token_urlsafe(32)
         with guard:
-            leases[digest(lease)] = (row['expires'], owner, csrf, None, subject, operation)
-        return dict(profile=subject, existing=subject!=profile(owner), operation=operation, nickname=row['username'], code=code, lease=lease)
+            leases[digest(lease)] = (row['expires'], owner, csrf, None, subject, operation, profile_only)
+        return dict(profile=subject, profile_only=profile_only, existing=subject!=profile(owner), operation=operation, nickname=row['username'], code=code, lease=lease)
 
     @app.get('/api/heartlife/link')
     def link_status():

@@ -192,10 +192,6 @@ async function main() {
     username: 'ecg' + tag,
     password: random()
   };
-  const heart = {
-    account: 'life' + tag,
-    password: random()
-  };
   await send(left, origin, '/api/auth/register', ecg, {
     'X-ECG-Register': 'local'
   });
@@ -206,30 +202,15 @@ async function main() {
     'X-CSRF-Token': a.csrf_token
   };
   await send(left, origin, '/api/studio/bind/new', {}, auth);
-  await send(right, life, '/api/v1/auth/register', {
-    ...heart,
-    timezone: 'Asia/Shanghai',
-    nickname: '林知夏'
-  });
-  const h = await send(right, life, '/api/v1/auth/login', heart);
-  const {
-    code
-  } = await send(left, origin, '/api/heartlife/link-code', {
+  const {ticket} = await send(right, origin, '/api/heartlife/open', {
     measurement_allowed: true
-  }, auth);
-  await send(right, life, '/api/v1/me/ecg/link', {
-    code
-  }, {
-    'X-CSRF-Token': h.csrf_token
-  });
-  console.log('两个工作台会话和独立心伴账号已登录，模拟设备已绑定。');
+  }, {'X-CSRF-Token': b.csrf_token});
+  const h = await send(right, life, '/api/v1/auth/workbench', {ticket});
+  console.log('两个工作台会话和心伴使用同一账号，模拟设备已绑定。');
   const monday = await seed(left, right, life, a, h);
   await Promise.all([left.goto(origin), right.goto(life + '/ecg')]);
-  await left.getByText('心伴日记与测量', {
-    exact: true
-  }).waitFor({
-    timeout: 12000
-  });
+  await left.locator('#companion-start').waitFor({timeout: 12000});
+  assert.equal(await left.locator('#companion-start').textContent(), '我的心伴');
   await right.waitForSelector('#ecg-simulation', {
     timeout: 12000
   });

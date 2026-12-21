@@ -70,6 +70,36 @@ class HeartLifeBridgeTests(unittest.TestCase):
         self.a.post('/api/auth/logout').raise_for_status()
         self.assertEqual(self.machine.post(redeem,json=ticket).status_code,401)
 
+    def test_direct_entry_without_grant_or_access_to_legacy_diary(self):
+        self.app.state.heartlife.local_login = True
+        path = '/api/heartlife/workbench-session'
+
+        def enter(client):
+            ticket = client.post('/api/heartlife/open', json={'login_only': True}).raise_for_status().json()
+            return self.machine.post(path, json=ticket).raise_for_status().json()
+
+        first, other = enter(self.a), enter(self.b)
+        self.assertNotEqual(first['profile'], other['profile'])
+        self.assertIsNone(first['code'])
+        self.assertTrue(first['profile_only'])
+        self.assertFalse(self.a.get('/api/heartlife/link').json()['linked'])
+        self.assertFalse(self.machine.post(path, json={'lease':first['lease']}).json()['independent'])
+        grant = self.exchange(self.code()).raise_for_status().json()
+        private = enter(self.a)
+        self.assertTrue(private['profile_only'])
+        self.assertEqual(private['profile'], first['profile'])
+        self.assertNotEqual(private['profile'], SUBJECT)
+        self.assertIsNone(private['code'])
+        lease = {'lease':private['lease']}
+        self.assertTrue(self.machine.post(path, json=lease).json()['independent'])
+        self.assertEqual(self.a.get('/api/heartlife/link').json()['subject_id'], SUBJECT)
+        headers = {'Authorization':'Bearer '+grant['grant_token'],'X-HeartLife-Subject':SUBJECT}
+        self.machine.post('/api/heartlife/login-consent',headers=headers,json={'allowed':True}).raise_for_status()
+        self.assertEqual(self.machine.post(path, json=lease).status_code,401)
+        self.assertEqual(enter(self.a)['profile'], SUBJECT)
+        self.b.post('/api/auth/logout').raise_for_status()
+        self.assertEqual(self.machine.post(path, json={'lease':other['lease']}).status_code,401)
+
     def test_legacy_login_requires_independent_grant_consent(self):
         self.app.state.heartlife.local_login=True
         session = self.exchange(self.code()).raise_for_status().json()

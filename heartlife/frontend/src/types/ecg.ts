@@ -3,6 +3,7 @@ export type EcgPeriod = 'day' | 'month' | 'year'
 export interface EcgLink {
   enabled: boolean
   linked: boolean
+  independent?: boolean
   ecg_username: string | null
   expires_at: number | null
   ecg_url: string | null

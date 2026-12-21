@@ -13,6 +13,7 @@ function clearAccount() {
   state.ready=false; state.user=null; state.csrf=''; state.sessions=[]; state.selected=null;
   $('nav-tasks').hidden=$('account-admin-group').hidden=$('account-work-group').hidden=$('account-security-group').hidden=true;
   $('account-heartlife-group').hidden=true;$('heartlife-entry').removeAttribute('href');
+  $('heartlife-entry').onclick=$('companion-start').onclick=null;
   text('nav-username','');text('account-role','');
   state.wave=null; state.analysis=null; state.analyzing=null; state.views.clear(); state.page=0;
   state.busy=false; state.total=0; state.filters={}; state.analysisKey=''; state.tableKey=''; state.listKey='';
@@ -42,7 +43,18 @@ function showLogin(message='') {
 }
 let companionRevision=0;
 async function refreshCompanion(){
-  if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl||document.hidden)return;
+  if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl)return;
+  if(state.localStudio){
+    for(const id of ['companion-start','heartlife-entry']){
+      const entry=$(id);
+      entry.textContent='我的心伴';
+      entry.href='#';
+      entry.removeAttribute('target');
+      entry.onclick=event=>{event.preventDefault();return openCompanion()};
+    }
+    return;
+  }
+  if(document.hidden)return;
   const epoch=state.epoch,revision=++companionRevision;
   try{
     const link=await (await api('/api/heartlife/link')).json();
@@ -67,7 +79,7 @@ async function openCompanion(allow){
   const epoch=state.epoch;
   try{
     const result=await (await api('/api/heartlife/open',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({measurement_allowed:allow})})).json();
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(allow===undefined?{login_only:true}:{measurement_allowed:allow})})).json();
     if(epoch!==state.epoch||!state.ready)return;
     location.assign(state.heartlifeUrl.replace(/\/$/,'')+'/#workspace='+result.ticket);
   }catch(e){notice(e.message)}
@@ -102,6 +114,12 @@ function enterWorkspace(payload) {
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';
       void refreshCompanion();
+      if(state.localStudio && new URLSearchParams(location.search).get('companion')==='authorize'){
+        history.replaceState(null,'',location.pathname);
+        $('join-allow').checked=false;
+        $('join-owner').textContent=state.user.username;
+        $('join-companion').showModal();
+      }
     }
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;

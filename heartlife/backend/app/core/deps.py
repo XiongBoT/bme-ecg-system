@@ -64,6 +64,9 @@ def _resolve_active_session_and_user(
         status = EcgClient(settings).workbench_session(lease=lease[1])
         if status.get('profile') != user.id:
             return None
+        if status.get('profile_only'):
+            request.state.profile_only = True
+            request.state.independent = bool(status.get('independent'))
     return sess, user
 
 

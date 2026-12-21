@@ -142,3 +142,10 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 模型接口只使用测试替身，未配置密钥或连接外部模型。新增阅读卡引用公开来源，仍需人工核阅。真机系统返回手势与进程回收、实物采集、异机 Windows 和正式部署尚未验证。
 
 最终便携包在隔离环境执行 `runtime/python.exe -B -X utf8 showcase/showcase.py --verify`，初次退出 1（折叠授权面板后看不到账号），在标题显示账号后复跑退出 0。双窗口账号一致，11 条模拟记录，实采计数为 0。`python -B -m pytest -q tests/test_local_login.py tests/test_course_catalog.py --tb=short` 最终复测退出 0，2 项通过。验收后将 `work/integrated-final` 移至 `dist/心电健康助手-一体版`。
+
+## 2026-12-21 工作台单次登录
+
+- 首次回归在心电云端平台目录执行 `python -B -m unittest discover -s tests -p test_heartlife_bridge.py` 与 `node --test --test-isolation=none tests/web_state.test.cjs` 均退出 1。复现登录请求 422 和账号入口未接入。两个本机入口统一使用一次性票据，未授权时仅打开本人档案，不代替独立账号授予日记或测量权限。相同 Python 命令复测退出 0（16 项），`node --test --test-isolation=none "tests/*.test.cjs"` 退出 0（194 项）。
+- 心伴 backend 使用 hl-env 执行 `python -B -m pytest -q --tb=short` 退出 0（130 项）。frontend 的 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。Vitest 首跑受 localhost 解析限制，恢复本机解析后 4 项因 Node 的 localStorage 不可用失败。设置 NODE_OPTIONS=--no-experimental-webstorage 后 `node node_modules/vitest/vitest.mjs run` 退出 0（59 项）。
+- 沿用上一节联测构建命令，临时构建目录 entry-android，APK 1.1.3（7）退出 0，签名、对齐、资源检查通过。安装真机未验证。便携包使用原一体版已校验运行时替换更新的服务、前端、说明与演示脚本，检查打包内容和 SHA256。
+- 隔离运行时测试初次因目录和 Edge 权限失败。使用项目内独立 LOCALAPPDATA 及仅本机通信的 Edge，`runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 退出 0，同一工作台账号、11 条模拟、0 条实采。开发机 `node work/entryQA.cjs` 首轮在打卡请求未完成时读到 0，改为等待请求成功后复跑退出 0。验证两个入口、首次无授权进入、授权后测量与报告、日记及计划、撤销后重新进入、退出与换号隔离。联测脚本与数据不入库。
