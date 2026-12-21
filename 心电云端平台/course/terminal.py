@@ -1,5 +1,6 @@
 """A software terminal on the same grant, task and recording tables as hardware."""
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import logging
 from threading import Event, Thread
@@ -139,7 +140,8 @@ class Simulator:
             active_device(db,user,code)
             created=[]
             try:
-                self.insert(db,self.chunk_path,self.now,sid,user,data,planned,info,created,device=code)
+                self.insert(db,self.chunk_path,self.now,sid,user,data,planned,info,created,device=code,
+                            started=datetime.fromtimestamp(row['started'],timezone.utc).isoformat())
                 db.execute("""UPDATE measurement_requests SET status='completed',updated_at=?,message=?
                               WHERE id=?""",(time.time(),'提前结束，已保存实际片段' if ticks<planned else '测量结束，记录已保存',mid))
                 self.beat(db,code,user,False)

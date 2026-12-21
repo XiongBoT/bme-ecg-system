@@ -14,7 +14,9 @@ export function personal({$,api,openStudio,reloadList,current}){
     if(active&&!next)refresh();
     active=next;
     $('live-resume').hidden=!active;
-    $('virtual-start').hidden=!data?.device||!!active;
+    $('health-measure-open').hidden=!!active;
+    $('device-measure').textContent=active?'查看同步波形':'发起测量';
+    if(active)$('live-resume').textContent='查看同步波形 · '+active.duration_s/60+' 分钟';
     if(active&&active.id!==seen&&window.innerWidth>=900&&!document.hidden&&!document.querySelector('dialog[open]')&&
        !$('workspace-shell').hidden&&!document.querySelector('input:focus,textarea:focus,select:focus'))monitor(active);
   }
@@ -57,7 +59,7 @@ export function personal({$,api,openStudio,reloadList,current}){
     $('personal-title').textContent='我的模拟设备';
     if(!data.device){
       add('h3','绑定一台虚拟采集终端');
-      add('p','绑定后可用合成信号体验定时测量和自动上传，也可选择历史回放。数据只保存在本机账号中。');
+      add('p','绑定后可用合成信号体验定时测量和自动上传，也可选择历史回放。记录归入当前登录账号，演示数据单独统计。');
       button('bind-sim','绑定模拟设备',()=>mutate('bind/new','已绑定，可开始模拟测量'),true);
       return;
     }
@@ -85,9 +87,10 @@ export function personal({$,api,openStudio,reloadList,current}){
       data=result;
       $('personal-strip').hidden=false;
       $('virtual-name').textContent=data.device?'模拟终端 · '+data.device.code:'还没有模拟设备';
-      $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 测量结束自动保存到本机账号'):'无需硬件，绑定后可模拟测量、认领示例和查看趋势。';
+      $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 测量结束自动保存到当前账号'):'无需硬件，绑定后可模拟测量、认领示例和查看趋势。';
       $('virtual-manage').textContent=data.device?'设备管理':'绑定模拟设备';
-      $('virtual-start').hidden=!data.device||!!active;
+      $('device-binding').textContent=data.device?'管理模拟设备':'绑定模拟设备';
+      $('health-measure-open').hidden=!!active;
       $('studio-storage').textContent='存储 · '+fmt(data.total);
       if(dialog.open)actions();
     }catch(e){if(current()&&ticket===revision){feedback.textContent=e.message;$('virtual-state').textContent=e.message;$('personal-strip').hidden=false;}}
@@ -109,12 +112,11 @@ export function personal({$,api,openStudio,reloadList,current}){
     refresh();
   }
   listen('virtual-manage',()=>show('device'));
-  listen('virtual-start',()=>{if(data?.device)HealthAssistant.openMeasurement(data.device.code)});
   listen('studio-storage',()=>show('storage'));
   listen('personal-close',()=>dialog.close());
   refresh();
   const timer=setInterval(()=>{if(current()&&!document.hidden&&!dialog.open&&!busy&&$('studio-root').hidden)refresh()},6000);
   return {refresh,sync,monitor,destroy(){clearInterval(timer);$('live-resume').hidden=true;revision++;life.abort();dialog.close();$('personal-content').replaceChildren();
     for(const id of ['virtual-name','virtual-state','studio-storage','personal-feedback'])$(id).textContent='';
-    $('virtual-start').hidden=true;data=null;}};
+    $('health-measure-open').hidden=false;data=null;}};
 }

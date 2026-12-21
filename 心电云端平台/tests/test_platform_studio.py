@@ -36,6 +36,7 @@ class PlatformStudioTests(unittest.TestCase):
     def test_same_task_on_two_clients_and_single_early_record(self):
         first = self.client
         credentials = self.register()
+        self.assertEqual(first.get('/api/devices').json()['devices'],[])
         other = TestClient(self.app, base_url='http://127.0.0.1')
         self.addCleanup(other.close)
         other.headers['X-CSRF-Token'] = other.post('/api/auth/login',json=credentials).json()['csrf_token']

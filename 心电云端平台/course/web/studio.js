@@ -53,7 +53,7 @@ function lock(on){
 async function task(fn){
   if(busy||running)return;
   notice();lock(true);
-  try{await fn()}catch(e){notice(e.message+'。请检查启动窗口是否仍在运行。')}
+  try{await fn()}catch(e){notice(e.message+'。请检查工作台连接后重试。')}
   finally{lock(false)}
 }
 function display(name){
@@ -70,7 +70,7 @@ async function loadCase(){
   lock(true);
   $('origin').textContent=cases[mode];
   $('caseHint').textContent=mode==='real'?'原记录 3 分钟 · 不循环拼接':mode==='flat'?'合成信号 · 20–25 秒模拟平直':'合成信号 · 心率随时间变化';
-  $('advice').textContent='正在本机计算波形和心搏，请稍候…';
+  $('advice').textContent='正在计算波形和心搏，请稍候…';
   $('status').textContent='准备中';$('badge').textContent='正在载入';
   for(const id of ['bpm','rr','count','quality','classified','clock'])$(id).textContent='—';
   for(const id of ['raw','clean','spark','track'])surface(id);
@@ -157,10 +157,47 @@ function play(){
   }
   due();
 }
+function reportMode(review){
+  $('study').classList.toggle('technical',review);
+  $('summary-mode').setAttribute('aria-pressed',String(!review));
+  $('review-mode').setAttribute('aria-pressed',String(review));
+  $('review-content').hidden=!review;
+  $('overview').hidden=review;
+  drawReport();
+}
+
+$('summary-mode').onclick=()=>reportMode(false);
+$('review-mode').onclick=$('inspect-snippet').onclick=()=>reportMode(true);
+
+function overview(){
+  const frames=data.frames.slice(0,limit);
+  const n=sampleCount(),size=Math.min(n,1800);
+  const start=clamp(point-Math.floor(size/2),0,n-size);
+  $('overview-end').textContent=clock(n/360);
+  $('snippet-time').textContent=fix(start/360,1)+' – '+fix((start+size)/360,1)+' 秒';
+  drawWave('snippet',data.filtered,start,start+size,[],teal);
+  drawTrack('overview-track',frames,limit);
+  const gaps=[];
+  for(let i=0;i<frames.length;i++){
+    const state=frames[i][0];
+    if(['good','settling','collecting','recovering'].includes(state))continue;
+    const last=gaps[gaps.length-1];
+    if(last&&last.stop===i&&last.state===state)last.stop++;
+    else gaps.push({start:i,stop:i+1,state});
+  }
+  const excluded=(n-frames[frames.length-1][3])/360;
+  const reasons=gaps.slice(0,3).map(g=>fix(g.start/10,1)+'–'+fix(g.stop/10,1)+' 秒'+(stateText[g.state]||'信号受限'));
+  $('quality-reason').textContent=(reasons.length?'检测到'+reasons.join('、')+(gaps.length>3?'等 '+gaps.length+' 段':'')+'。':'')+
+    '按采样点计算，约 '+fix(excluded,1)+' 秒未计入可用时长，包含预热及质量未通过的部分。'+
+    (summary.stats.mean_rate_bpm==null?'未获得足够的有效间期，心率留空。':'平均值只使用有效心搏间期。');
+}
+
 function openReport(){
   display('study');limit=summary.ticks;
   for(const el of $('study').children)el.hidden=false;
-  $('print').hidden=false;
+  $('print').hidden=!!bridge?.paired;
+  $('report-heading').textContent=data.original?'本人心电记录':data.kind==='real'?'历史回放报告':'模拟测量报告';
+  $('report-source').textContent=data.original?'个人记录':data.kind==='real'?'历史回放':'合成信号 · 仅供演示';
   $('save').onclick=()=>task(saveReport);
   $('save').textContent=saved?'已保存':bridge?'保存到我的记录':'保存到演示记录';$('save').disabled=saved;
   $('subtitle').textContent=`${data.label||cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
@@ -186,10 +223,11 @@ function openReport(){
   active=beats.findIndex(p=>p.model);
   if(active<0&&beats.length)active=Math.min(3,beats.length-1);
   point=active>=0?beats[active].r:0;
-  drawReport();
+  reportMode(false);
 }
 function drawReport(){
   if(!summary)return;
+  if($('review-content').hidden){overview();return}
   inspect();
   const s=summary,rr=s.stats;
   const rates=s.peaks.map(p=>p.rr?[p.r/360,60000/p.rr]:null);

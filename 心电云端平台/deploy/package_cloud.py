@@ -45,7 +45,30 @@ MEMBERS = (
 )
 
 
-def build() -> tuple[Path, str]:
+def personal_files():
+    """Pin the optional workspace to this checkout. No CSV, account DB or local launcher."""
+    sources = {
+        'course': ('__init__.py','analysis.py','platform.py','terminal.py','personal.py'),
+        'course/web': ('index.html','personal.js','plots.js','studio.js','studio.css'),
+        '树莓派心电终端': ('contracts.py','signal_analysis.py','rpeak_detector.py','signal_quality.py',
+                          'notch_filter.py','preprocessing.py'),
+        '树莓派心电终端/cardioedge': ('__init__.py','stream.py','numpy_candidate.py','portable_weights.npz',
+                                    'LICENSE.txt','LICENSE-LiteRT.txt','THIRD_PARTY_NOTICES.txt'),
+        'docs/algorithm-validation': ('qrs-comparison.json','classification-benchmark.json','report.json'),
+    }
+    for folder, names in sources.items():
+        local = folder.startswith('course')
+        base = ROOT if local else ROOT.parent
+        target = folder if local else folder.replace('树莓派心电终端','course/support').replace(
+            'docs/algorithm-validation','course/support/validation')
+        for name in names:
+            path = base/folder/name
+            if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(base.resolve()):
+                raise ValueError(f'Invalid workspace dependency {path}')
+            yield target+'/'+name, path.read_bytes()
+
+
+def build(*, personal=False) -> tuple[Path, str]:
     contents = {}
     for relative in sorted(MEMBERS):
         path = ROOT / relative
@@ -54,11 +77,14 @@ def build() -> tuple[Path, str]:
         contents[relative] = path.read_bytes()
         if relative.endswith(('.sh', '.service')) and b'\r' in contents[relative]:
             raise ValueError(f'Linux scripts must use LF line endings: {relative}')
+    if personal:
+        contents.update(personal_files())
     manifest = ''.join(f'{hashlib.sha256(body).hexdigest()}  {name}\n'
                        for name, body in contents.items()).encode('utf-8')
     contents['MANIFEST.sha256'] = manifest
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    archive = OUTPUT / 'ecg-cloud-linux.zip'
+    output = OUTPUT/'personal' if personal else OUTPUT
+    output.mkdir(parents=True, exist_ok=True)
+    archive = output / 'ecg-cloud-linux.zip'
     temporary = archive.with_suffix('.zip.tmp')
     with zipfile.ZipFile(temporary, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
         for name, body in sorted(contents.items()):
@@ -75,13 +101,17 @@ def build() -> tuple[Path, str]:
             assert bundle.read('ecg-cloud/' + name) == body
     temporary.replace(archive)
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (OUTPUT/'MANIFEST.sha256').write_bytes(manifest)
-    (OUTPUT/'ecg-cloud-linux.zip.sha256').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
+    (output/'MANIFEST.sha256').write_bytes(manifest)
+    (output/'ecg-cloud-linux.zip.sha256').write_text(f'{digest}  {archive.name}\n', encoding='ascii')
     return archive, digest
 
 
 if __name__ == '__main__':
-    archive, digest = build()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--personal', action='store_true',help='Include personal workspace modules')
+    args = parser.parse_args()
+    archive, digest = build(personal=args.personal)
     print(f'Archive: {archive}')
-    print(f'Allowlisted files: {len(MEMBERS)}; includes optional pinned CardioEdge model, no records/credentials/logs')
+    print(f'Allowlisted files: {len(MEMBERS)+(len(dict(personal_files())) if args.personal else 0)}; includes optional pinned CardioEdge model, no records/credentials/logs')
     print(f'SHA256: {digest}')

@@ -1,0 +1,121 @@
+"""Opt-in cloud workspace uses the existing authenticated platform."""
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+from contextlib import closing
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+
+from fastapi.testclient import TestClient
+from server import create_app
+
+
+class PersonalCloudTests(unittest.TestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.data=Path(folder.name)
+        env=patch.dict(os.environ,ECG_DEPLOYMENT='cloud',ECG_AUTH_REQUIRED='1',
+                       ECG_COOKIE_SECURE='1',ECG_PUBLIC_ACCESS='0',ECG_SELF_REGISTER='0',
+                       ECG_PERSONAL_WORKSPACE='0')
+        env.start()
+        self.addCleanup(env.stop)
+        self.original=create_app(self.data)
+        self.creds=dict(username='existing',password=uuid4().hex)
+        self.original.state.auth.create_user('operator',uuid4().hex,True)
+        self.original.state.auth.create_user('existing',self.creds['password'],False)
+        os.environ.update(ECG_PERSONAL_WORKSPACE='1',ECG_PUBLIC_ACCESS='1')
+
+    def login(self,app):
+        c=TestClient(app,base_url='https://cloud.example')
+        self.addCleanup(c.close)
+        c.headers['X-CSRF-Token']=c.post('/api/auth/login',json=self.creds).json()['csrf_token']
+        return c
+
+    def test_existing_account_and_same_record_across_modes(self):
+        app=create_app(self.data)
+        first,second=self.login(app),self.login(app)
+        config=first.get('/api/auth/config').json()
+        self.assertTrue(config['personal_workspace'])
+        self.assertNotIn('studio',config)
+        self.assertNotIn('self_register',config)
+        self.assertNotIn('/api/auth/register',app.openapi()['paths'])
+        self.assertNotIn('/pair',app.openapi()['paths'])
+        self.assertEqual(first.get('/studio-assets/studio.js').status_code,200)
+        with patch('course.platform.source_path',side_effect=AssertionError('private file access')):
+            self.assertFalse(first.get('/api/studio/options').json()['real'])
+            self.assertEqual(first.get('/api/studio/case/real/600').status_code,404)
+        device=first.post('/api/studio/bind/new').json()['code']
+        self.assertTrue(any(d.get('simulated') for d in second.get('/api/devices').json()['devices']))
+        mid=second.post('/api/measurements',json=dict(device_id=device,duration_s=60,
+                        simulation='sim',request_key=uuid4().hex)).json()['id']
+        app.state.simulator.step()
+        with closing(sqlite3.connect(self.data/'cloud.sqlite')) as db,db:
+            db.execute('UPDATE measurement_control SET started=started-16 WHERE mid=?',(mid,))
+        self.assertEqual(first.post('/api/measurements/'+mid+'/stop').status_code,200)
+        app.state.simulator.step()
+        live=second.get('/api/studio/live/'+mid).json()
+        self.assertEqual(live['status'],'completed')
+        sid=live['session_id']
+        report='/api/studio/record/'+sid
+        self.assertEqual(first.get(report).json()['ticks'],live['ticks'])
+        self.assertEqual(second.get(report).json()['ticks'],live['ticks'])
+        # A server with the extension switched off retains access to the same user data.
+        previous=self.login(self.original)
+        self.assertEqual(previous.get('/api/sessions').json()['sessions'][0]['session_id'],sid)
+        self.assertEqual(previous.get(report).status_code,404)
+
+    def test_workspace_does_not_bypass_registration_or_session_checks(self):
+        os.environ.update(ECG_SELF_REGISTER='1')
+        app=create_app(self.data)
+        c=TestClient(app,base_url='https://cloud.example')
+        self.addCleanup(c.close)
+        self.assertEqual(c.get('/api/studio/personal').status_code,401)
+        self.assertEqual(c.post('/api/auth/register',headers={'X-ECG-Register':'local'},json=self.creds).status_code,403)
+        with closing(sqlite3.connect(self.data/'cloud.sqlite')) as db,db:
+            db.execute('UPDATE devices SET legacy_shared=0')
+        self.assertEqual(c.post('/api/auth/register',headers={'X-ECG-Register':'signup'},
+                                json=dict(username='newcomer',password=uuid4().hex)).status_code,201)
+        for key,value in [('ECG_COOKIE_SECURE','0'),('ECG_AUTH_REQUIRED','0'),('ECG_DEPLOYMENT','local')]:
+            with patch.dict(os.environ,{key:value,'ECG_PUBLIC_ACCESS':'0'}):
+                with self.assertRaises(ValueError):
+                    create_app(self.data)
+
+    def test_both_extracted_packages_open_without_checkout(self):
+        import subprocess
+        import sys
+        import zipfile
+        from deploy import package_cloud
+        # Run only from the extracted tree. Loading the optional extension must work
+        # even without the original sibling terminal and validation directories.
+        check = """
+import os, sys, tempfile
+from pathlib import Path
+from server import create_app
+enabled = sys.argv[1]
+os.environ.update(ECG_PERSONAL_WORKSPACE=enabled, ECG_PUBLIC_ACCESS='0')
+assert Path('course/platform.py').is_file() == (enabled=='1')
+with tempfile.TemporaryDirectory() as data:
+    app=create_app(data)
+    assert ('/api/studio/options' in app.openapi()['paths']) == (enabled=='1')
+    if enabled=='1':
+        from course.analysis import benchmarks, inputs, process
+        assert benchmarks()['qrsN']>0
+        signal,vref=inputs('sim')
+        assert len(process('sim',signal[:3600],vref)['frames'])==100
+"""
+        for enabled in (False,True):
+            target=self.data/('personal' if enabled else 'standard')
+            with patch.object(package_cloud,'OUTPUT',target):
+                archive,_=package_cloud.build(personal=enabled)
+            with zipfile.ZipFile(archive) as z:
+                self.assertIsNone(z.testzip())
+                self.assertFalse(any(Path(n).suffix in ('.sqlite','.csv','.key','.pem') for n in z.namelist()))
+                z.extractall(target)
+            env=os.environ.copy()
+            env.pop('PYTHONPATH',None)
+            result=subprocess.run([sys.executable,'-B','-X','utf8','-c',check,str(int(enabled))],
+                                  cwd=target/'ecg-cloud',env=env,capture_output=True,timeout=120)
+            self.assertEqual(result.returncode,0,result.stderr.decode('utf8',errors='replace')[-800:])

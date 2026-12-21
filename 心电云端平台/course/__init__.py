@@ -1,1 +1,1 @@
-"""Local ECG course replay, isolated from production accounts and uploads."""
+"""Optional personal workspace for an authenticated ECG platform."""

@@ -60,17 +60,26 @@ function enterWorkspace(payload) {
   if(state.studio){
     $('open-studio').hidden=false;
     $('trend-choice').hidden=false;
-    $('trend-source').value='demo';
+    $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;
       state.personal=personal({$,api,openStudio,reloadList,current:()=>currentEpoch===state.epoch&&state.ready});
     }).catch(()=>{if(currentEpoch===state.epoch)notice('设备面板暂时不可用，可以直接进行回放')});
     $('first-steps').hidden=true;
+    $('device-actions').hidden=false;
+    $('devices-guide').textContent='在这里管理模拟设备，或使用已授权的采集终端。';
+    $('device-binding').onclick=()=>$('virtual-manage').click();
+    $('device-measure').onclick=()=>{
+      MobileUI.show('records',{load:false});
+      if(!$('live-resume').hidden)$('live-resume').click();
+      else $('health-measure-open').click();
+    };
     $('health-measure-open').textContent='发起测量';
     $('open-studio').textContent='案例回放';
     $('open-studio').className='button secondary';
-    $('health-home-title').textContent='测量与回放';
+    $('health-home-title').textContent=state.localStudio?'电脑工作台':'云端工作台';
+    $('health-trends-open').textContent='查看趋势';
     $('empty').querySelector('h2').textContent='从第一次测量开始';
     $('empty').querySelector('p').textContent='绑定模拟设备或选择已授权的采集终端。在任一端发起测量，结束后均可复看报告。';
     $('empty').querySelector('.pill').textContent='回放与合成案例不计入个人趋势';
@@ -82,6 +91,12 @@ function enterWorkspace(payload) {
   if(typeof HealthAssistant!=='undefined')HealthAssistant.ready();
 }
 function renderDevice(d) {
+  if(d?.simulated){
+    text('device-state',d.state==='recording'?'模拟测量中':'模拟终端就绪');
+    text('device-signal',d.state==='recording'?'计时由工作台管理，离开页面不会中断本次测量。':'选择测量时长，确认后开始。');
+    text('device-seen','合成信号仅供演示，单独统计。');
+    return;
+  }
   const connection={online:'终端在线',offline:'终端离线',disabled:'设备已停用',unknown:'尚未收到设备状态'};
   const modes={standby:'待机',acquiring:'采集中',saving:'保存中',error:'设备需要检查',other_user:'终端在线'};
   text('device-state',d?.connection==='online' ? modes[d.state] || '终端在线' : connection[d?.connection] || '设备状态暂不可用');
@@ -293,9 +308,14 @@ async function initialize() {
   $('login-submit').disabled=true;
   try {
     const config=await (await api('/api/auth/config')).json();if(generation!==initializeGeneration||epoch!==state.epoch)return;state.auth=config.enabled;
-    state.studio=Boolean(config.studio);
+    state.localStudio=Boolean(config.studio);
+    state.studio=state.localStudio||Boolean(config.personal_workspace);
+    if(state.studio){
+      text('account-source',state.localStudio?'电脑工作台 · 登录这台电脑上的账号。手机联测使用同一账号。':'云端工作台 · 使用原项目账号登录。');
+      $('cloud-entry').hidden=!state.localStudio||location.hostname!=='127.0.0.1';
+    }
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
-    if(config.self_register||state.studio)configureStudio();
+    if(config.self_register||state.studio)configureStudio(Boolean(config.self_register));
     state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {
       state.token='';sessionStorage.removeItem('ecg-token');
@@ -399,7 +419,7 @@ async function openStudio(record=null,live=null){
       if(!current())throw Error('登录状态已改变');
       return (await api('/api/measurements/'+mid+'/stop',{method:'POST'})).json();
     };
-    studioView=module.mountStudio(root,{record,request,exit,live,stop});
+    studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid'});
     window.scrollTo(0,0);
   }catch(e){
     if(current()){
@@ -408,13 +428,24 @@ async function openStudio(record=null,live=null){
     }
   }
 }
-function configureStudio(){
-  if(state.studio)document.body.classList.add('local-studio');
+function configureStudio(registration){
+  if(state.studio){
+    document.body.classList.add('local-studio');
+    $('setup-device').onclick=()=>{
+      $('measurement-dialog').close();
+      $('virtual-manage').click();
+    };
+  }
+  $('open-studio').onclick=()=>openStudio();
+  $('study-record').onclick=()=>{
+    if(state.selected && state.selected===state.wave?.session?.session_id)openStudio(state.selected);
+  };
+  if(!registration)return;
   $('apply-account').hidden=true;
   $('login-help').hidden=true;
-  if(state.studio)$('login-download').hidden=true;
+  if(state.localStudio)$('login-download').hidden=true;
   $('local-register').hidden=false;
-  text('signup-note','首次使用请填写账号和密码，再点击注册并登录。账号限 3–32 位，使用字母或数字开头，可含横线和下划线，密码至少 5 位。'+(state.studio?'首个账号可查看本机历史示例。':'设备授权由管理员分配。'));
+  text('signup-note','首次使用请填写账号和密码，再点击注册并登录。账号限 3–32 位，使用字母或数字开头，可含横线和下划线，密码至少 5 位。'+(state.localStudio?'本机账号与云端账号分开保存。':'实物设备由管理员授权。'));
   $('local-register').onclick=async()=>{
     if(!$('login-form').reportValidity())return;
     const epoch=state.epoch;
@@ -422,7 +453,7 @@ function configureStudio(){
     text('login-error','');
     const values={username:$('username').value,password:$('password').value};
     try{
-      await api('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json','X-ECG-Register':state.studio?'local':'signup'},body:JSON.stringify(values)});
+      await api('/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json','X-ECG-Register':state.localStudio?'local':'signup'},body:JSON.stringify(values)});
       if(epoch!==state.epoch)return;
       const payload=await jsonRequest('/api/auth/login','POST',values);
       if(epoch!==state.epoch)return;
@@ -430,9 +461,5 @@ function configureStudio(){
       if(typeof HealthAssistant!=='undefined')HealthAssistant.loginSuccess(values);
     }catch(e){if(epoch===state.epoch)text('login-error',e.message)}
     finally{$('local-register').disabled=$('login-submit').disabled=false}
-  };
-  $('open-studio').onclick=()=>openStudio();
-  $('study-record').onclick=()=>{
-    if(state.selected && state.selected===state.wave?.session?.session_id)openStudio(state.selected);
   };
 }

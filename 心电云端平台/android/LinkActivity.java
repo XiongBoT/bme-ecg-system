@@ -29,12 +29,30 @@ public final class LinkActivity extends Activity {
         root.setBackgroundColor(Color.WHITE);
         root.setFitsSystemWindows(true);
         root.setPadding(dp(20),dp(24),dp(20),dp(12));
-        setContentView(root);
+        ScrollView scroll=new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(root);
+        setContentView(scroll);
         TextView title=new TextView(this);
-        title.setText("心电健康助手 · 连接电脑");
+        title.setText("心电健康助手");
         title.setTextColor(Color.rgb(8,110,99));
         title.setTextSize(22);
         root.addView(title);
+        TextView welcome=new TextView(this);
+        welcome.setText("选择记录所在的工作台。手机与电脑连接同一服务，登录同一账号即可查看相同的记录。");
+        welcome.setPadding(0,dp(12),0,dp(14));
+        welcome.setTextSize(15);
+        root.addView(welcome);
+        Button cloud=new Button(this);
+        cloud.setText("云端工作台 · 使用原项目账号");
+        cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
+        root.addView(cloud);
+        TextView local=new TextView(this);
+        local.setText("电脑工作台 · 同网联测");
+        local.setTextColor(Color.rgb(8,110,99));
+        local.setPadding(0,dp(24),0,0);
+        local.setTextSize(18);
+        root.addView(local);
         TextView instructions=new TextView(this);
         instructions.setText("\n电脑解压后启动「启动手机联测」。手机和电脑连接同一可信网络。\n\n用手机本地扫码工具复制电脑上的配对文本，粘贴到下方。每次重启电脑服务都要重新配对。请勿使用他人提供的配对码。\n");
         instructions.setTextSize(16);
@@ -58,14 +76,13 @@ public final class LinkActivity extends Activity {
             } catch(Exception ex) {input.setError("配对文本无效或已过期，请重新扫码并检查系统时间");}
         });
         root.addView(pair);
-        Button cloud=new Button(this);
-        cloud.setText("使用原项目云端账号");
-        cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
-        root.addView(cloud);
+
     }
 
     private void open(LinkClient client) {
+        ((ViewGroup)root.getParent()).removeView(root);
         root.removeAllViews();
+        setContentView(root);
         root.setPadding(0,0,0,0);
         Button close=new Button(this);
         close.setText("电脑联测 · "+client.address+"　断开");

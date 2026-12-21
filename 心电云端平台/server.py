@@ -180,6 +180,9 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         raise ValueError('公网入口必须开启账号模式和安全登录 Cookie')
     if studio and (not auth_enabled or deployment != 'local' or os.getenv('ECG_PUBLIC_ACCESS') == '1'):
         raise ValueError('本机工作台需要账号模式，不能启用公网部署')
+    cloud_workspace = not studio and os.getenv('ECG_PERSONAL_WORKSPACE') == '1'
+    if cloud_workspace and not (deployment=='cloud' and auth_enabled and cookie_secure):
+        raise ValueError('云端个人工作台需要 cloud 部署、账号认证和安全 Cookie')
     registration = bool(studio) or (auth_enabled and os.getenv('ECG_SELF_REGISTER') == '1')
     identity = ContextVar('ecg_identity', default={'kind': 'legacy'})
     model_service = AnalysisService(data, os.getenv('ECG_MODEL', ''))
@@ -354,8 +357,9 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         config = {'enabled': auth_enabled, 'heartlife_url': heartlife.public_url}
         if registration:
             config['self_register'] = True
-        if studio:
-            config['studio'] = True
+        if studio or cloud_workspace:
+            config['personal_workspace' if cloud_workspace else 'studio'] = True
+            config['studio_scope'] = 'cloud' if cloud_workspace else 'local'
             if getattr(app.state,'pair',None):
                 config['pairing'] = True
         return config
@@ -466,12 +470,25 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         if not item['active']:result.update(connection='disabled',state='unknown',signal_state='unknown',signal_text='',session_id=None,owner_id=None,received=0,saved=0)
         return result
 
+    def visible_devices(who):
+        items = devices.list(who if auth_enabled else None)
+        if studio and device_id=='pi2-demo':
+            # An untouched bootstrap row isn't a second terminal in the local demo.
+            with closing(connect()) as db:
+                if not db.execute("""SELECT 1 FROM device_heartbeats WHERE device_id=?
+                    UNION ALL SELECT 1 FROM device_keys WHERE device_id=?
+                    UNION ALL SELECT 1 FROM device_users WHERE device_id=?
+                    UNION ALL SELECT 1 FROM sessions WHERE ingest_device_id=? LIMIT 1""",
+                    (device_id,)*4).fetchone():
+                    items=[d for d in items if d['device_id']!=device_id or not d.get('legacy_shared')]
+        return items
+
     @app.get('/api/devices')
     def list_devices():
         who=identity.get()
         if auth_enabled and who['kind']!='user':raise HTTPException(403,'需要用户登录')
-        items = [device_status(d) for d in devices.list(who if auth_enabled else None)]
-        if studio:
+        items = [device_status(d) for d in visible_devices(who)]
+        if studio or cloud_workspace:
             app.state.simulator.describe(items,who)
         return {'devices':items}
 
@@ -480,12 +497,12 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         who=identity.get()
         if auth_enabled and who['kind']=='device':
             return device_status(devices.require(require_device()))
-        visible=devices.list(who if auth_enabled else None)
-        if studio:
+        visible=visible_devices(who)
+        if studio or cloud_workspace:
             items = [device_status(d) for d in visible]
             app.state.simulator.describe(items,who)
             simulated = next((d for d in items if d.get('simulated')), None)
-            if simulated:
+            if simulated and (studio or not any(d['active'] and not d.get('simulated') for d in items)):
                 return simulated
         item=next((d for d in visible if d['device_id']==device_id),visible[0] if visible else None)
         return device_status(item) if item else dict(device_id=None,connection='unknown',state='unknown')
@@ -918,8 +935,11 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         return Response(out.getvalue().encode('utf-8-sig'), media_type='text/csv; charset=utf-8',
                         headers={'Content-Disposition': f'attachment; filename="{session_id}.csv"'})
 
-    if studio:
-        # Only the local launcher supplies the extra routes. The deployment has no course dependency.
+    if cloud_workspace:
+        from course.platform import add_studio
+        add_studio(app, connect, identity.get, lock, chunk_path, find_session, read_rows, now,
+                   allow_private_example=False)
+    elif studio:
         studio(app, connect, identity.get, lock, chunk_path, find_session, read_rows, now)
 
     add_workflow_routes(app, workflow, identity.get, find_session, require_admin)

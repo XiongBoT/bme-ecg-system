@@ -36,7 +36,7 @@ var HealthAssistant=(()=>{
     try{const response=await fetch('/health',{cache:'no-store'});if(!response.ok)throw new Error('服务状态未读取成功');const health=await response.json();if(!current(epoch))return;support=health.health_assistant_version>=1;}
     catch(_){if(!current(epoch))return;support=false;}
     measurementControls();clearInterval(timer);
-    setText('health-capability',typeof state!=='undefined' && state.studio?'同一账号可在手机和电脑发起测量、查看波形与报告。演示与实采分别统计。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
+    setText('health-capability',typeof state!=='undefined' && state.studio?'手机和电脑可同步查看测量进度与报告。演示与实采分别统计。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
     if(support)loadTasks();
     timer=setInterval(()=>{if(!current(epoch)||document.hidden)return;if(state.studio||$('measurement-dialog').open)loadTasks();if(Date.now()-lastRefresh>prefs.refreshSeconds*1000){lastRefresh=Date.now();if($('trends-dialog').open)loadTrends();}},3000);
   }
@@ -94,13 +94,17 @@ var HealthAssistant=(()=>{
   async function loadDevices(){
     const epoch=state.epoch,ticket=++deviceRevision,select=$('measurement-device'),previous=select.value;
     const visible=()=>current(epoch)&&ticket===deviceRevision&&$('measurement-dialog').open;
+    if($('setup-device'))$('setup-device').hidden=true;
     devices=[];select.replaceChildren();measurementControls();setText('measurement-feedback','正在读取设备…');
     try{
       const payload=await(await api('/api/devices')).json();if(!visible())return;devices=payload.devices||[];
       for(const d of devices){const status=core.readiness(d),opt=document.createElement('option');opt.value=d.device_id;opt.textContent=(d.name||d.device_id)+' · '+status.label;opt.disabled=!status.ready;select.append(opt);}
-      const available=devices.find(d=>d.device_id===previous&&core.readiness(d).ready)||devices.find(d=>core.readiness(d).ready);
+      const ready=d=>core.readiness(d).ready;
+      const available=devices.find(d=>d.device_id===previous&&ready(d))||devices.find(d=>!d.simulated&&ready(d))||devices.find(ready);
+      const canBind=state.studio&&!devices.some(d=>d.simulated)&&!pendingRequest;
+      if($('setup-device'))$('setup-device').hidden=!canBind;
       select.value=pendingRequest?.device_id||available?.device_id||'';
-      setText('measurement-feedback',pendingRequest?'上次请求结果未确认。设备和时长已保留，请确认原请求，避免重复测量。':!devices.length?'此账号没有获授权的设备，请联系管理员分配设备。':available?core.readiness(available).hint:[...new Set(devices.map(d=>core.readiness(d).hint))].join(' '));
+      setText('measurement-feedback',pendingRequest?'上次请求结果未确认。设备和时长已保留，请确认原请求，避免重复测量。':canBind&&!available?'没有可用的采集终端。可先绑定模拟设备，测量结果将单独标明。':!devices.length?'此账号没有获授权的设备，请联系管理员分配设备。':available?core.readiness(available).hint:[...new Set(devices.map(d=>core.readiness(d).hint))].join(' '));
     }catch(e){if(visible())setText('measurement-feedback','设备读取失败：'+e.message+'。请检查网络后刷新。');}
     if(visible()){measurementControls();loadTasks();}
   }
@@ -158,7 +162,7 @@ var HealthAssistant=(()=>{
   $('trend-anchor').value=core.day();$('trend-anchor').onchange=loadTrends;$('trend-metric').onchange=paintTrend;$('trends-refresh').onclick=loadTrends;
   $('measurement-form').onsubmit=startMeasurement;$('measurement-reload').onclick=loadDevices;
   $('measurement-dialog').addEventListener('close',()=>{deviceRevision++;});
-  $('measurement-device').onchange=()=>{measurementControls();const selected=devices.find(d=>d.device_id===$('measurement-device').value);if(selected&&!pendingRequest)setText('measurement-feedback',core.readiness(selected).hint);};
+  $('measurement-device').onchange=()=>{if(!pendingRequest)$('measurement-confirm').checked=false;measurementControls();const selected=devices.find(d=>d.device_id===$('measurement-device').value);if(selected&&!pendingRequest)setText('measurement-feedback',core.readiness(selected).hint);};
   $('preferences-form').onsubmit=event=>{event.preventDefault();prefs=core.preferences({textSize:$('preference-text').value,contrast:$('preference-contrast').value,refreshSeconds:$('preference-refresh').value,duration:$('preference-duration').value});apply();setText('preferences-feedback',save(settingsKey,prefs)?'设置已保存。':'设置已应用，但此设备不允许保存，下次打开将恢复默认。');};
   $('forget-login').onclick=forget;
   $('remember-password').onchange=()=>{if($('remember-password').checked)$('remember-account').checked=true;};

@@ -48,7 +48,7 @@ def prepare_assets(destination: Path):
 def prepare_link(destination: Path):
     web=destination/'web'
     html=(web/'index.html').read_text(encoding='utf-8').replace(' data-native-app="android"','')
-    html=html.replace('</head>', '<style>.remember-options,#remember-feedback,#download,#report-dialog .report-actions:last-child'
+    html=html.replace('</head>', '<style>.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
                       '{display:none!important}</style><script src="/assets/link.js"></script></head>')
     (web/'linked.html').write_text(html,encoding='utf-8',newline='\n')
     shutil.copyfile(ROOT/'link.js',web/'link.js')

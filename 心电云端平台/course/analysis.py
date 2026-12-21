@@ -9,7 +9,8 @@ import numpy as np
 from scipy.signal import sosfiltfilt, sosfilt, sosfilt_zi, welch
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / '树莓派心电终端'))
+SUPPORT = Path(__file__).resolve().parent / 'support'
+sys.path.insert(0, str(SUPPORT if SUPPORT.is_dir() else ROOT / '树莓派心电终端'))
 from contracts import SampleBatch, SamplePoint, SAMPLE_RATE as FS
 from signal_analysis import SignalAnalyzer
 from rpeak_detector import RPeakDetector
@@ -227,7 +228,7 @@ def traces(data, ticks):
 
 
 def benchmarks():
-    base = ROOT / 'docs/algorithm-validation'
+    base = SUPPORT/'validation' if SUPPORT.is_dir() else ROOT/'docs/algorithm-validation'
     def load(name):
         return json.loads((base / name).read_text(encoding='utf8'))
     q = load('qrs-comparison.json')

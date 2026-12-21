@@ -29,7 +29,7 @@ def encode_rows(samples, mode):
         yield start,stop,bytes(raw)
 
 
-def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *, device=None, stamp=None):
+def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *, device=None, stamp=None, started=None):
     """Within the platform's write lock and transaction, materialize only the played prefix."""
     check_deleted(db,sid)
     kind = data['kind']
@@ -50,7 +50,7 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
                  quality=info['quality'],rate=info['stats']['mean_rate_bpm'],
                  counts=info['counts'],matched=info['matched'],peaks=len(info['peaks']))
     meta = dict(source='replay' if real else 'demo',sample_rate_hz=FS,vref_v=data['vref'],
-                started_utc=stamp or when,source_status='complete',studio=saved)
+                started_utc=stamp or started or when,source_status='complete',studio=saved)
     db.execute('''INSERT INTO sessions(id,metadata,created_at,received_at,sample_count,
                valid_count,complete,owner_id,ingest_device_id) VALUES(?,?,?,?,?,?,1,?,?)''',
                (sid,json.dumps(meta),when,when,n,n,owner,device or ORIGIN))
@@ -73,7 +73,7 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
                    (sid,idx,digest,stop-start,start,stop-1,stop-start,json.dumps(desc,sort_keys=True)))
 
 
-def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows,now):
+def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows,now,*,allow_private_example=True):
     def owner():
         who = identity()
         if who['kind'] != 'user':
@@ -83,6 +83,8 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
     # One local owner for the private example. Self-registration never grants access
     # to other accounts' records. No bundled real CSV or browser-provided file paths.
     def can_use_example():
+        if not allow_private_example:
+            return False
         with closing(connect()) as db:
             row=db.execute("SELECT value FROM settings WHERE name='studio_example_owner'").fetchone()
             return bool(row and row[0]==owner() and source_path())
