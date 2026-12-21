@@ -43,10 +43,16 @@ public final class LinkClientTest {
             require(phone.send("/api/v1/auth/logout","POST","",token.group(1)).status<300);
             require(phone.send("/api/v1/me","GET","","").status==401);
             require(phone.send("/api/studio/personal","GET","","").body.contains("SIM-"));
-            System.out.println("Companion TLS session isolation passed");
+            LinkClient.Reply ticket=phone.send("/api/heartlife/open","POST","{}",match.group(1));
+            require(ticket.status==200);
+            require(phone.send("/api/v1/auth/workbench","POST",ticket.body,"").status==200);
+            require(phone.send("/api/v1/me","GET","","").body.contains("@workbench-"));
+            require(phone.send("/api/v1/auth/workbench","POST",ticket.body,"").status==401);
+            System.out.println("Companion TLS session isolation and one-time login passed");
         }
         require(phone.send("/api/auth/logout","POST","",match.group(1)).status==200);
         require(phone.send("/api/studio/personal","GET","","").status==401);
+        if ("companion".equals(args[0])) require(phone.send("/api/v1/me","GET","","").status==401);
         System.out.println("TLS + pairing + isolated account + CSRF + device + logout passed");
     }
 }

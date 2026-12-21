@@ -43,7 +43,7 @@ def install_phone_routes(app, port):
                         not upstream.getheader('Content-Type','').startswith('application/json')):
                     raise HTTPException(502, '心伴响应无效')
                 response = Response(content=raw, status_code=upstream.status, media_type='application/json')
-                if path=='auth/login' and upstream.status==200:
+                if path in ('auth/login','auth/workbench') and upstream.status==200:
                     for key,value in upstream.getheaders():
                         if key.lower()=='set-cookie':
                             token=SimpleCookie(value).get('hl_session')
@@ -81,6 +81,7 @@ def companion(app, port):
             bridge.url = 'http://localhost:'+line
             bridge.secret = secret
             bridge.enabled = True
+            bridge.local_login = True
             print('心伴  ·  仅本机访问  '+bridge.url+'/ecg', flush=True)
             yield
         finally:

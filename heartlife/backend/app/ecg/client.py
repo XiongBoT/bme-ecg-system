@@ -53,6 +53,14 @@ class EcgClient:
         except (ValueError, ValidationError) as exc:
             raise AppError(502, "ECG_INVALID_RESPONSE", "心电服务返回内容异常") from exc
 
+    def workbench_session(self, **payload) -> dict:
+        if self.settings.app_env != 'course':
+            raise AppError(403, 'LOCAL_ONLY', '仅本机工作台可用')
+        response = self._request('POST', '/api/heartlife/workbench-session', json=payload)
+        if response.status_code != 200:
+            raise AppError(401, 'SESSION_EXPIRED', '请从工作台重新进入心伴')
+        return response.json()
+
     def exchange(self, code: str, subject: str, operation: str) -> ExchangeResult:
         response = self._request("POST", "/api/heartlife/exchange", json={
             "code": code, "subject_id": subject, "operation_id": operation,

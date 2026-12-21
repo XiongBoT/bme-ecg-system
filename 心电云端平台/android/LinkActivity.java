@@ -33,6 +33,9 @@ public final class LinkActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if(Build.VERSION.SDK_INT>=33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
         root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
@@ -123,25 +126,55 @@ public final class LinkActivity extends Activity {
 
     private void confirmDisconnect() {
         new AlertDialog.Builder(this).setTitle("断开电脑联测？")
-            .setMessage("断开后需重新配对和登录。正在进行的测量会在电脑上继续。")
+            .setMessage("电脑地址 "+clientAddress+"\n断开后需重新配对和登录。正在进行的测量会在电脑上继续。")
             .setNegativeButton("继续联测",null)
             .setPositiveButton("断开",(dialog,which)->recreate()).show();
     }
 
-    @Override public void onBackPressed() {
-        if(web!=null)confirmDisconnect();
-        else super.onBackPressed();
+    private String clientAddress;
+    private boolean navigating;
+    private void navigateBack() {
+        if(web==null){moveTaskToBack(true);return;}
+        if(navigating)return;
+        navigating=true;
+        String start=web.getUrl();
+        web.evaluateJavascript("window.ecgLinkedBack ? window.ecgLinkedBack() : false", result -> {
+            navigating=false;
+            if(isDestroyed() || isFinishing() || !Objects.equals(start,web.getUrl()))return;
+            if("true".equals(result))return;
+            if(JSONObject.quote("busy").equals(result)){
+                Toast.makeText(this,"请先结束当前回放或等待加载完成",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if(web.canGoBack())web.goBack();
+            else moveTaskToBack(true);
+        });
     }
+    @Override public void onBackPressed(){navigateBack();}
 
     private void open(LinkClient client) {
+        clientAddress=client.address;
         ((ViewGroup)root.getParent()).removeView(root);
         root.removeAllViews();
         setContentView(root);
         root.setPadding(0,0,0,0);
+        LinearLayout bar=new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        Button back=new Button(this);
+        back.setText("‹ 返回");
+        back.setOnClickListener(v->navigateBack());
+        bar.addView(back);
+        TextView connected=new TextView(this);
+        connected.setText("●  电脑联测");
+        connected.setGravity(Gravity.CENTER);
+        connected.setTextColor(Color.rgb(8,110,99));
+        connected.setContentDescription("电脑联测 "+client.address);
+        bar.addView(connected,new LinearLayout.LayoutParams(0,-2,1));
         Button close=new Button(this);
-        close.setText("电脑联测 · "+client.address+"　断开");
+        close.setText("断开");
         close.setOnClickListener(v->confirmDisconnect());
-        root.addView(close);
+        bar.addView(close);
+        root.addView(bar);
         web=new WebView(this);
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);

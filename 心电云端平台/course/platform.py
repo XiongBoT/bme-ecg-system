@@ -12,6 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from protocol import FS, HEADER, ROWS, valid
+from .insights import coaching
+from .public_ecg import PUBLIC, replay_options
 from .analysis import BLOCK, CASES, benchmarks, inputs, process, report, source_path, traces
 
 WEB = Path(__file__).parent / 'web'
@@ -33,6 +35,8 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
     """Within the platform's write lock and transaction, materialize only the played prefix."""
     check_deleted(db,sid)
     kind = data['kind']
+    if kind in PUBLIC:
+        raise HTTPException(403, '禁止将公开心电写入个人记录')
     ticks = info['ticks']
     existing = db.execute('SELECT metadata,owner_id FROM sessions WHERE id=?',(sid,)).fetchone()
     if existing:
@@ -125,14 +129,14 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     @router.get('/options')
     def options():
-        return dict(real=can_use_example(),cases=CASES)
+        return replay_options(CASES, can_use_example())
 
     @router.get('/benchmark')
     def evaluation():
         return benchmarks()
 
     def checked(kind,ticks):
-        if kind not in CASES or (kind=='real' and not can_use_example()):
+        if (kind not in CASES and kind not in PUBLIC) or (kind=='real' and not can_use_example()):
             raise HTTPException(404,'没有可用的记录')
         if not 1<=ticks<=(1800 if kind=='real' else 3000):
             raise HTTPException(422,'片段长度超出范围')
@@ -164,6 +168,8 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     @router.post('/save/{uid}/{kind}/{ticks}/{planned}')
     def save(uid:UUID,kind:str,ticks:int,planned:int,device:str|None=None):
+        if kind in PUBLIC:
+            raise HTTPException(403, '公开数据库仅供回放，不能保存到个人记录')
         if planned not in (600,1800,3000) or ticks>planned or (kind=='real' and planned>1800):
             raise HTTPException(422,'计划时长不符')
         data=checked(kind,ticks)
@@ -234,10 +240,18 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 prior=json.loads(row['metadata'])
                 old=prior['studio']
                 previous=dict(seconds=old['ticks']/10,quality=old['quality'],stamp=prior['started_utc'])
-        return dict(previous=previous,interrupted=bool(s and s.get('interrupted')),
+        summary = report(data,ticks)
+        return dict(insight=coaching(summary,data['kind']),previous=previous,interrupted=bool(s and s.get('interrupted')),
                     kind=data['kind'],label=CASES[data['kind']],planned=s['planned'] if s else ticks,
                     stamp=meta['started_utc'],original=not bool(s),
-                    **traces(data,ticks),**report(data,ticks))
+                    **traces(data,ticks),**summary)
+
+    @router.post('/record/{sid}/coaching')
+    def coach(sid:str, payload:dict):
+        if payload != {'consent': True} or payload['consent'] is not True:
+            raise HTTPException(403, '需要本次解读授权')
+        data, _ = saved(sid)
+        return coaching(report(data,len(data['frames'])),data['kind'],True)
 
     @router.get('/record/{sid}/window/{sample}')
     def saved_window(sid:str,sample:int):

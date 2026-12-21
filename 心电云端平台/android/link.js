@@ -1,5 +1,34 @@
 // Dedicated WebMessagePort for the packaged page. No API access from navigated pages.
 (() => {
+  // Android's gesture, hardware key and toolbar use the same hierarchy.
+  window.ecgLinkedBack=()=>{
+    const byId=id=>document.getElementById(id);
+    const dialog=document.querySelector('dialog[open]');
+    if(dialog){
+      if(dialog.requestClose)dialog.requestClose();else dialog.close();
+      return true;
+    }
+    if(location.hostname!=='workbench.invalid')return false;
+    const menu=document.querySelector('.more-tools[open]');
+    if(menu){menu.open=false;return true}
+    const host=byId('studio-root');
+    if(host&&!host.hidden&&host.shadowRoot){
+      const el=id=>host.shadowRoot.getElementById(id);
+      const study=el('study'),back=el('back'),close=el('closeStudio');
+      if(study&&!study.hidden&&back&&!back.hidden){back.click();return true}
+      if(close?.disabled)return 'busy';
+      if(close){close.click();return true}
+    }
+    const shell=byId('workspace-shell');
+    if(shell&&!shell.hidden){
+      const page=shell.dataset.mobileView;
+      if(page==='results'&&byId('back-records')){byId('back-records').click();return true}
+      if(page&&page!=='records'&&byId('nav-records')){byId('nav-records').click();return true}
+      const filters=byId('filter-panel');
+      if(filters?.open&&window.matchMedia('(max-width: 720px)').matches){filters.open=false;return true}
+    }
+    return false;
+  };
   const pending = new Map();
   let next = 0;
   const ready = new Promise(resolve => {

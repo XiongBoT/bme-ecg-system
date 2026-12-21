@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { completeHabit } from '../utils/quickPlan'
 import { dayFromLink } from '../utils/ecgEntry'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
@@ -241,6 +242,10 @@ async function handleSave() {
     const saved = await api.put<JournalEntry>(`/me/journals/${selectedDate.value}`, payload)
     applyEntryToForm(saved || { ...payload, local_date: selectedDate.value, recorded: true })
     statusMessage.value = '已保存当日生活健康记录'
+    if(selectedDate.value===todayStr.value) {
+      try{await completeHabit('quick-journal',selectedDate.value)}
+      catch{statusMessage.value+='，计划打卡请在首页确认'}
+    }
     await loadMonthAndDate(selectedDate.value)
   } catch (err) {
     // Preserve all user form inputs on failure

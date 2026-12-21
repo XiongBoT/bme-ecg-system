@@ -91,7 +91,7 @@ final class LinkClient {
             String value=conn.getHeaderField("Set-Cookie");
             if (path.equals("/api/auth/login") && status==200 && value!=null) cookie=value.split(";",2)[0];
             if (path.equals("/api/auth/logout")) cookie=null;
-            if (path.equals("/api/v1/auth/login") && status==200 && value!=null && value.startsWith("hl_session="))
+            if ((path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/workbench")) && status==200 && value!=null && value.startsWith("hl_session="))
                 companionCookie=value.split(";",2)[0];
             if (path.equals("/api/v1/auth/logout")) companionCookie=null;
             ByteArrayOutputStream data=new ByteArrayOutputStream();

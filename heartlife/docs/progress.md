@@ -123,3 +123,22 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 1. **T-0508（科普来源人工核验）**：11 篇内置科普已整理公开权威来源链接并标记「课程内容审核（演示核验）」，正式对外发布前须由课程成员逐条点击外链核对原文并签字（清单见 `docs/knowledge-sources-review.md`）。
 2. **T-0909（真实外部大模型 30 题离线人工评测）**：当前未授权调用外部商用 LLM API Key，状态登记为 `NOT RUN`；本地确定性检索与 `FakeLLM` 引用校验/急症拒答自动化测试（`T-0901`~`T-0908`）已全部通过。
 3. **课堂可用性志愿者试用（PRD §11）**：待课程展示前组织 5–10 名同学使用合成账号完成 5 项任务并记录主观问卷，当前登记为 `NOT RUN`。
+
+## 2026-12-21 一体版联测
+
+本次沿用原服务和前端，工作台提供一次性本机登录，保留独立账号。初次授权与已有账号登录授权分开。家庭、社区与助手未新增读取私人日记或心电的权限。
+
+| 检查 | 实际命令与结果 |
+| --- | --- |
+| 红灯 | 心伴后端 `python -B -m pytest -q tests/test_local_login.py --tb=short` 和 `python -B -m pytest -q tests/test_course_catalog.py --tb=short` 在新增路由或模块之前分别退出 1。前端 `node node_modules/vitest/vitest.mjs run tests/quick-plan.spec.ts` 因尚无实现退出 1。安卓返回逻辑 `node --test --test-isolation=none 心电云端平台/tests/linked_back.test.cjs` 首次 2 项失败。 |
+| 心伴后端 | heartlife/backend 下使用独立 hl-env 执行 `python -B -m pytest -q --tb=short`，退出 0，130 项通过。课程模式初始化 135 条来源阅读卡、90 篇虚拟讨论及 90 条评论，重复初始化无新增。 |
+| 心伴前端 | heartlife/frontend 下 `NODE_OPTIONS=--no-experimental-webstorage`，`node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1` 退出 0，59 项通过。Node 权限模式下执行 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 退出 0，构建存在大分块提示。 |
+| 心电后端 | 心电云端平台下设置 PYTHONTZPATH 指向 hl-env 的 tzdata/zoneinfo 后，`python -B -m unittest discover -s tests -v` 退出 0，299 项中 291 通过、8 项可选研究依赖跳过。初跑发现个人版部署清单漏模块，已补入 public_ecg 和 insights 并复测独立解包。 |
+| 心电前端 | 心电云端平台下 `node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，193 项通过。含安卓返回的页面分层测试。 |
+| Android | `python -B 心电云端平台/android/build.py --linked --companion --sdk <本机SDK> --jdk <本机JDK> --build-root <临时目录>/public-android --signing-dir <原联测签名目录>` 退出 0，1.1.2（6）v2/v3 签名与对齐通过。原生 LinkClientTest companion 通过回环 TLS 测试，含一次性登录、防重放与工作台退出后会话失效。 |
+| 一体版解包 | `node work/confirmedQA.cjs` 使用临时账号与独立运行时，验证注册、模拟绑定、授权、快捷登录、首页添加和编辑计划、日记保存自动打卡、375px 社区与百科、发起测量、13.1 秒提前结束、解读、返回心伴、撤销后 401。 |
+| 公开回放 | `node work/publicQA.cjs`、`node work/publicAccountQA.cjs` 退出 0，验证只读报告、片段标注裁剪、登录及离线历史隔离。脚本与生成物仅本机保留。 |
+
+模型接口只使用测试替身，未配置密钥或连接外部模型。新增阅读卡引用公开来源，仍需人工核阅。真机系统返回手势与进程回收、实物采集、异机 Windows 和正式部署尚未验证。
+
+最终便携包在隔离环境执行 `runtime/python.exe -B -X utf8 showcase/showcase.py --verify`，初次退出 1（折叠授权面板后看不到账号），在标题显示账号后复跑退出 0。双窗口账号一致，11 条模拟记录，实采计数为 0。`python -B -m pytest -q tests/test_local_login.py tests/test_course_catalog.py --tb=short` 最终复测退出 0，2 项通过。验收后将 `work/integrated-final` 移至 `dist/心电健康助手-一体版`。

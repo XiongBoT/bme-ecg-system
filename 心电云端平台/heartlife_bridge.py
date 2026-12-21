@@ -33,6 +33,8 @@ OPERATION = re.compile(r'^[a-f0-9]{32}$')
 TOKEN = re.compile(r'^[A-Za-z0-9_-]{32,128}$')
 MACHINE_ROUTES = frozenset({
     ('POST', '/api/heartlife/exchange'),
+    ('POST', '/api/heartlife/workbench-session'),
+    ('POST', '/api/heartlife/login-consent'),
     ('GET', '/api/heartlife/summary'),
     ('GET', '/api/heartlife/devices'),
     ('GET', '/api/heartlife/measurements'),
@@ -221,6 +223,8 @@ class HeartLifeBridge:
             CREATE TABLE IF NOT EXISTS heartlife_exchange_attempts(
                 bucket TEXT PRIMARY KEY, started_at REAL NOT NULL, attempts INTEGER NOT NULL);
             ''')
+            if 'login_allowed' not in {row['name'] for row in db.execute('PRAGMA table_info(heartlife_grants)')}:
+                db.execute('ALTER TABLE heartlife_grants ADD COLUMN login_allowed INTEGER NOT NULL DEFAULT 0')
             if 'operation_id' not in {row['name'] for row in db.execute('PRAGMA table_info(heartlife_grants)')}:
                 db.execute("ALTER TABLE heartlife_grants ADD COLUMN operation_id TEXT NOT NULL DEFAULT ''")
             for table in ('heartlife_codes', 'heartlife_grants'):
@@ -298,13 +302,93 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
             raise HTTPException(401, '账号已停用')
         return row
 
+    # Only the local launcher enables this exchange. Browser tickets are
+    # single-use. The lease stays server-side and follows the issuing session.
+    import threading
+    handoffs = {}
+    leases = {}
+    guard = threading.Lock()
+
+    def profile(owner):
+        return digest('workbench-profile:' + owner)[:32]
+
+    def require_local():
+        if not getattr(bridge, 'local_login', False):
+            raise HTTPException(403, '仅本机一体版支持此入口')
+        bridge.require_enabled()
+
+    @app.post('/api/heartlife/login-consent')
+    def login_consent(request: Request, payload: dict):
+        require_local()
+        allowed = payload.get('allowed')
+        if type(allowed) is not bool:
+            raise HTTPException(422)
+        with closing(connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            grant = bridge.require_grant(request,db)
+            db.execute('UPDATE heartlife_grants SET login_allowed=? WHERE token_hash=?',
+                       (int(allowed),grant['token_hash']))
+        return {'allowed':allowed}
+
+    @app.post('/api/heartlife/open')
+    def open_profile(payload: CodeInput):
+        require_local()
+        with closing(connect()) as db:
+            who = user(db)
+            grant = db.execute('SELECT subject_id,login_allowed,operation_id FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
+                               (who['id'], time.time())).fetchone()
+            if grant and not grant['login_allowed'] and grant[0] != profile(who['id']):
+                raise HTTPException(409, '已关联独立心伴账号，请用原账号进入')
+        code = None if grant else make_code(payload)['code']
+        raw = secrets.token_urlsafe(32)
+        with guard:
+            now = time.time()
+            for store in (handoffs, leases):
+                for key in [key for key, row in store.items() if row[0] <= now]:
+                    del store[key]
+            handoffs[digest(raw)] = (now + 45, who['id'], identity.get()['csrf_token'], code,
+                                     grant[0] if grant else profile(who['id']), grant['operation_id'] if grant else None)
+        return {'ticket':raw}
+
+    @app.post('/api/heartlife/workbench-session')
+    def profile_session(request: Request, payload: dict):
+        require_local()
+        bridge.require_client(request)
+        ticket = payload.get('ticket')
+        value = ticket or payload.get('lease')
+        if not isinstance(value, str) or not TOKEN.fullmatch(value):
+            raise HTTPException(401)
+        with guard:
+            item = handoffs.pop(digest(value), None) if ticket else leases.get(digest(value))
+        if not item or item[0] <= time.time():
+            raise HTTPException(401)
+        _, owner, csrf, code, subject, operation = item
+        with closing(connect()) as db:
+            row = db.execute("""SELECT u.username,s.expires FROM users u JOIN browser_sessions s ON s.user_id=u.id
+                WHERE u.id=? AND u.active=1 AND s.csrf=? AND s.expires>?""", (owner,csrf,time.time())).fetchone()
+            if not row:
+                raise HTTPException(401)
+            if code is None and not db.execute("""SELECT 1 FROM heartlife_grants
+                    WHERE owner_id=? AND subject_id=? AND expires_at>? AND (login_allowed=1 OR subject_id=?)
+                    AND (? IS NULL OR operation_id=?)""",
+                    (owner,subject,time.time(),profile(owner),operation,operation)).fetchone():
+                raise HTTPException(401)
+        if not ticket:
+            return {'profile':subject}
+        lease = secrets.token_urlsafe(32)
+        with guard:
+            leases[digest(lease)] = (row['expires'], owner, csrf, None, subject, operation)
+        return dict(profile=subject, existing=subject!=profile(owner), operation=operation, nickname=row['username'], code=code, lease=lease)
+
     @app.get('/api/heartlife/link')
     def link_status():
         with closing(connect()) as db:
             who = user(db)
-            row = db.execute('SELECT subject_id,expires_at,measurement_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
+            row = db.execute('SELECT subject_id,expires_at,measurement_allowed,login_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
                              (who['id'], time.time())).fetchone()
             return dict(enabled=bridge.enabled, heartlife_url=bridge.public_url, linked=bool(row),
+                        local_login=bool(getattr(bridge,'local_login',False) and
+                                         (not row or row['login_allowed'] or row['subject_id']==profile(who['id']))),
                         subject_id=row['subject_id'] if row else None, expires_at=row['expires_at'] if row else None,
                         measurement_allowed=bool(row and row['measurement_allowed']))
 

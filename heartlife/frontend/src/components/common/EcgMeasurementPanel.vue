@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { completeHabit } from '../../utils/quickPlan'
+import { formatLocalDateToday } from '../../utils/format'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { demoTarget, localRoot } from '../../utils/ecgEntry'
 import { apiRequest, ApiClientError } from '../../api/client'
@@ -18,7 +20,7 @@ const loading = ref(false)
 const submitting = ref(false)
 const error = ref('')
 const denied = ref(false)
-const disconnected = () => location.hostname !== 'localhost' && !navigator.onLine
+const disconnected = () => location.hostname !== 'localhost' && location.origin !== 'https://heartlife.invalid' && !navigator.onLine
 const offline = ref(disconnected())
 const pending = ref<EcgMeasurementRequest | null>(null)
 const canRestore = ref(true)
@@ -101,6 +103,9 @@ async function refresh() {
     }
     const newlyUploaded = measurementData.measurements.some((item) => item.status === 'completed' && measurements.value.some((old) => old.id === item.id && old.status !== 'completed'))
     devices.value = deviceData.devices
+    if(measurementData.measurements.some(item=>!item.simulation&&item.status==='completed'&&measurements.value.some(old=>old.id===item.id&&activeStatuses.has(old.status)))){
+      void completeHabit('quick-ecg',formatLocalDateToday(auth.user?.timezone)).catch(()=>{if(current(ctx))error.value='测量已完成，请在首页确认打卡'})
+    }
     measurements.value = measurementData.measurements
     if (newlyUploaded) {
       if (measurements.value.some(item => item.simulation && item.status === 'completed' && item.device_id === deviceId.value)) emit('demo')
@@ -150,7 +155,11 @@ async function submit(retry = false) {
     }
     pending.value = null
     clearPendingMeasurement(auth.user?.id)
-    if (item.simulation) emit('demo')
+    if (item.simulation) {
+      emit('demo')
+      const live = demoTarget(props.ecgUrl, 'live', item.id)
+      if (live && auth.localWorkbench && auth.user?.account?.startsWith('@workbench-')) location.assign(live)
+    }
     measurements.value = [data.measurement, ...measurements.value.filter((item) => item.id !== data.measurement.id)].slice(0, 10)
   } catch (err) {
     if (!current(ctx)) return

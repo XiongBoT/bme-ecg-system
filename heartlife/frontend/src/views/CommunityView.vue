@@ -320,6 +320,7 @@ onUnmounted(() => {
         </button>
       </template>
     </PageHeader>
+    <RouterLink to="/knowledge" class="btn btn-soft">浏览健康百科 →</RouterLink>
 
     <HlAlert v-if="bannerMessage" variant="success">
       {{ bannerMessage }}

@@ -1,5 +1,6 @@
 // A local target is only valid from the explicitly started loopback application.
 export function localRoot(raw: string): boolean {
+  if (location.origin === 'https://heartlife.invalid') return /^https:\/\/workbench\.invalid\/?$/.test(raw)
   return location.hostname === 'localhost' && location.protocol === 'http:' &&
     /^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}\/?$/.test(raw) && Number(raw.split(':')[2].replace('/', '')) <= 65535
 }

@@ -50,6 +50,41 @@ class HeartLifeBridgeTests(unittest.TestCase):
         client.headers['X-CSRF-Token'] = response.json()['csrf_token']
         return client
 
+    def test_local_login_ticket_and_lease_follow_grant_and_session(self):
+        path = '/api/heartlife/open'
+        redeem = '/api/heartlife/workbench-session'
+        self.assertEqual(self.a.post(path,json={}).status_code,403)
+        self.app.state.heartlife.local_login=True
+        ticket = self.a.post(path,json={'measurement_allowed':True}).json()
+        self.assertIn('ticket',ticket)
+        self.assertIn(self.b.post(redeem,json=ticket).status_code,(401,403))
+        session = self.machine.post(redeem,json=ticket).raise_for_status().json()
+        self.assertEqual(self.machine.post(redeem,json=ticket).status_code,401)
+        link = self.exchange(session['code'],session['profile'])
+        self.assertTrue(link.json()['measurement_allowed'])
+        lease = {'lease':session['lease']}
+        self.assertEqual(self.machine.post(redeem,json=lease).status_code,200)
+        self.a.delete('/api/heartlife/link').raise_for_status()
+        self.assertEqual(self.machine.post(redeem,json=lease).status_code,401)
+        ticket = self.a.post(path,json={}).json()
+        self.a.post('/api/auth/logout').raise_for_status()
+        self.assertEqual(self.machine.post(redeem,json=ticket).status_code,401)
+
+    def test_legacy_login_requires_independent_grant_consent(self):
+        self.app.state.heartlife.local_login=True
+        session = self.exchange(self.code()).raise_for_status().json()
+        self.assertEqual(self.a.post('/api/heartlife/open',json={}).status_code,409)
+        headers={'Authorization':'Bearer '+session['grant_token'],'X-HeartLife-Subject':SUBJECT}
+        consent='/api/heartlife/login-consent'
+        self.machine.post(consent,headers=headers,json={'allowed':True}).raise_for_status()
+        ticket=self.a.post('/api/heartlife/open',json={}).raise_for_status().json()
+        path='/api/heartlife/workbench-session'
+        logged=self.machine.post(path,json=ticket).raise_for_status().json()
+        self.assertTrue(logged['existing'])
+        self.assertEqual(logged['profile'],SUBJECT)
+        self.machine.post(consent,headers=headers,json={'allowed':False}).raise_for_status()
+        self.assertEqual(self.machine.post(path,json={'lease':logged['lease']}).status_code,401)
+
     def code(self, client=None):
         response = (client or self.a).post('/api/heartlife/link-code')
         self.assertEqual(response.status_code, 200, response.text)

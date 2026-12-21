@@ -1,4 +1,4 @@
-"""Assemble an isolated, synthetic-only course demo from the active Windows environment."""
+"""Assemble an isolated, course demo with optional verified PhysioNet excerpts from the active Windows environment."""
 import argparse
 from pathlib import Path
 import re
@@ -69,7 +69,38 @@ def include_companion(out, env, tracked):
                     "assert PasswordHasher().hash('test'); import httpx"],cwd=out,check=True)
 
 
-def build(out, heartlife_env=None):
+def copy_public_ecg(out):
+    if __package__:
+        from .public_ecg import PUBLIC
+    else:
+        from public_ecg import PUBLIC
+    data = out / 'work' / 'physionet_sources'
+    data.mkdir(parents=True, exist_ok=False)
+    files = {}
+    for clip in PUBLIC.values():
+        path = data / (clip.record + '.dat')
+        path.write_bytes(clip.read())
+        files[path] = clip
+    shutil.copyfile(ROOT/'docs/公开心电来源.md', out/'公开心电来源.md')
+    return files
+
+
+def check_distribution(out, public_files):
+    runtime = out / 'runtime'
+    for path, clip in public_files.items():
+        if path.is_symlink():
+            raise ValueError('公开片段不能为链接')
+        clip.check(path.read_bytes())
+    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
+    permitted = {runtime/'Lib/codex-rejected-cas.pem', out/'heartlife/lib/certifi/cacert.pem', *public_files}
+    for path in out.rglob('*'):
+        if path.is_file() and path not in permitted and (
+                path.suffix.lower() in restricted or path.name.lower().startswith('.env')
+                or path.name.lower().endswith(('-wal','-shm','-journal'))):
+            raise ValueError('发现不应分发的文件，请检查打包目录')
+
+
+def build(out, heartlife_env=None, public_ecg=False):
     if sys.platform != 'win32' or sys.prefix == sys.base_prefix:
         raise RuntimeError('使用已安装课程依赖的 Windows 虚拟环境运行')
     out.mkdir(parents=True, exist_ok=False)
@@ -164,6 +195,10 @@ def build(out, heartlife_env=None):
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',
             encoding='ascii',newline='\r\n')
+    public_files = copy_public_ecg(out) if public_ecg else {}
+    if public_files:
+        intro = ('公开回放请双击“离线备用.cmd”，或登录后点“波形回放”。在数据来源中切换数据库。'
+                 '本包包含三段公开心电，来源与许可见“公开心电来源.md”。不写入个人记录。\n\n' + intro)
     (out/'使用说明.txt').write_text(intro +
         '心电健康助手　|　电脑与手机共用一个工作台\n\n'
         '完整解压 Windows 压缩包。以下启动方式选一种即可。运行期间请保留命令窗口，退出时按 Ctrl+C。\n'
@@ -180,7 +215,7 @@ def build(out, heartlife_env=None):
         '云端启用后，可在云端工作台的“云端归档”中生成一次性连接码，5 分钟内粘贴到电脑工作台的“云端归档”，核对接收账号并确认。请勿投屏连接码。\n'
         '默认仅归档新模拟测量，历史测量需主动勾选。断网会自动重试，服务重启或登录过期后需重新授权。同一接收账号重连后会继续待传记录。两端的删除互不影响。\n'
         '若服务意外退出，重新启动后只保留上次确认的片段。手机暂时断网时电脑继续计时，可重新进入测量查看。\n'
-        '模拟记录不进入个人实采趋势或心电周报。合成信号不做心搏分类，本包不能用于诊断。真实案例、账号和设备密钥均未打包。离线备用不共享账号。\n'
+        '模拟记录不进入个人实采趋势或心电周报。合成信号不做心搏分类，本包不能用于诊断。私人记录、账号和设备密钥均未打包。离线备用不共享账号。\n'
         '本机数据库位于 %LOCALAPPDATA%\\ECG-Workbench-1226。请勿在共享电脑上保留私人记录。\n',
         encoding='utf-8-sig')
     subprocess.run([runtime/'python.exe','-B','-X','utf8','-m','course','--check'],cwd=out,check=True)
@@ -189,11 +224,7 @@ def build(out, heartlife_env=None):
                     "ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); "
                     "d=tempfile.TemporaryDirectory(); p=Pair('127.0.0.1',12345,d.name); "
                     "assert '<svg' in qr_svg(p.code); d.cleanup()"],cwd=out,check=True)
-    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
-    if any((p.suffix.lower() in restricted or p.name.lower().startswith('.env')
-            or p.name.lower().endswith(('-wal','-shm','-journal'))) and p!=runtime/'Lib'/distrust.name and p!=out/'heartlife/lib/certifi/cacert.pem'
-           for p in out.rglob('*') if p.is_file()):
-        raise ValueError('发现不应分发的文件，请检查打包目录')
+    check_distribution(out, public_files)
     if Path(str(out)+'.zip').exists(): raise FileExistsError(out)
     print(shutil.make_archive(str(out),'zip',root_dir=out))
 
@@ -202,5 +233,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('destination',type=Path)
     parser.add_argument('--heartlife-env',type=Path,help='心伴专用 Python 3.12 虚拟环境')
+    parser.add_argument('--public-ecg', action='store_true', help='仅附带 SHA-256 固定的三段 PhysioNet 公开心电')
     args=parser.parse_args()
-    build(args.destination.resolve(),args.heartlife_env)
+    build(args.destination.resolve(),args.heartlife_env,args.public_ecg)

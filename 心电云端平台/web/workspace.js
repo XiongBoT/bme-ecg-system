@@ -30,6 +30,7 @@ function clearAccount() {
   $('input-summary').hidden=true; $('beats-panel').hidden=true; $('marker-legend').hidden=true;
   $('skip-reasons').replaceChildren(); $('chart').width=$('chart').width;
   $('record-form').reset(); $('new-user-form').reset(); $('password-form').reset(); renderDevice(null); notice('');
+  $('trash-shortcut').textContent='回收站';
   $('filters').reset(); experience('clear'); for(const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   draw();
 }
@@ -48,10 +49,30 @@ async function refreshCompanion(){
     if(epoch!==state.epoch||revision!==companionRevision||!state.ready)return;
     const entry=$('companion-start');
     entry.href=link.linked?state.heartlifeUrl.replace(/\/$/,'')+'/ecg':'/heartlife-connect';
-    entry.textContent=link.linked?'心伴日记与测量':'连接心伴';
+    entry.textContent=link.local_login?'我的心伴':link.linked?'心伴日记与测量':'连接心伴';
+    entry.onclick=link.local_login?async event=>{
+      event.preventDefault();
+      if(!link.linked){
+        const panel=$('join-companion');
+        $('join-allow').checked=false;
+        panel.showModal();
+        return;
+      }
+      await openCompanion(false);
+    }:null;
   }catch{ /* The authorization page remains usable while offline. */ }
 }
 
+async function openCompanion(allow){
+  const epoch=state.epoch;
+  try{
+    const result=await (await api('/api/heartlife/open',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({measurement_allowed:allow})})).json();
+    if(epoch!==state.epoch||!state.ready)return;
+    location.assign(state.heartlifeUrl.replace(/\/$/,'')+'/#workspace='+result.ticket);
+  }catch(e){notice(e.message)}
+}
+$('join-profile').onclick=()=>{$('join-companion').close();void openCompanion($('join-allow').checked)};
 function enterWorkspace(payload) {
   clearAccount(); state.user=payload?.user || null; state.csrf=payload?.csrf_token || ''; state.ready=true;
   $('login-panel').hidden=true; $('workspace-shell').hidden=false; $('password').value='';
@@ -161,6 +182,12 @@ $('logout').onclick=async()=>{
   catch(e) {notice('退出未完成：'+e.message);}
 };
 function reloadList() {state.listEpoch++; state.busy=false; state.generation++; state.analysisGeneration++; refresh();}
+$('trash-shortcut').onclick=()=>{
+  const next=$('trash-filter').value!=='true';
+  $('filters').reset();
+  $('trash-filter').value=String(next);
+  $('filters').requestSubmit();
+};
 $('filters').onsubmit=event=>{
   event.preventDefault(); const params={trashed:$('trash-filter').value};
   text('filter-error',''); $('filter-error').hidden=true;
@@ -172,11 +199,13 @@ $('filters').onsubmit=event=>{
   if($('filter-device').value) params.device_id=$('filter-device').value;
   if($('date-from').value) params.started_from=new Date($('date-from').value+'T00:00:00').toISOString();
   if($('date-to').value) {const d=new Date($('date-to').value+'T00:00:00');d.setDate(d.getDate()+1);params.started_before=d.toISOString();}
+  $('trash-shortcut').textContent=params.trashed==='true'?'返回我的记录':'回收站';
   state.filters=params; state.page=0;
   if (typeof MobileUI !== 'undefined') MobileUI.filtersChanged();
   reloadList();
 };
 $('reset-filters').onclick=()=>{
+  $('trash-shortcut').textContent='回收站';
   $('filters').reset();state.filters={};state.page=0; text('filter-error','');$('filter-error').hidden=true;
   if (typeof MobileUI !== 'undefined') MobileUI.filtersChanged();
   reloadList();
@@ -424,9 +453,9 @@ async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
-  const request=async(path,method='GET')=>{
+  const request=async(path,method='GET',payload=null)=>{
     if(!current())throw Error('登录状态已变更');
-    return (await api('/api/studio/'+path,{method,timeoutMs:60000})).json();
+    return (await api('/api/studio/'+path,{method,timeoutMs:60000,...(payload?{body:JSON.stringify(payload),headers:{'Content-Type':'application/json'}}:{})})).json();
   };
   try{
     const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
@@ -443,7 +472,11 @@ async function openStudio(record=null,live=null,returnUrl=null){
     if(!current())return;
     const exit=sid=>{
       if(!current())return;
-      if(returnUrl){location.assign(returnUrl);return}
+      if(returnUrl){
+        if(location.hostname==='workbench.invalid')location.replace(returnUrl);
+        else location.assign(returnUrl);
+        return;
+      }
       closeStudio();
       $('workspace-shell').hidden=false;
       if(sid && !record){
@@ -470,6 +503,10 @@ async function openStudio(record=null,live=null,returnUrl=null){
     }
   }
 }
+document.addEventListener('click',e=>{
+  const menu=document.querySelector('.more-tools[open]');
+  if(menu&&!e.target.closest('summary'))menu.open=false;
+});
 function configureStudio(registration){
   if(state.studio){
     document.body.classList.add('local-studio');

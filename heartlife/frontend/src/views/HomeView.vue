@@ -30,7 +30,12 @@ import welcomeCompanionSvg from '../assets/heartlife/illustrations/welcome-compa
 import { formatLocalDateToday, formatMood } from '../utils/format'
 import type { DashboardData, PostSummary, TodayItem } from '../types/api'
 
+import QuickPlan from '../components/QuickPlan.vue'
+import EcgMeasurementPanel from '../components/common/EcgMeasurementPanel.vue'
+const quick = ref<InstanceType<typeof QuickPlan>>()
 const auth = useAuthStore()
+const integrated = computed(()=>auth.localWorkbench && auth.user?.account?.startsWith('@workbench-'))
+const grant = ref<{linked:boolean;measurement_allowed:boolean;expires_at:number}|null>(null)
 
 const loading = ref(true)
 const loadError = ref('')
@@ -168,12 +173,15 @@ async function toggleTodayPlan(item: TodayItem) {
 }
 
 onMounted(() => {
+  if(integrated.value) api.get<{linked:boolean;measurement_allowed:boolean;expires_at:number}>('/me/ecg/link')
+      .then(link=>grant.value=link).catch(()=>{grant.value=null})
   loadDashboard()
 })
 </script>
 
 <template>
   <div class="stack">
+    <QuickPlan ref="quick" @saved="loadDashboard" />
     <!-- Warm Companion Hero Card (PRD §5.1 / §5.3: <= 1/3 viewport, zero fake scores) -->
     <section class="hl-card hl-hero-card" aria-label="今日陪伴问候">
       <div class="hl-hero-content">
@@ -220,7 +228,8 @@ onMounted(() => {
       </div>
     </section>
 
-    <section v-if="auth.publicConfig.ecg_integration_enabled" class="hl-card row-between" aria-label="心电记录入口">
+    <EcgMeasurementPanel v-if="integrated && grant?.linked && grant.measurement_allowed" :measurement-allowed="true" :ecg-url="auth.safeEcgExternalUrl" :connect-url="null" :authorization-expires-at="grant.expires_at" />
+    <section v-else-if="auth.publicConfig.ecg_integration_enabled" class="hl-card row-between" aria-label="心电记录入口">
       <div class="stack-sm">
         <div class="row-wrap"><HeartPulse :size="22" aria-hidden="true" /><h2 class="section-title">我的心电记录</h2></div>
         <p class="hl-muted text-sm" style="margin: 0">发起测量，查看本人心电摘要、心率趋势和报告。</p>
@@ -257,6 +266,7 @@ onMounted(() => {
                     {{ planProgressText }}
                   </HlBadge>
                   <RouterLink to="/plans" class="btn btn-ghost btn-sm">管理计划</RouterLink>
+                  <button v-if="dashboard.plans_summary.due_count" type="button" class="btn btn-soft btn-sm" aria-label="添加计划" @click="quick?.open()">＋</button>
                 </div>
               </template>
             </SectionHeader>
@@ -270,7 +280,7 @@ onMounted(() => {
               description="可以从饭后散步、温水补充或规律睡眠等温和习惯开始。"
             >
               <template #actions>
-                <RouterLink to="/plans" class="btn btn-primary btn-sm">去创建习惯计划</RouterLink>
+                <button type="button" class="btn btn-primary btn-sm" @click="quick?.open()">＋ {{ auth.localWorkbench ? '添加计划' : '去创建习惯计划' }}</button>
               </template>
             </EmptyState>
 
@@ -295,9 +305,9 @@ onMounted(() => {
                     aria-hidden="true"
                   />
                   <div class="hl-plan-checkin-text">
-                    <span class="hl-plan-title" :class="{ 'hl-plan-title-done': item.completed }">
+                    <button type="button" class="hl-plan-title" :class="{ 'hl-plan-title-done': item.completed }" @click="quick?.open(getPlanId(item))">
                       {{ item.title }}
-                    </span>
+                    </button>
                     <div class="row-wrap">
                       <HlBadge v-if="getStreak(item) > 0" variant="accent" class="tabular">
                         连续 {{ getStreak(item) }} 天
@@ -625,6 +635,7 @@ onMounted(() => {
 }
 
 .hl-plan-title {
+  border:0; background:transparent; text-align:left; padding:4px 0; cursor:pointer;
   font-size: var(--hl-body);
   font-weight: 650;
   color: var(--hl-text);

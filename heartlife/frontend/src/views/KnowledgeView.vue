@@ -33,7 +33,7 @@ type ArticleWithOptionalCover = ArticleSummary & {
 
 const categories = ref<string[]>(DEFAULT_CATEGORIES)
 const selectedCategory = ref('')
-const searchQuery = ref('')
+const searchQuery = ref(new URLSearchParams(window.location.search).get('q')?.slice(0, 60) || '')
 const appliedSearch = ref('')
 const articles = ref<ArticleWithOptionalCover[]>([])
 const nextCursor = ref<string | null>(null)

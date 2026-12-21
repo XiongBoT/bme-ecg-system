@@ -26,6 +26,13 @@ const actionBusy = ref(false)
 const error = ref('')
 const summaryError = ref('')
 const notice = ref('')
+async function loginConsent(allowed:boolean) {
+  if(allowed&&!window.confirm('允许使用已关联的工作台账号登录本人的心伴个人空间，含私人日记和周报？解除关联后权限自动失效。'))return
+  try{
+    await apiRequest('/me/ecg/login-consent',{method:'POST',body:{allowed}})
+    notice.value=allowed?'已开启工作台快捷登录。':'已关闭快捷登录，下次请用原账号登录。'
+  }catch(e){error.value=(e as Error).message}
+}
 const code = ref('')
 const consent = ref(false)
 const revokeDialog = ref(false)
@@ -269,12 +276,17 @@ onBeforeUnmount(() => {
         </form>
       </section>
       <template v-else>
-        <section class="hl-card row-between" aria-label="已关联的心电账号">
+        <details class="hl-card" aria-label="已关联的心电账号"><summary>账号与授权 · {{ link.ecg_username }}</summary><div class="row-between">
           <div class="stack-sm"><h2 class="section-title">心电账号：{{ link.ecg_username }}</h2>
             <p class="text-sm hl-muted">仅本人查看 · {{ link.measurement_allowed ? '已授权固定时长测量' : '只读摘要' }}<span v-if="link.expires_at"> · 授权至 {{ timestamp(link.expires_at) }}</span></p>
           </div>
           <button type="button" class="btn btn-secondary" :disabled="actionBusy" @click="revokeDialog = true">解除关联</button>
-        </section>
+        </div>
+          <div v-if="auth.localWorkbench && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
+            <button class="btn btn-soft" @click="loginConsent(true)">允许工作台快捷登录</button>
+            <button class="btn btn-ghost" @click="loginConsent(false)">关闭快捷登录</button>
+          </div>
+        </details>
         <EcgMeasurementPanel :measurement-allowed="link.measurement_allowed === true" :ecg-url="ecgUrl" :connect-url="connectUrl" :authorization-expires-at="link.expires_at" @demo="showMeasurement" @completed="loadSummary" />
         <section class="hl-card stack-sm" aria-label="心电趋势筛选">
           <div class="row-between">
@@ -282,6 +294,7 @@ onBeforeUnmount(() => {
             <div class="row-wrap">
               <RouterLink v-if="period === 'day' && anchor <= formatLocalDateToday(auth.user?.timezone)" :to="{ path: '/journal', query: { date: anchor } }" class="btn btn-soft">写当天日记</RouterLink>
               <RouterLink to="/weekly-report" class="btn btn-soft">我的周报</RouterLink>
+              <RouterLink to="/knowledge?q=心率" class="btn btn-ghost">了解心率</RouterLink>
             </div>
           </div>
           <div class="row-between">

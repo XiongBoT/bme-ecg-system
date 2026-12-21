@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import QuickPlan from '../components/QuickPlan.vue'
+const quick = ref<InstanceType<typeof QuickPlan>>()
 import { computed, onMounted, reactive, ref, type Component } from 'vue'
 import {
   CalendarCheck,
@@ -382,11 +384,13 @@ onMounted(() => {
 
 <template>
   <div class="stack">
+    <QuickPlan ref="quick" @saved="loadAll" />
     <PageHeader
       title="习惯计划"
       subtitle="把散步、饮水、规律作息变成每天轻松完成的小目标。"
     >
       <template #actions>
+        <button type="button" class="btn btn-primary" @click="quick?.open()">＋ 添加计划</button>
         <HlBadge variant="brand" class="tabular">
           <CalendarCheck :size="16" aria-hidden="true" />
           <span>{{ todayDate }}</span>
@@ -484,7 +488,8 @@ onMounted(() => {
         </ul>
       </section>
 
-      <!-- Recommended Templates & Custom Plan Form -->
+      <details class="hl-card" :open="!auth.localWorkbench">
+        <summary>更多模板与自定义排期</summary>
       <div class="grid-2">
         <section class="hl-card stack" aria-label="推荐习惯模板">
           <SectionHeader title="推荐习惯模板" />
@@ -570,6 +575,7 @@ onMounted(() => {
         </section>
       </div>
 
+      </details>
       <!-- All Plans Management -->
       <section class="hl-card stack" aria-label="我的全部计划">
         <SectionHeader title="我的全部计划" />
