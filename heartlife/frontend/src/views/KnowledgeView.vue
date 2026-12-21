@@ -209,7 +209,7 @@ onUnmounted(() => {
   <div class="stack">
     <PageHeader
       title="健康百科"
-      subtitle="经课程内容审核的权威健康科普，陪您安心了解睡眠、运动与日常养护。"
+      subtitle="了解心电、睡眠与日常活动，打开文章可查看参考来源。"
     />
 
     <!-- Search & Flat Category Filter Toolbar -->

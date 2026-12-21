@@ -137,7 +137,7 @@ function enterWorkspace(payload) {
     $('health-measure-open').textContent='发起测量';
     $('open-studio').textContent='波形回放';
     $('open-studio').className='button secondary';
-    $('health-home-title').textContent=state.localStudio?'电脑工作台':'云端工作台';
+    $('health-home-title').textContent=state.localStudio?(location.hostname==='workbench.invalid'?'我的心电':'电脑工作台'):'云端工作台';
     $('health-trends-open').textContent='查看趋势';
     $('empty').querySelector('h2').textContent='从第一次测量开始';
     $('empty').querySelector('p').textContent='绑定模拟设备或选择已授权的采集终端。在任一端发起测量，结束后均可复看报告。';
@@ -164,7 +164,7 @@ async function openHeartLifeTarget(){
     const task=await (await api('/api/studio/live/'+mid)).json();
     if(epoch!==state.epoch || !state.ready)return;
     if(task.status==='completed')return openStudio(task.session_id,null,back.href);
-    return openStudio(null,{id:mid,simulation:task.kind,duration_s:task.planned/10},back.href);
+    return openStudio(null,{id:mid,device_id:task.device,simulation:task.kind,duration_s:task.planned/10},back.href);
   }catch(e){if(epoch===state.epoch)notice('无法查看该任务，请核对登录账号。')}
 }
 function renderDevice(d) {
@@ -491,8 +491,10 @@ async function openStudio(record=null,live=null,returnUrl=null){
     const exit=sid=>{
       if(!current())return;
       if(returnUrl){
-        if(location.hostname==='workbench.invalid')location.replace(returnUrl);
-        else location.assign(returnUrl);
+        const target=new URL(returnUrl);
+        if(/^play_[a-f0-9]{32}$/.test(sid))target.hash='summary-'+sid;
+        if(location.hostname==='workbench.invalid')location.replace(target.href);
+        else location.assign(target.href);
         return;
       }
       closeStudio();

@@ -553,3 +553,18 @@ test('pull during automatic refresh does not duplicate requests or leave a relea
   await h.context.UserExperience.refreshManually();assert.equal(calls,0);assert.match(h.element('pull-feedback').textContent,/同步/);
   h.context.UserExperience.listUpdated();assert.equal(h.element('pull-feedback').textContent,'');
 });
+
+test('a live task opened from HeartLife carries the paired device and planned duration',async()=>{
+  const h=harness();
+  const id='1'.repeat(32);
+  Object.assign(h.state,{ready:true,heartlifeUrl:'https://heartlife.invalid/'});
+  h.context.URL=URL;
+  h.context.location.search='?from=heartlife&live='+id;
+  h.context.api=async()=>({json:async()=>({device:'SIM-A',kind:'flat',planned:600,status:'recording'})});
+  let live;
+  h.context.openStudio=(_record,task)=>{live=task};
+  await h.context.openHeartLifeTarget();
+  assert.equal(live.id,id);
+  assert.equal(live.device_id,'SIM-A');
+  assert.equal(live.duration_s,60);
+});

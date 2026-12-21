@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { dayFromLink, demoTarget, localRoot } from '../utils/ecgEntry'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ExternalLink, HeartPulse } from 'lucide-vue-next'
 import { apiRequest, ApiClientError } from '../api/client'
 import { sanitizeExternalHttpsUrl, useAuthStore } from '../stores/auth'
@@ -40,6 +40,8 @@ const revokeDialog = ref(false)
 const period = ref<EcgPeriod>('day')
 const demo = ref(false)
 let firstVisit = true
+let returnRecord = ''
+const highlighted = ref('')
 const anchor = ref(formatLocalDateToday(auth.user?.timezone))
 const periods: Array<{ value: EcgPeriod; label: string }> = [{ value: 'day', label: '日' }, { value: 'month', label: '月' }, { value: 'year', label: '年' }]
 let generation = 0
@@ -106,6 +108,16 @@ async function loadSummary() {
     })
     if (isCurrent(ctx) && seq === summarySequence && linked.value) {
       summary.value = data
+      if (returnRecord && demo.value && data.demo_records?.some(r => r.session_id === returnRecord)) {
+        highlighted.value = returnRecord
+        const id = 'summary-' + returnRecord
+        returnRecord = ''
+        void nextTick(() => {
+          if (isCurrent(ctx) && seq === summarySequence) {
+            document.getElementById(id)?.scrollIntoView({ block: 'center' })
+          }
+        })
+      }
       if (link.value && data.measurement_allowed !== undefined) link.value.measurement_allowed = data.measurement_allowed
     }
   } catch (err) {
@@ -218,6 +230,8 @@ watch(() => auth.user?.id, () => {
   const today = formatLocalDateToday(auth.user?.timezone)
   anchor.value = firstVisit ? dayFromLink(today) : today
   demo.value = firstVisit && new URLSearchParams(location.search).get('demo') === '1'
+  highlighted.value = ''
+  returnRecord = demo.value ? /^#summary-(play_[0-9a-f]{32})$/.exec(location.hash)?.[1] || '' : ''
   if (auth.user) { firstVisit = false; void loadLink() }
 }, { immediate: true, flush: 'sync' })
 function showMeasurement() {
@@ -322,7 +336,7 @@ onBeforeUnmount(() => {
               <p class="text-sm hl-muted">{{ periodLabel }} · 最近 10 条模拟记录，不计入个人实采统计或周报。</p>
               <p v-if="!summary.demo_records?.length" class="hl-muted">所选时段没有已保存的模拟测量。</p>
               <ul class="ecg-records">
-                <li v-for="r in summary.demo_records" :key="r.session_id" class="ecg-record stack-sm">
+                <li v-for="r in summary.demo_records" :id="'summary-' + r.session_id" :key="r.session_id" class="ecg-record stack-sm" :class="{ 'ecg-returned': highlighted === r.session_id }">
                   <div class="row-between"><strong>{{ r.simulation === 'flat' ? '平直干扰' : '合成心电' }} · {{ timestamp(r.started_utc) }}</strong>
                     <a v-if="demoTarget(ecgUrl, 'record', r.session_id, anchor)" :href="demoTarget(ecgUrl, 'record', r.session_id, anchor)!" referrerpolicy="no-referrer" class="btn btn-primary btn-sm">查看模拟报告</a>
                   </div>
@@ -371,5 +385,6 @@ p { margin: 0; }
 .ecg-date input { width: 100%; min-width: 0; }
 .ecg-records { padding: 0; margin: 0; list-style: none; }
 .ecg-record { padding: 16px 0; border-top: 1px solid var(--hl-border); }
+.ecg-returned { background: var(--hl-surface); outline: 2px solid var(--hl-brand); border-radius: 12px; padding: 12px; }
 .ecg-record-id { overflow-wrap: anywhere; }
 </style>

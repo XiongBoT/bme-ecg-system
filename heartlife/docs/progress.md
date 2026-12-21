@@ -149,3 +149,20 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 - 心伴 backend 使用 hl-env 执行 `python -B -m pytest -q --tb=short` 退出 0（130 项）。frontend 的 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。Vitest 首跑受 localhost 解析限制，恢复本机解析后 4 项因 Node 的 localStorage 不可用失败。设置 NODE_OPTIONS=--no-experimental-webstorage 后 `node node_modules/vitest/vitest.mjs run` 退出 0（59 项）。
 - 沿用上一节联测构建命令，临时构建目录 entry-android，APK 1.1.3（7）退出 0，签名、对齐、资源检查通过。安装真机未验证。便携包使用原一体版已校验运行时替换更新的服务、前端、说明与演示脚本，检查打包内容和 SHA256。
 - 隔离运行时测试初次因目录和 Edge 权限失败。使用项目内独立 LOCALAPPDATA 及仅本机通信的 Edge，`runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 退出 0，同一工作台账号、11 条模拟、0 条实采。开发机 `node work/entryQA.cjs` 首轮在打卡请求未完成时读到 0，改为等待请求成功后复跑退出 0。验证两个入口、首次无授权进入、授权后测量与报告、日记及计划、撤销后重新进入、退出与换号隔离。联测脚本与数据不入库。
+
+## 2026-12-21 一体版交付回归 · 1.1.4（8）
+
+按原改造清单复查，使用隔离目录、临时账号和回环监听。APK 页面通过配对消息通道连接 Windows 运行时。实际安装、实体返回手势、系统回收进程、外网部署和实物采集仍未验证，未配置或调用外部模型。
+
+| 范围 | 命令与结果 |
+| --- | --- |
+| 返回及设备信息 | 旧包实测心伴确认框未消费返回、波形设备名为 undefined。心电云端平台执行 `node --test --test-isolation=none tests/linked_back.test.cjs tests/web_state.test.cjs` 退出 1，新增 2 项失败。修复后 `node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，196 项通过。另修正等待连接时固定显示的 3 分钟时长。 |
+| 摘要定位 | 旧页面返回时只显示首屏；改用返回记录 ID 匹配当前账号摘要。浏览器原生 :target 未能稳定匹配异步插入项。frontend 下 `node node_modules/vitest/vitest.mjs run tests/ecg-integration.spec.ts -t "marks only"` 退出 1，改用 Vue 显式标记当前记录后，设置 NODE_OPTIONS=--no-experimental-webstorage，执行 `node node_modules/vitest/vitest.mjs run` 退出 0，60 项通过，含同一天多条记录的定位。vue-tsc -b 和 vite build 均退出 0。 |
+| 后端 | 心电云端平台设置 PYTHONTZPATH 指向 hl-env 的 tzdata/zoneinfo，`python -B -m unittest discover -s tests -v` 退出 0，300 项中 292 通过、8 项研究依赖跳过。含 AI 参数白名单、质量门槛及异常降级的替身测试。心伴 backend 用 hl-env 运行 `python -B -m pytest -q --tb=short` 退出 0，130 项通过。 |
+| 登录与记录归属 | `node work/audit-legacy.cjs` 首次退出 1，回收站实际协议返回 409；按接口核对后复跑退出 0。独立账号隔离、授权前后身份、撤销快捷登录、只读权限、10 条模拟记录认领、拒绝跨账号读取、解读授权、回收站中拒绝访问和恢复通过。 |
+| APK 与 Java | 沿用上一节构建参数，临时目录 audit-android，联测包构建退出 0，apksigner verify --verbose --print-certs 核对 v2/v3 及与原版相同的签名证书。javac 编译 LinkClient 与 LinkClientTest，`java -cp <临时目录> com.xiongbot.ecgrecords.LinkClientTest companion` 通过本机 TLS 及独立会话回归，退出 0，含 login_only 不授予心电读取权、票据一次性和工作台退出。 |
+| 公开心电和排练 | `node work/audit-public.cjs` 退出 0，AFDB 提前结束、NSRDB 与 SVDB 各 300 秒，检查原库标注及无个人记录写入。最终独立包 `runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 退出 0，11 条模拟、实采 0 条，干扰任务持续 30.1 秒，周报 18/21 次打卡和活动 225 分钟。 |
+| 手机页面 | `node work/audit-phone.cjs` 用解包 APK 的静态资源、模拟 WebMessagePort 和真实本机配对服务。初次断言误从设备概览查任务及匹配到隐藏桌面导航，改为比对电脑实际轮询任务 ID 并限定可见入口，复跑退出 0。375px 下测试首页、计划创建暂停启用、关联、平直干扰、两端同任务、提前结束、解读、返回并高亮当前记录、日记保存回看、模拟不计入周报及实采计划、弹窗优先返回、帖子及文章。 |
+| 百科复核 | 检查截图发现阅读卡摘要重复和未经核实的权威性描述。`node node_modules/vitest/vitest.mjs run tests/ui04-knowledge-report.spec.ts` 退出 1，2 项失败。修复列表、正文及朗读后，前端全量 60 项退出 0。重建前端和两端安装包，`node work/audit-reading.cjs` 退出 0，复核新 APK 单次登录、时长选项、科普正文及资料来源。 |
+
+全量结果为 678 通过、8 跳过。临时联测脚本、截图及账号目录只保留在开发机。交付目录与范围见[版本与交付状态](../../docs/版本与交付状态.md)。

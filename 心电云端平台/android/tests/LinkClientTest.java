@@ -43,6 +43,11 @@ public final class LinkClientTest {
             require(phone.send("/api/v1/auth/logout","POST","",token.group(1)).status<300);
             require(phone.send("/api/v1/me","GET","","").status==401);
             require(phone.send("/api/studio/personal","GET","","").body.contains("SIM-"));
+            LinkClient.Reply entry=phone.send("/api/heartlife/open","POST","{\"login_only\":true}",match.group(1));
+            require(entry.status==200);
+            require(phone.send("/api/v1/auth/workbench","POST",entry.body,"").status==200);
+            require(phone.send("/api/v1/me","GET","","").body.contains("@workbench-"));
+            require(phone.send("/api/heartlife/link","GET","","").body.contains("\"linked\":false"));
             LinkClient.Reply ticket=phone.send("/api/heartlife/open","POST","{}",match.group(1));
             require(ticket.status==200);
             require(phone.send("/api/v1/auth/workbench","POST",ticket.body,"").status==200);

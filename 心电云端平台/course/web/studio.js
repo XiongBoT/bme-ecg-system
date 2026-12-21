@@ -10,7 +10,7 @@ let viewing=!!savedId;
 if(bridge){
   if(bridge.live){
     $('watch').querySelector('h1').textContent='模拟测量';
-    $('watch').querySelector('small').textContent='同步测量 · '+bridge.live.device_id;
+    $('watch').querySelector('small').textContent=bridge.live.device_id?'同步测量 · '+bridge.live.device_id:'同步测量';
   }
   $('localLabel').hidden=true;
   $('closeStudio').hidden=false;
@@ -435,6 +435,7 @@ async function monitorMeasurement(taskInfo){
   const {id,simulation,duration_s}=taskInfo;
   const alive=()=>!life.signal.aborted;
   planned=duration_s*10;mode=simulation;preview=false;
+  $('total').textContent=clock(duration_s);
   $('watch').querySelector('.setup label').hidden=true;
   $('duration').hidden=$('example').hidden=$('nav').hidden=true;
   $('save').hidden=$('back').hidden=true;

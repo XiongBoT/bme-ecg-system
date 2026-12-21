@@ -8,6 +8,12 @@
       if(dialog.requestClose)dialog.requestClose();else dialog.close();
       return true;
     }
+    // HeartLife uses both native dialogs and a portalled confirmation dialog.
+    if(location.hostname==='heartlife.invalid'){
+      const close=document.querySelector('.hl-dialog-content .hl-dialog-close');
+      if(close){close.click();return true}
+      return false;
+    }
     if(location.hostname!=='workbench.invalid')return false;
     const menu=document.querySelector('.more-tools[open]');
     if(menu){menu.open=false;return true}

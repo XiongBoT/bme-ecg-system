@@ -197,7 +197,11 @@ onMounted(() => {
         <p class="hl-hero-subtitle">慢慢来，把今天的小事照顾好，就是很棒的一天。</p>
 
         <div class="hl-hero-actions">
-          <RouterLink to="/journal" class="btn btn-primary">
+          <RouterLink v-if="auth.localWorkbench" to="/plans" class="btn btn-primary">
+            <CalendarCheck :size="20" aria-hidden="true" />
+            <span>我的计划</span>
+          </RouterLink>
+          <RouterLink v-else to="/journal" class="btn btn-primary">
             <NotebookPen :size="20" aria-hidden="true" />
             <span>记录今日</span>
           </RouterLink>

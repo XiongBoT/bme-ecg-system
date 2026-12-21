@@ -57,7 +57,7 @@ const mobileNavItems: NavItem[] = [
 
 const localNav:NavItem[]=[
   mobileNavItems[0],{label:'心电',to:'/ecg',icon:HeartPulse,matchPrefix:'/ecg'},
-  {label:'记录',to:'/journal',icon:NotebookPen,matchPrefix:'/journal'},
+  {label:'日记',to:'/journal',icon:NotebookPen,matchPrefix:'/journal'},
   mobileNavItems[1],mobileNavItems[4],
 ]
 
