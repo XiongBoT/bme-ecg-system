@@ -132,7 +132,7 @@ class Simulator:
                 db.execute('BEGIN IMMEDIATE')
                 active_device(db,user,code)
                 if not db.execute("""UPDATE measurement_requests SET status='accepted',
-                        message='终端正在准备用于演示的信号', updated_at=? WHERE id=? AND status='queued'""",
+                        message='终端正在准备模拟信号', updated_at=? WHERE id=? AND status='queued'""",
                         (time.time(),mid)).rowcount:
                     return
                 self.beat(db,code,user,True)

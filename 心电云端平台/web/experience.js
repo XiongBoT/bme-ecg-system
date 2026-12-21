@@ -70,7 +70,7 @@ var UserExperience = (() => {
       if(d.simulated){
         card.classList.add('sim-device');
         connection.textContent=d.state==='recording'?'模拟测量中':'模拟终端就绪';
-        signal.textContent='模拟信号仅用于演示，记录单独统计。';
+        signal.textContent='模拟记录单独统计。';
         seen.textContent='设备编号 · '+d.device_id;
       }
       const records=document.createElement('button');records.type='button';records.className='button secondary';records.textContent='查看该设备记录';

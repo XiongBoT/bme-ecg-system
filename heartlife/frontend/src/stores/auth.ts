@@ -36,6 +36,7 @@ export const useAuthStore = defineStore('auth', () => {
     demo_mode: false,
   })
 
+  const localWorkbench = computed(() => localRoot(publicConfig.value.ecg_external_url || ''))
   const isAuthenticated = computed(() => user.value !== null)
   const roles = computed(() => user.value?.roles ?? [])
   const isModerator = computed(() => roles.value.includes('moderator'))
@@ -174,6 +175,7 @@ export const useAuthStore = defineStore('auth', () => {
     configLoaded,
     unreadCount,
     publicConfig,
+    localWorkbench,
     isAuthenticated,
     roles,
     isModerator,

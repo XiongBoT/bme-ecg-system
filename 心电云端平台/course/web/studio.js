@@ -97,7 +97,7 @@ function drawWatch(){
   $('classified').textContent=data.kind==='real'?frame[5]:'—';
   $('advice').textContent=s==='flat'?'信号平直，已暂停心率显示。恢复后将重新积累心搏。':
     s==='recovering'?'干扰结束，等待连续稳定的信号。':s!=='good'?'正在检查信号质量，尚不能显示心率。':
-    data.kind!=='real'?'合成案例仅演示波形与心率，未进入分类模型。':
+    data.kind!=='real'?'合成信号仅显示波形与心率，不参与心搏分类。':
     frame[5]?'已启用 CardioEdgeAI 逐搏分类。结果仅供研究。':'正积累相邻心搏和分类所需的上下文。';
   $('trackHint').textContent=preview?'预览前 15 秒 · 点击开始后从头回放':`质量通过 ${fix(frame[3]/360)} 秒 · 已播放 ${fix(tick/10)} 秒`;
   drawTrack('track',data.frames,tick);spark(data.frames,tick);
@@ -197,9 +197,9 @@ function openReport(){
   for(const el of $('study').children)el.hidden=false;
   $('print').hidden=!!bridge?.paired;
   $('report-heading').textContent=data.original?'本人心电记录':data.kind==='real'?'历史回放报告':'模拟测量报告';
-  $('report-source').textContent=data.original?'个人记录':data.kind==='real'?'历史回放':'合成信号 · 仅供演示';
+  $('report-source').textContent=data.original?'个人记录':data.kind==='real'?'历史回放':'合成信号';
   $('save').onclick=()=>task(saveReport);
-  $('save').textContent=saved?'已保存':bridge?'保存到我的记录':'保存到演示记录';$('save').disabled=saved;
+  $('save').textContent=saved?'已保存':bridge?'保存到我的记录':'保存到回放记录';$('save').disabled=saved;
   $('subtitle').textContent=`${data.label||cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${data.interrupted?'中断恢复':limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
   if(data.original){
     $('subtitle').textContent='本人记录 · '+fix(data.raw.length/360,2)+' 秒 · '+stamp;
@@ -223,10 +223,10 @@ function openReport(){
     '本段共 '+fix(seconds)+' 秒，可用于统计的信号有 '+fix(usable)+' 秒。'+
     (rr.mean_rate_bpm==null?'能用的连续心搏不足，暂不显示平均心率。':('平均心率 '+fix(rr.mean_rate_bpm)+' 次/分。'))+
     (flat?'检测到平直信号，已跳过受影响的区间。':'')+
-    (!real?'合成信号用于演示，不能反映你的身体状况。':'心搏分类用于复核波形，不能据此判断疾病。');
+    (!real?'合成信号不能反映你的身体状况。':'心搏分类用于复核波形，不能据此判断疾病。');
   const missing=Object.entries(beats.reduce((acc,p)=>{if(p.reason)acc[p.reason]=(acc[p.reason]||0)+1;return acc},{}))
     .map(([reason,count])=>reason+' '+count+' 搏').join('，');
-  $('classes').innerHTML=real?`<b>心搏关联</b>　${s.matched} 搏已匹配 · ${beats.length-s.matched} 搏无对应分类 · 模型主动拒绝 ${s.rejected} 搏。分类需要连续上下文和后续心搏，${missing||"记录首尾可能无输出"}。两条路径按 ±50 ms 一对一关联。`:'合成案例不参与模型分类。';
+  $('classes').innerHTML=real?`<b>心搏关联</b>　${s.matched} 搏已匹配 · ${beats.length-s.matched} 搏无对应分类 · 模型主动拒绝 ${s.rejected} 搏。分类需要连续上下文和后续心搏，${missing||"记录首尾可能无输出"}。两条路径按 ±50 ms 一对一关联。`:'合成信号不参与模型分类。';
   $('end').textContent=clock(sampleCount()/360);$('seek').max=sampleCount()-1;
   $('explain').innerHTML=`<b>如何理解本次结果</b><br>360 Hz · 0.5 Hz 高通 → 50 Hz 陷波 → 40 Hz 低通。独立纵轴按窗口缩放，数值为 ADC 计数，未经电极电压标定。<br>通过率按质量合格且完成预热的采样点数计算。心率按有效 RR 总时长加权，平滑曲线采用最近最多 5 个有效间期的中位数。信号不可用时停止统计。<br>${real?'CardioEdgeAI 的 N 类包含束支阻滞，不代表临床正常。S、V 结果需复核。':'合成信号的滤波曲线用于教学，检测采用项目原有模拟路径。'} RR 变化仅描述这一段记录，未确认正常搏，不能用来评定健康等级。`;
   active=beats.findIndex(p=>p.model);
@@ -311,11 +311,11 @@ function drawTrend(){
 async function history(){
   historyRows=await api('history');
   display('history');drawTrend();
-  $('rows').innerHTML=historyRows.length?table(['演示时间','案例','时长','质量通过率','平均心率','操作'],
+  $('rows').innerHTML=historyRows.length?table(['保存时间','信号来源','时长','质量通过率','平均心率','操作'],
     historyRows.map((r,i)=>[new Date(r.stamp).toLocaleString(),cases[r.kind],
       fix(r.ticks/10)+' 秒'+(r.ticks<r.planned?' · 提前结束':''),pct(r.quality),fix(r.rate)+' bpm',
       `<button data-open="${i}">查看报告</button><button data-delete="${i}">删除</button>`])):
-    '<p>尚无演示记录。完成回放后将自动保存在本机。</p>';
+    '<p>尚无回放记录。完成回放后将自动保存在本机。</p>';
 }
 async function bench(){
   const b=await api('benchmark'),s=b.scores,c=s.end_to_end,q=b.qrs.current.qrs_150ms;
@@ -346,7 +346,7 @@ $('rows').onclick=e=>task(async()=>{
   const el=e.target.dataset;
   if(el.delete!==undefined){
     const r=historyRows[+el.delete];
-    if(confirm('仅删除本机这条演示记录？原始案例文件将保留。')){
+    if(confirm('仅删除本机这条回放记录？原始文件将保留。')){
       await api('history/'+r.id,'DELETE');
       if(playingId===r.id){saved=false;playingId=crypto.randomUUID()}
       await history();
@@ -481,7 +481,7 @@ else task(async()=>{
   const options=await api('options');
   cases=options.cases;
   $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-  if(!options.real){$('kind').value='sim';notice('当前账号没有关联的实采示例，已进入合成演示。')}
+  if(!options.real){$('kind').value='sim';notice('当前账号暂无实采记录，已选择合成心电。')}
   await loadCase();
 });
 return ()=>{running=false;clearTimeout(deadlineTimer);life.abort()};

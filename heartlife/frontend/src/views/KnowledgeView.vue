@@ -13,6 +13,9 @@ import LoadingState from '../components/common/LoadingState.vue'
 import HlBadge from '../components/ui/HlBadge.vue'
 import type { ArticleSummary } from '../types/api'
 
+import { useAuthStore } from '../stores/auth'
+
+const auth = useAuthStore()
 const DEFAULT_CATEGORIES = [
   '心脏基础知识',
   '设备与指标解读',
@@ -323,7 +326,7 @@ onUnmounted(() => {
           <div class="hl-article-content stack-sm">
             <div class="row-between">
               <HlBadge variant="brand">{{ art.category }}</HlBadge>
-              <HlBadge v-if="art.is_demo" variant="neutral">演示</HlBadge>
+              <HlBadge v-if="art.is_demo && !auth.localWorkbench" variant="neutral">演示</HlBadge>
             </div>
 
             <h2 class="hl-article-title">

@@ -93,7 +93,8 @@ def test_t0003_seed_demo_rejected_when_demo_mode_disabled(tmp_path: Path):
         assert count == 0
 
 
-def test_t0004_seed_demo_idempotent_and_explicitly_labeled(tmp_path: Path):
+@pytest.mark.parametrize("classroom", [False, True])
+def test_t0004_seed_demo_idempotent_and_explicitly_labeled(tmp_path: Path, classroom: bool):
     """T-0004: Repeated seed_demo in DEMO_MODE=1 creates fixed non-duplicated synthetic records marked as demo."""
     from sqlalchemy import select
     from app.core.config import Settings
@@ -107,8 +108,8 @@ def test_t0004_seed_demo_idempotent_and_explicitly_labeled(tmp_path: Path):
     run_migrations(db_url)
 
     settings = Settings(database_url=db_url, app_env="local", demo_mode=True)
-    first_summary = seed_demo_data(settings)
-    second_summary = seed_demo_data(settings)
+    first_summary = seed_demo_data(settings, classroom=classroom)
+    second_summary = seed_demo_data(settings, classroom=classroom)
     assert first_summary == second_summary
 
     _, SessionLocal = build_session_factory(db_url)
@@ -124,6 +125,8 @@ def test_t0004_seed_demo_idempotent_and_explicitly_labeled(tmp_path: Path):
         assert all(p.is_demo is True for p in posts)
         assert len(articles) >= 10
         assert len(challenges) >= 3
+        assert all(("【演示】" in p.title) != classroom for p in posts)
+        assert all(("（演示）" in u.nickname) != classroom for u in users)
 
 
 @pytest.mark.parametrize(

@@ -96,13 +96,13 @@ function enterWorkspace(payload) {
       else $('health-measure-open').click();
     };
     $('health-measure-open').textContent='发起测量';
-    $('open-studio').textContent='案例回放';
+    $('open-studio').textContent='波形回放';
     $('open-studio').className='button secondary';
     $('health-home-title').textContent=state.localStudio?'电脑工作台':'云端工作台';
     $('health-trends-open').textContent='查看趋势';
     $('empty').querySelector('h2').textContent='从第一次测量开始';
     $('empty').querySelector('p').textContent='绑定模拟设备或选择已授权的采集终端。在任一端发起测量，结束后均可复看报告。';
-    $('empty').querySelector('.pill').textContent='回放与合成案例不计入个人趋势';
+    $('empty').querySelector('.pill').textContent='回放与模拟记录不计入实采趋势';
   }
   text('nav-username',state.user?.username || '本机工作台');
   text('account-role',state.user?.is_admin ? '管理员账号' : state.user ? '个人账号' : '本机联调');
@@ -132,7 +132,7 @@ function renderDevice(d) {
   if(d?.simulated){
     text('device-state',d.state==='recording'?'模拟测量中':'模拟终端就绪');
     text('device-signal',d.state==='recording'?'计时由工作台管理，离开页面不会中断本次测量。':'选择测量时长，确认后开始。');
-    text('device-seen','合成信号仅供演示，单独统计。');
+    text('device-seen','模拟记录单独统计。');
     return;
   }
   const connection={online:'终端在线',offline:'终端离线',disabled:'设备已停用',unknown:'尚未收到设备状态'};

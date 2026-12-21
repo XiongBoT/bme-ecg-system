@@ -17,7 +17,7 @@ function renderMeasurement(session) {
     text('measurement-quality','质量通过率 '+(c.quality*100).toFixed(1)+'% · 检出 '+c.peaks+' 搏');
     text('measurement-class',c.kind==='real'?'N '+c.counts.N+' / S '+c.counts.S+' / V '+c.counts.V:'合成数据不分类');
     text('measurement-state',c.ticks<c.planned?'回放提前结束，已保存实际片段':'回放已保存');
-    text('measurement-next','回放仅用于演示，不计入个人趋势。打开专业分析可复核心搏位置。');
+    text('measurement-next','回放记录不计入实采趋势。打开专业分析可复核心搏位置。');
     return;
   }
   const real=s.source==='serial', hr=real && s.sample_count>0 ? stats?.hr : null;
@@ -39,7 +39,7 @@ function renderMeasurement(session) {
   let next='可在下方查看原始波形，并查看或发起云端分析。终端统计与云端分析分别显示。';
   if(s.upload_status!=='complete') next='请在终端等待上传完成；中断后可重试，手机刷新后继续查看。';
   else if(s.source_status!=='complete') next='保留此记录供排查，检查设备状态并重新测量；上传完成不代表采集完整。';
-  else if(!real) next='此记录用于流程演示。实际测量请在终端确认实采模式后开始。';
+  else if(!real) next='此记录不属于实采数据。实际测量请在终端确认实采模式后开始。';
   else if(!s.sample_count || (stats && !stats.usable_real_samples)) next='检查采集连接与电极接触，保持静止后复测；没有可靠数据时不推断结果正常。';
   text('measurement-next',next);
 }

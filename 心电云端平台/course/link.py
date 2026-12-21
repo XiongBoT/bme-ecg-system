@@ -106,7 +106,7 @@ a{{display:inline-block;padding:10px 18px;color:white;background:#006c64;border-
 <li>打开「心电助手联测」，在「电脑工作台」点「从剪贴板粘贴并核对」，也可手动粘贴后点「连电脑」。</li>
 <li>核对地址和指纹，完全相同再点「一致，连接」。两端登录同一工作台账号。</li></ol>
 <p class="address">电脑地址　<b>{self.host}:{self.port}</b><br>证书指纹　<b>{self.fingerprint}</b></p>
-<p class="note">请勿分享配对码或投屏此页。重启后需重新配对。演示结束后在命令窗口按 Ctrl+C。</p>
+<p class="note">请勿分享配对码或投屏此页。重启后需重新配对。使用结束后在命令窗口按 Ctrl+C。</p>
 <a href="/" rel="noreferrer">进入电脑工作台</a></section><section aria-label="扫码配对">{svg}
 <details><summary>无法扫码时复制配对文本</summary><textarea readonly rows="5" aria-label="配对文本">{self.code}</textarea></details>
 </section></main></html>""",headers={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",

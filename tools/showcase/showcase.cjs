@@ -1,4 +1,4 @@
-const { chromium } = require('playwright');
+const { chromium } = require('playwright-core');
 const { randomBytes } = require('node:crypto');
 const assert = require('node:assert/strict');
 
@@ -79,12 +79,12 @@ async function seed(left, right, life, a, h) {
   }
   for (let i = 0; i < days; i++) {
     const [sl, act, mood, note] = i === days - 1 ? [420, 35, 'good',
-      '今天做心电课程排练。午休在校园步行，回到教室后查看模拟波形。'] : notes[i];
+      '午休时沿校园步道走了一圈，回到教室后整理了这周的睡眠记录。'] : notes[i];
     await put('journals/' + date(i), {
       sleep_minutes: sl,
       activity_minutes: act,
       mood,
-      note: '【演示】' + note
+      note
     });
     for (let j = 0; j < ids.length; j++) {
       if (i === days - 1 ? j === 2 : (j === 2 && [1, 4].includes(i % 7)) || (j === 1 && i % 7 === 3))
@@ -174,12 +174,12 @@ async function main() {
   for (const p of [left, right]) {
     const work = p === left;
     await p.setContent(
-      '<html lang="zh"><meta charset="utf-8"><title>正在准备课堂演示</title><style>body{margin:0;display:grid;place-items:center;background:#eff7f6;color:#173a46;font:17px/1.65 "Microsoft YaHei",sans-serif}main{max-width:440px;padding:40px}b,strong{color:#086e63}h1{font-size:32px;line-height:1.3;margin:14px 0}progress{width:100%;accent-color:#087e70;display:block;margin:25px 0 8px}small{color:#476777}</style><main><b>心电健康助手　/　课堂演示</b><h1>' +
+      '<html lang="zh"><meta charset="utf-8"><title>正在打开心电健康助手</title><style>body{margin:0;display:grid;place-items:center;background:#eff7f6;color:#173a46;font:17px/1.65 "Microsoft YaHei",sans-serif}main{max-width:440px;padding:40px}b,strong{color:#086e63}h1{font-size:32px;line-height:1.3;margin:14px 0}progress{width:100%;accent-color:#087e70;display:block;margin:25px 0 8px}small{color:#476777}</style><main><b>心电健康助手　/　个人工作台</b><h1>' +
       (work ? '正在生成模拟心电' : '正在整理这一周') + '</h1><p>' + (work ? '模拟终端将记录一段含平直干扰的信号，另外还有 10 条历史波形可供复看。' :
         '睡眠、活动、心情与习惯打卡将自动汇入私人周报。模拟心电单独展示。') + '</p>' + (work ?
         '<progress value="0" max="300"></progress><strong>准备终端…</strong>' :
         '<small>心电记录　·　健康周报　·　今日计划</small>') +
-      '<p><small>仅本机演示，准备完成后会自动进入。</small></p></main></html>');
+      '<p><small>准备完成后自动进入。</small></p></main></html>');
   }
   const cfg = await (await left.request.get(origin + '/api/auth/config', {
     maxRedirects: 0
@@ -209,7 +209,7 @@ async function main() {
   await send(right, life, '/api/v1/auth/register', {
     ...heart,
     timezone: 'Asia/Shanghai',
-    nickname: '林知夏（演示）'
+    nickname: '林知夏'
   });
   const h = await send(right, life, '/api/v1/auth/login', heart);
   const {
@@ -252,7 +252,7 @@ async function main() {
   });
   console.log('两端账号一致，已选中平直干扰实验，可以开始测量。');
   await right.getByRole('button', {
-    name: '查看演示记录'
+    name: '查看模拟记录'
   }).click();
   await right.locator('.demo-records progress').first().waitFor({
     timeout: 12000
@@ -281,9 +281,31 @@ async function main() {
     top: 0,
     behavior: 'instant'
   }));
+  if (verify) {
+    const check = async page => {
+      const text = await page.locator('body').innerText();
+      assert.doesNotMatch(text, /按理|案例|举例|例子|样例|示例|演示/);
+    };
+    await left.locator('#sessions .session').first().waitFor();
+    for (const page of [left, right, week, home]) await check(page);
+    const page = await right.context().newPage();
+    await page.goto(life + '/journal');
+    await page.waitForFunction(() => document.querySelector('#journal-note')?.value.includes('午休'));
+    assert.doesNotMatch(await page.locator('#journal-note').inputValue(), /【|演示|排练/);
+    await page.goto(life + '/community');
+    await page.getByText(/晚饭后二十分钟河边散步/).first().waitFor();
+    await check(page);
+    await page.goto(life + '/knowledge');
+    await page.getByText(/单导联心电记录能做什么/).first().waitFor();
+    await check(page);
+    await right.getByText('查看模拟报告', {exact: true}).first().click();
+    await right.waitForSelector('#overview');
+    assert.doesNotMatch(await right.locator('#overview').innerText(), /按理|案例|举例|示例|演示/);
+    console.log('工作台、心伴、周报、日记、社区、百科和心电报告文案通过检查。');
+  }
   await left.bringToFront();
   await home.bringToFront();
-  console.log('展示就绪 · 左侧为历史记录，右侧依次为心电、上周周报、心伴首页。');
+  console.log('准备就绪 · 左侧为历史记录，右侧依次为心电、上周周报、心伴首页。');
   if (!verify) await Promise.all([left, right].map(waitForWindowClose));
 }
 
@@ -302,6 +324,6 @@ function waitForWindowClose(page) {
 }
 
 main().catch(error => {
-  console.error('展示准备失败', error.message.slice(0, 250));
+  console.error('启动失败', error.message.slice(0, 250));
   process.exitCode = 1;
 }).finally(() => Promise.allSettled(instances.map(browser => browser.close())));

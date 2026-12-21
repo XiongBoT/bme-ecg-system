@@ -36,7 +36,7 @@ var HealthAssistant=(()=>{
     try{const response=await fetch('/health',{cache:'no-store'});if(!response.ok)throw new Error('服务状态未读取成功');const health=await response.json();if(!current(epoch))return;support=health.health_assistant_version>=1;}
     catch(_){if(!current(epoch))return;support=false;}
     measurementControls();clearInterval(timer);
-    setText('health-capability',typeof state!=='undefined' && state.studio?'手机和电脑可同步查看测量进度与报告。演示与实采分别统计。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
+    setText('health-capability',typeof state!=='undefined' && state.studio?'手机和电脑可同步查看测量进度与报告。模拟与实采分别统计。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
     if(support)loadTasks();
     timer=setInterval(()=>{if(!current(epoch)||document.hidden)return;if(state.studio||$('measurement-dialog').open)loadTasks();if(Date.now()-lastRefresh>prefs.refreshSeconds*1000){lastRefresh=Date.now();if($('trends-dialog').open)loadTrends();}},3000);
   }
@@ -78,7 +78,7 @@ var HealthAssistant=(()=>{
     if($('sim-source-label')){
       $('sim-source-label').hidden=!simulated;
       $('sim-source').disabled=locked;
-      setText('measurement-confirm-label',simulated?'确认使用合成信号，结果仅用于演示。':'我已在设备旁，电极已贴好，本次记录归入我的账号。');
+      setText('measurement-confirm-label',simulated?'确认使用合成信号，结果不计入实采统计。':'我已在设备旁，电极已贴好，本次记录归入我的账号。');
       setText('measure-instructions',simulated?'服务端计时。登录同一账号即可同步波形，任一端均可提前结束。':'贴好电极，确认采集终端已连接。测量时保持静止。');
     }
     $('measurement-start').disabled=startBusy||!support||(!pendingRequest&&(!selected||!core.readiness(selected).ready));

@@ -65,12 +65,12 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
     if archived:
         note='电脑归档 · '+note
     db.execute('INSERT INTO session_details(session_id,name,note) VALUES(?,?,?)',
-               (sid,('示例 · ' if stamp else '')+CASES[kind]+' · '+str(ticks/10)+' 秒',note+' · 不计入个人趋势'))
+               (sid,CASES[kind]+' · '+str(ticks/10)+' 秒',note+' · 不计入个人趋势'))
     provenance = dict(kind='historical' if real else 'unknown',clock_status='unknown',
-                      note='合成示例，日期仅供趋势演示。' if stamp else
+                      note='历史模拟记录，日期按模拟时间显示。' if stamp else
                       '来自电脑的模拟测量，保留原测量时间。' if archived else
                       '合成信号，时间为模拟测量开始时间。' if started else
-                      '本机演示，时间为回放保存时间，非原始采集时间。')
+                      '时间为本机回放保存时间，非原始采集时间。')
     db.execute('INSERT INTO session_provenance VALUES(?,?,?)',(sid,json.dumps(provenance),when))
     for idx,(start,stop,raw) in enumerate(encode_rows(data['raw'][:n],0 if real else 1)):
         digest = hashlib.sha256(raw).hexdigest()
@@ -133,7 +133,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     def checked(kind,ticks):
         if kind not in CASES or (kind=='real' and not can_use_example()):
-            raise HTTPException(404,'没有可用的案例')
+            raise HTTPException(404,'没有可用的记录')
         if not 1<=ticks<=(1800 if kind=='real' else 3000):
             raise HTTPException(422,'片段长度超出范围')
         with compute:
@@ -141,7 +141,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 try:
                     cache[kind]=process(kind,*inputs(kind))
                 except (ValueError,KeyError,OSError) as error:
-                    raise HTTPException(422,'无法读取该案例，请选择合成心电') from error
+                    raise HTTPException(422,'无法读取该记录，请选择合成心电') from error
             return cache[kind]
 
     @router.get('/case/{kind}/{ticks}')

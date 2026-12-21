@@ -71,7 +71,7 @@ def serve(app, sock, args, host):
     url = f'http://127.0.0.1:{sock.getsockname()[1]}/'
     if host:
         url += 'pair'
-    print(f'心电健康助手  ·  课程演示  {url}\n请保留此窗口，按 Ctrl+C 结束服务。', flush=True)
+    print(f'心电健康助手  ·  本机服务  {url}\n请保留此窗口，按 Ctrl+C 结束服务。', flush=True)
     if not args.no_browser:
         threading.Timer(0.8, webbrowser.open, (url,)).start()
     uvicorn.Server(uvicorn.Config(app, access_log=False, log_level='warning', proxy_headers=False)).run(sockets=[sock])

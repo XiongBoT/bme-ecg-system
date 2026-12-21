@@ -441,7 +441,7 @@ onMounted(() => {
           <div class="row-wrap">
             <h1 class="page-title">{{ auth.user?.nickname || '我的空间' }}</h1>
             <HlBadge v-if="auth.user?.account" class="tabular">@{{ auth.user.account }}</HlBadge>
-            <HlBadge v-if="auth.user?.is_demo" variant="brand">演示账号</HlBadge>
+            <HlBadge v-if="auth.user?.is_demo && !auth.localWorkbench" variant="brand">演示账号</HlBadge>
             <HlBadge v-if="auth.isOps" variant="accent">
               {{ auth.isModerator && auth.isEditor ? '审核 · 编辑' : auth.isModerator ? '社区审核' : '科普编辑' }}
             </HlBadge>
