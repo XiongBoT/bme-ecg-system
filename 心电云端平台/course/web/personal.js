@@ -22,9 +22,11 @@ export function personal({$,api,openStudio,reloadList,current}){
   }
   listen('live-resume',()=>monitor(active));
   const fmt=bytes=>bytes>=1048576?(bytes/1048576).toFixed(2)+' MB':(bytes/1024).toFixed(1)+' KB';
-  const request=async(path,method='GET')=>{
+  const request=async(path,method='GET',payload)=>{
     if(!current())throw Error('登录已变化');
-    const response=await api('/api/studio/'+path,{method,timeoutMs:90000});
+    const options={method,timeoutMs:90000};
+    if(payload){options.body=JSON.stringify(payload);options.headers={'Content-Type':'application/json'}}
+    const response=await api('/api/studio/'+path,options);
     const body=await response.json();
     if(!current())throw Error('登录已变化');
     return body;
@@ -111,12 +113,86 @@ export function personal({$,api,openStudio,reloadList,current}){
     if(data)actions();
     refresh();
   }
+  const archive=$('archive-dialog'),message=$('archive-feedback');
+  let ticket='',writing=false,sequence=0;
+  function clearCode(){
+    ticket='';
+    for(const id of ['archive-code','archive-input'])$(id).value='';
+    $('archive-history').checked=false;
+    $('archive-name').textContent='';
+    $('archive-check').hidden=$('archive-output').hidden=true;
+  }
+  function archiveStatus(info){
+    $('archive-cloud').hidden=!info.cloud;
+    $('archive-local').hidden=info.cloud;
+    $('archive-revoke').hidden=!info.cloud&&!info.name;
+    $('archive-retry').hidden=!info.linked||!info.pending;
+    $('studio-archive').textContent=info.pending?'待归档 '+info.pending:'云端归档';
+    $('archive-state').textContent=info.cloud?(info.linked?'电脑已兑换连接码，等待接收记录':'接收电脑模拟测量'):
+      !info.name?'当前仅保存到电脑':(info.linked?'自动归档至 ':'需要重新连接 ')+info.name+
+      ' · 已确认 '+info.sent+' 条 · 待归档 '+info.pending+' 条。'+
+      (info.blocked?info.blocked+' 条存在冲突，请检查云端回收站、版本和电脑时间后重试。':'')+(info.message||'');
+  }
+  async function updateArchive(){
+    if(writing||!current())return;
+    const serial=++sequence;
+    try{
+      const info=await request('archive');
+      if(current()&&serial===sequence)archiveStatus(info);
+    }catch(e){if(current()&&archive.open&&serial===sequence)message.textContent=e.message}
+  }
+  async function changeArchive(action,payload){
+    if(writing)return;
+    writing=true;
+    const serial=++sequence;
+    const controls=archive.querySelectorAll('input,button:not(#archive-close)');
+    controls.forEach(node=>node.disabled=true);
+    message.textContent='正在处理…';
+    try{
+      const result=await request('archive/'+action,'POST',payload);
+      if(!current()||serial!==sequence)return;
+      clearCode();
+      message.textContent='';
+      if(action==='code'){
+        $('archive-output').hidden=false;
+        $('archive-code').value=result.code;
+        message.textContent='点击连接码即可全选复制。';
+      }else if(action==='preview'){
+        ticket=result.ticket;
+        $('archive-name').textContent='接收账号为 '+result.name+'，确认后自动归档新测量，并继续此前待传的记录。';
+        $('archive-check').hidden=false;
+      }else message.textContent=action==='confirm'?'已开启自动归档。':action==='retry'?'已安排重试。':'已断开，已保存的副本会保留。';
+    }catch(e){if(current()&&serial===sequence)message.textContent=e.message}
+    finally{
+      writing=false;
+      if(current()){controls.forEach(node=>node.disabled=false);updateArchive()}
+    }
+  }
+  listen('studio-archive',()=>{message.textContent='';archive.showModal();updateArchive()});
+  listen('archive-close',()=>archive.close());
+  archive.addEventListener('close',()=>{sequence++;clearCode()},{signal:life.signal});
+  listen('archive-code',()=>$('archive-code').select());
+  listen('archive-issue',()=>changeArchive('code'));
+  listen('archive-revoke',()=>changeArchive('revoke'));
+  listen('archive-retry',()=>changeArchive('retry'));
+  $('archive-input').addEventListener('input',()=>{ticket='';$('archive-check').hidden=true},{signal:life.signal});
+  listen('archive-preview',()=>{
+    const code=$('archive-input').value.trim();
+    if(!/^[a-zA-Z0-9_-]{32}$/.test(code)){message.textContent='请输入完整的 32 位云端连接码。';return}
+    changeArchive('preview',{code});
+  });
+  listen('archive-confirm',()=>{if(ticket)changeArchive('confirm',{ticket,history:$('archive-history').checked})});
+  updateArchive();
   listen('virtual-manage',()=>show('device'));
   listen('studio-storage',()=>show('storage'));
   listen('personal-close',()=>dialog.close());
   refresh();
-  const timer=setInterval(()=>{if(current()&&!document.hidden&&!dialog.open&&!busy&&$('studio-root').hidden)refresh()},6000);
-  return {refresh,sync,monitor,destroy(){clearInterval(timer);$('live-resume').hidden=true;revision++;life.abort();dialog.close();$('personal-content').replaceChildren();
+  const timer=setInterval(()=>{if(current()&&!document.hidden&&!dialog.open&&!busy&&$('studio-root').hidden){refresh();updateArchive()}},6000);
+  return {refresh,sync,monitor,destroy(){clearInterval(timer);$('live-resume').hidden=true;revision++;sequence++;life.abort();archive.close();clearCode();
+    for(const node of archive.querySelectorAll('input,button'))node.disabled=false;
+    $('archive-state').textContent=message.textContent='';
+    $('archive-cloud').hidden=$('archive-local').hidden=true;
+    $('studio-archive').textContent='云端归档';dialog.close();$('personal-content').replaceChildren();
     for(const id of ['virtual-name','virtual-state','studio-storage','personal-feedback'])$(id).textContent='';
     $('health-measure-open').hidden=false;data=null;}};
 }

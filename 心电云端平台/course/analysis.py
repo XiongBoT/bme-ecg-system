@@ -64,8 +64,8 @@ def synthetic(bpm=74):
 
 
 def inputs(kind):
-    path = source_path()
     if kind == 'real':
+        path = source_path()
         if not path:
             raise ValueError('未找到本机三分钟实采案例，请选择合成心电')
         return read_signal(path)

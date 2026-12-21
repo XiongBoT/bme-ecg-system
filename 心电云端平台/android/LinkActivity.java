@@ -70,11 +70,26 @@ public final class LinkActivity extends Activity {
             try {
                 LinkClient client=new LinkClient(input.getText().toString());
                 new AlertDialog.Builder(this).setTitle("请与电脑屏幕逐项核对")
-                    .setMessage("地址　"+client.address+"\n指纹　"+client.fingerprint+"\n\n确认后，账号和记录仅在该电脑工作台使用。请用演示账号登录。")
+                    .setMessage("地址　"+client.address+"\n指纹　"+client.fingerprint+"\n\n确认后，手机与电脑共用电脑工作台。云端归档需另行授权。请用演示账号登录。")
                     .setNegativeButton("取消",null)
                     .setPositiveButton("一致，连接",(dialog,which)->{input.setText("");open(client);}).show();
             } catch(Exception ex) {input.setError("配对文本无效或已过期，请重新扫码并检查系统时间");}
         });
+        Button paste=new Button(this);
+        paste.setText("从剪贴板粘贴并核对");
+        paste.setOnClickListener(v -> {
+            try {
+                android.content.ClipboardManager clipboard=getSystemService(android.content.ClipboardManager.class);
+                android.content.ClipData clip=clipboard.getPrimaryClip();
+                CharSequence text=clip!=null&&clip.getItemCount()>0?clip.getItemAt(0).getText():null;
+                if(text==null||text.length()>2048||!text.toString().trim().startsWith("ECG1")){
+                    input.setError("请先复制电脑的配对文本");return;
+                }
+                input.setText(text.toString().trim());
+                pair.performClick();
+            } catch(Exception e){input.setError("请手动粘贴配对文本");}
+        });
+        root.addView(paste);
         root.addView(pair);
 
     }

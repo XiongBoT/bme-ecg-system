@@ -200,7 +200,7 @@ function openReport(){
   $('report-source').textContent=data.original?'个人记录':data.kind==='real'?'历史回放':'合成信号 · 仅供演示';
   $('save').onclick=()=>task(saveReport);
   $('save').textContent=saved?'已保存':bridge?'保存到我的记录':'保存到演示记录';$('save').disabled=saved;
-  $('subtitle').textContent=`${data.label||cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
+  $('subtitle').textContent=`${data.label||cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${data.interrupted?'中断恢复':limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
   if(data.original){
     $('subtitle').textContent='本人记录 · '+fix(data.raw.length/360,2)+' 秒 · '+stamp;
   }
@@ -210,10 +210,19 @@ function openReport(){
     item('检出 R 峰',beats.length,'个',`有效 RR 间期 ${rr.intervals} 个`)+
     item('完成模型分类',real?ct.N+ct.S+ct.V:'—',real?'搏':'',real?`N ${ct.N}　S ${ct.S}　V ${ct.V}`:'合成数据不分类');
   const seconds=sampleCount()/360,usable=s.quality*seconds;
-  $('personal-result').textContent=(limit<planned?'提前结束。':'')+
+  const flat=data.frames.slice(0,limit).some(f=>f[0]==='flat');
+  const prior=data.previous;
+  $('comparison').hidden=!prior;
+  $('comparison').textContent=prior?'上次同类模拟测量（'+new Date(prior.stamp).toLocaleString()+'）持续 '+
+    fix(prior.seconds)+' 秒，质量通过率为 '+pct(prior.quality)+'，本次为 '+pct(s.quality)+'。两次仅比较信号质量。':'';
+  $('recommendation').textContent=data.interrupted?'服务中断后仅保留已确认的片段。需要完整记录时，请重新发起测量。':
+    flat&&!real?'可切换到“合成心电”再测一次，对照平直干扰对可用时长的影响。':
+    rr.mean_rate_bpm==null?(data.original?'可重新测量并保持电极接触稳定。':'可选择更长的片段，等待信号稳定后再查看。'):
+    '可在下方查看信号质量分布，切换到专业分析查看单个心搏。';
+  $('personal-result').textContent=(data.interrupted?'已恢复部分记录。':limit<planned?'提前结束。':'')+
     '本段共 '+fix(seconds)+' 秒，可用于统计的信号有 '+fix(usable)+' 秒。'+
     (rr.mean_rate_bpm==null?'能用的连续心搏不足，暂不显示平均心率。':('平均心率 '+fix(rr.mean_rate_bpm)+' 次/分。'))+
-    (data.frames.slice(0,limit).some(f=>f[0]==='flat')?'检测到平直信号，已跳过受影响的区间。':'')+
+    (flat?'检测到平直信号，已跳过受影响的区间。':'')+
     (!real?'合成信号用于演示，不能反映你的身体状况。':'心搏分类用于复核波形，不能据此判断疾病。');
   const missing=Object.entries(beats.reduce((acc,p)=>{if(p.reason)acc[p.reason]=(acc[p.reason]||0)+1;return acc},{}))
     .map(([reason,count])=>reason+' '+count+' 搏').join('，');
@@ -392,11 +401,20 @@ async function monitorMeasurement(taskInfo){
   $('badge').textContent='正在连接';
   $('advice').textContent='正在等待终端信号。离开页面不会中断任务。';
   let stopping=false,finished=false,painted=0,serverTick=0,received=0;
+  let retryStop=false;
   $('play').onclick=async()=>{
-    if(stopping||finished)return;
+    if(stopping||finished||!alive())return;
+    retryStop=false;
     stopping=true;$('play').disabled=true;$('play').textContent='正在结束…';
     try{await bridge.stop(id)}
-    catch(e){if(alive()){stopping=false;$('play').disabled=false;$('play').textContent='重试结束';notice(e.message)}}
+    catch(e){
+      if(!alive()||finished)return;
+      stopping=false;
+      retryStop=!e.status||e.status>=500;
+      $('play').disabled=retryStop;
+      $('play').textContent=retryStop?'等待重连…':'重试结束';
+      notice(retryStop?'结束请求尚未确认。请保持页面打开，重连后会重试，时长以终端为准。':e.message);
+    }
   };
   function paint(now){
     if(!alive()||finished)return;
@@ -430,8 +448,9 @@ async function monitorMeasurement(taskInfo){
         finished=true;running=false;$('play').disabled=true;$('play').textContent='任务已结束';
         $('badge').textContent='已结束';notice(info.message);return;
       }
+      if(retryStop&&!info.stopping&&info.status==='recording')void $('play').onclick();
       if(info.stopping||info.status==='uploading'){
-        stopping=true;$('play').disabled=true;$('play').textContent='正在保存…';
+        retryStop=false;stopping=true;$('play').disabled=true;$('play').textContent='正在保存…';
       }
       if(info.status==='recording'&&!data){
         data=await api('case/'+mode+'/'+planned);
@@ -442,7 +461,7 @@ async function monitorMeasurement(taskInfo){
       else $('advice').textContent=info.message;
     }catch(e){
       if(!alive())return;
-      notice('同步暂时中断，正在重新连接。'+e.message);
+      notice(retryStop?'结束请求尚未确认。请保持页面打开，重连后会重试，时长以终端为准。':'同步暂时中断，正在重新连接。'+e.message);
       if(e.status===404||e.status===403){finished=true;running=false;return}
     }
     if(alive())timer=setTimeout(poll,850);

@@ -70,6 +70,42 @@ class PlatformStudioTests(unittest.TestCase):
             self.assertEqual(first.get(path).status_code,404)
         self.assertEqual(first.post(stop).status_code,404)
 
+    def test_restart_preserves_checkpoint_and_excludes_trash_from_comparison(self):
+        from contextlib import closing
+        import sqlite3
+        self.register()
+        c=self.client
+        simulator=self.app.state.simulator
+        code=c.post('/api/studio/bind/new').json()['code']
+        def start():
+            return c.post('/api/measurements',json=dict(device_id=code,duration_s=60,
+                          simulation='sim',request_key=uuid4().hex)).json()['id']
+        def interrupt(age):
+            mid=start()
+            simulator.step()
+            with closing(sqlite3.connect(self.root/'cloud.sqlite')) as db,db:
+                db.execute('UPDATE measurement_control SET started=started-? WHERE mid=?',(age,mid))
+                db.execute('UPDATE measurement_requests SET updated_at=updated_at-? WHERE id=?',(age-8,mid))
+            simulator.recover()
+            simulator.recover()
+            simulator.step()
+            task=c.get('/api/studio/live/'+mid).json()
+            self.assertEqual(task['status'],'completed',task)
+            self.assertEqual(task['ticks'],80)
+            return task['session_id']
+        path='/api/studio/record/'
+        first=interrupt(150)
+        second=interrupt(90)
+        report=c.get(path+second).json()
+        self.assertTrue(report['interrupted'])
+        self.assertEqual(report['previous']['seconds'],8)
+        c.post('/api/sessions/'+first+'/trash')
+        self.assertIsNone(c.get(path+second).json()['previous'])
+        pending=start()
+        simulator.recover()
+        simulator.step()
+        self.assertEqual(c.get('/api/studio/live/'+pending).json()['status'],'failed')
+
     def test_automatic_save_and_cancel_before_capture(self):
         import sqlite3
         from contextlib import closing

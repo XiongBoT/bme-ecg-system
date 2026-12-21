@@ -28,6 +28,8 @@ class Simulator:
         self.connect, self.lock, self.chunk_path = connect, lock, chunk_path
         self.now, self.checked, self.insert = now, checked, insert
         self.shutdown = Event()
+        with closing(connect()) as db, db:
+            db.execute('CREATE TABLE IF NOT EXISTS course_interruptions(mid TEXT PRIMARY KEY)')
 
     def ready(self, db, code, owner):
         if not db.execute('SELECT 1 FROM course_devices WHERE code=?',(code,)).fetchone():
@@ -59,7 +61,26 @@ class Simulator:
                                 state='recording' if busy else 'standby', signal_text='软件模拟终端',
                                 received=count, saved=0, session_id=busy['session_id'] if busy else None)
 
+    def recover(self):
+        # A stopped service cannot have collected samples. Freeze the last
+        # confirmed checkpoint, or keep the user's explicit earlier stop.
+        with self.lock, closing(self.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            for task in db.execute(TASK+ACTIVE).fetchall():
+                mid=task['id']
+                if task['started'] is None:
+                    db.execute("""UPDATE measurement_requests SET status='failed', updated_at=?,
+                              message='服务重启，测量尚未开始，请重新发起' WHERE id=?""",(time.time(),mid))
+                    self.beat(db,task['device_id'],task['owner_id'],False)
+                elif task['status']=='recording' and task['stop_at'] is None:
+                    db.execute('INSERT OR IGNORE INTO course_interruptions VALUES(?)',(mid,))
+                    db.execute('UPDATE measurement_control SET stop_at=? WHERE mid=?',
+                               (max(task['started'],task['updated_at']),mid))
+                if task['started'] is not None:
+                    db.execute('UPDATE measurement_requests SET updated_at=? WHERE id=?',(time.time(),mid))
+
     def start(self):
+        self.recover()
         self.shutdown.clear()
         self.thread = Thread(target=self.run, name='ecg-simulator', daemon=True)
         self.thread.start()
@@ -85,6 +106,12 @@ class Simulator:
                 return
             if (task['status']=='recording' and task['stop_at'] is None
                     and elapsed(task,time.time())<task['duration_s']*10):
+                now=time.time()
+                if now-task['updated_at']>=1:
+                    with self.lock, closing(self.connect()) as db, db:
+                        db.execute("""UPDATE measurement_requests SET updated_at=?
+                                      WHERE id=? AND status='recording' AND updated_at=?""",
+                                   (now,task['id'],task['updated_at']))
                 continue
             try:
                 self.advance(task)
@@ -140,10 +167,12 @@ class Simulator:
             active_device(db,user,code)
             created=[]
             try:
-                self.insert(db,self.chunk_path,self.now,sid,user,data,planned,info,created,device=code,
+                interrupted=bool(db.execute('SELECT 1 FROM course_interruptions WHERE mid=?',(mid,)).fetchone())
+                self.insert(db,self.chunk_path,self.now,sid,user,data,planned,info,created,device=code,interrupted=interrupted,
                             started=datetime.fromtimestamp(row['started'],timezone.utc).isoformat())
                 db.execute("""UPDATE measurement_requests SET status='completed',updated_at=?,message=?
-                              WHERE id=?""",(time.time(),'提前结束，已保存实际片段' if ticks<planned else '测量结束，记录已保存',mid))
+                              WHERE id=?""",(time.time(),'服务中断，已保存上次确认的片段' if interrupted else
+                                       '提前结束，已保存实际片段' if ticks<planned else '测量结束，记录已保存',mid))
                 self.beat(db,code,user,False)
                 db.commit()
             except Exception:

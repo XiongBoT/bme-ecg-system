@@ -23,6 +23,14 @@ body.viewing-studio #workspace-shell,body.viewing-studio #mobile-nav,body.local-
 @media(max-width:600px){body.local-studio #records-heading{white-space:nowrap;font-size:22px}body.local-studio #records-heading+ p{font-size:13px}body.local-studio .page-heading:has(#records-heading){flex-wrap:wrap}}
 @media print{body.viewing-studio #studio-root{display:block!important;visibility:visible!important;min-height:0}}
 #personal-strip:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:1px solid #d5e6e2;border-radius:14px;padding:16px 22px;margin:0 0 22px}
+#archive-dialog{max-width:560px;line-height:1.62}
+#archive-dialog label{margin:14px 0}
+#archive-dialog input{width:100%;min-width:0}
+#archive-dialog #archive-check{margin-top:16px;padding:16px;background:#edf7f4;border-radius:12px;overflow-wrap:anywhere}
+#archive-check label{display:flex;align-items:center}
+#archive-check input[type=checkbox]{width:19px;min-height:19px;accent-color:#086e63}
+#archive-state{font-weight:600;color:#086e63;overflow-wrap:anywhere}
+#archive-feedback{color:#8b4a13}
 #personal-strip p{margin:5px 0 0;font-size:13px}
 #personal-dialog{width:min(570px,94vw);color:#193e40}
 #personal-content h3{font-size:17px;margin:23px 0 6px}

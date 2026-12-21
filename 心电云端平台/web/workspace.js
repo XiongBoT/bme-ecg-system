@@ -315,6 +315,7 @@ async function initialize() {
       $('cloud-entry').hidden=!state.localStudio||location.hostname!=='127.0.0.1';
     }
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
+    $('login-pair').hidden=$('pair-phone').hidden;
     if(config.self_register||state.studio)configureStudio(Boolean(config.self_register));
     state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {

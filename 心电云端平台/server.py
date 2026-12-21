@@ -237,8 +237,11 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         backup_schedule.start()
         simulator = getattr(_app.state, 'simulator', None)
         if simulator: simulator.start()
+        outbox = getattr(_app.state, 'outbox', None)
+        if outbox: outbox.start()
         try: yield
         finally:
+            if outbox: outbox.close()
             if simulator: simulator.close()
             workflow.close()
             backup_schedule.close()
@@ -291,6 +294,13 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                 except HTTPException as exc:
                     return JSONResponse({'detail': exc.detail}, status_code=exc.status_code,
                                         headers={'Cache-Control': 'no-store'})
+            elif (cloud_workspace and request.method=='POST' and request.url.path in
+                  ('/api/studio-transfer/redeem','/api/studio-transfer/accept')):
+                # The inbox resolves a narrowly scoped, expiring grant. Never use a
+                # browser or device identity to select the destination of a transfer.
+                if not request.headers.get('x-ecg-archive'):
+                    return JSONResponse({'detail':'缺少归档授权'},status_code=403)
+                who={'kind':'archive'}
             elif registration and request.url.path == '/api/auth/register' and request.method == 'POST':
                 if request.headers.get('x-ecg-register') != ('local' if studio else 'signup'):
                     return JSONResponse({'detail':'请使用注册页面'},status_code=403)
