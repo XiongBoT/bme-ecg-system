@@ -1,5 +1,19 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-22 统一交付 1.1.19 · #107
+
+确认另一工作区已结束且没有未提交文件。整合分支将工作台 `139ca91` 快进到 `bbf5a59`，完整保留 `1e05c2d` 的补传恢复和 `fd85186` 的发现页连点修复。测试在版本号更新前执行，使用本机隔离环境、合成信号和公开回放。临时脚本位于当前工作区的 work，下列命令按各子项目运行。
+
+| 范围 | 实际执行 | 结果 |
+| --- | --- | --- |
+| 心伴 | 后端 `python -m pytest -q --tb=short`，前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1`、`node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit`、`node node_modules/vite/bin/vite.js build` | 均 0，后端 138 项、前端 69 项通过。保留依赖弃用和前端分包提醒 |
+| 浏览器 | 根目录 `python -B -X utf8 work/134-suite.py` | 0，11 项通过，含家庭授权、社区管理、缩放、键盘和账号切换 |
+| 离线一致性 | 根目录 `python -B -X utf8 -m pytest -q -s --tb=short work/134-test_parity.py work/134-test_browser.py` 与 `python -B -X utf8 work/test134retry.py` | 均 0。三时区 27 组周报逐字段一致。验证丢回执、换端口、重复提交、两端冲突、次日暂停与保留当天打卡，挑战跨端加入和退出 |
+| 单机界面 | 根目录依次运行 `node work/134-journal.cjs work/134-assets`、`node work/134-plan.cjs work/134-assets`、`node work/134-full.cjs work/134-assets` | 均 0。日记、日期边界、计划暂停恢复、提醒校验和删除确认通过。两路模拟实计时 180.3 秒与 300.2 秒，复查报告、波形、恢复和换号 |
+| 工作台与终端 | 心电平台 `node --test tests/*.test.cjs` 和 `python -B -X utf8 -m unittest discover -s tests -p 'test_*.py' -v`，根目录 `python -B -X utf8 tools/run_checks.py --suite pi` | 均 0，网页 246 项。心电平台首次 318 通过、8 项缺研究依赖。在独立研究环境重跑 `python -B -X utf8 -m unittest discover -s tests -p '*benchmark*.py' -v` 退出 0，26 项通过，补齐 8 项。终端 379 通过，3 项受 Linux 调度与符号链接环境限制跳过 |
+| 交付检查 | 根目录 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 与 `java -cp work/134-java com.xiongbot.ecgrecords.WebPolicyTest` | 均 0，工具 38 通过，1 项符号链接跳过。安卓访问规则 57 项通过 |
+| 同步提示 | 根目录 `node 心电云端平台/android/tests/replay.cjs work/134-assets` | 初次 1，桌面导航遮住提示。复用 `60a4fd1` 的 3 条样式后重跑 0。检查 320、390、721、900、1366 像素窗口、打印隐藏和 24 条公开报告 |
+
 ## 2026-12-22 日记、计划与周报独立验收
 
 基于 1.1.18 的 `fd85186`、验收说明 `139ca91` 和补传恢复候选 `1e05c2d`。本轮仅在独立分支进行。使用合成账号、临时数据库、回环地址随机端口、无头 Edge 及公开回放。没有连接生产服务、安装 APK 或操作已有模拟器。

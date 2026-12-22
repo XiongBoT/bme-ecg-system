@@ -43,11 +43,49 @@ async function profileExport(browser,root,paired) {
   await page.close();
 }
 
+async function syncBannerLayout(browser,root) {
+  const page=await browser.newPage();
+  const origin='https://cloud.invalid';
+  const html=require('node:fs').readFileSync(path.join(root,'web/index.html'),'utf8');
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==origin)return route.abort();
+    if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html.replace(/<script[^>]*><\/script>/g,'')});
+    if(/^\/assets\/[\w-]+\.css$/.test(url.pathname))
+      return route.fulfill({path:path.join(root,'web',path.basename(url.pathname))});
+    return route.abort();
+  });
+  await page.goto(origin);
+  await page.evaluate(()=>{
+    const shell=document.querySelector('#workspace-shell');
+    document.body.replaceChildren(shell);
+    shell.hidden=false;
+    shell.classList.add('unified');
+    shell.dataset.section='journal';
+    shell.querySelector('.topbar').insertAdjacentHTML('afterend',
+      '<div class="sync-banner"><span>暂时无法同步，联网后自动重试。请保留两个窗口。</span><button>停止</button></div>');
+  });
+  for(const width of [1366,900,721,390,320]){
+    await page.setViewportSize({width,height:800});
+    const visible=await page.locator('.sync-banner span').evaluate(label=>{
+      const nav=document.querySelector('.desktop-nav').getBoundingClientRect();
+      const box=label.getBoundingClientRect();
+      return box.left>=nav.right && label.parentElement.getBoundingClientRect().right<=innerWidth &&
+        document.elementFromPoint(box.left+3,box.top+5)===label;
+    });
+    assert(visible,'The sidebar obscures the sync notice at '+width+'px');
+  }
+  await page.emulateMedia({media:'print'});
+  assert.equal(await page.locator('.sync-banner').isVisible(),false);
+  await page.close();
+}
+
 async function main() {
   assert(process.argv[2], 'Pass the assets directory of the classroom APK');
   const root = path.resolve(process.argv[2]);
   const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'msedge'});
   try {
+    await syncBannerLayout(browser,root);
     await profileExport(browser,root,true);
     await profileExport(browser,root,false);
     console.log('Paired and cloud profile export response handling passed.');
