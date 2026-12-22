@@ -84,6 +84,7 @@ class PersonalCloudTests(unittest.TestCase):
         self.assertEqual(c.post(path,json=dict(payload,owner='other')).status_code,403)
         self.assertEqual(c.post(path,json=dict(payload,ticks=32)).status_code,409)
         self.assertEqual(c.get('/api/studio/desktop-items').status_code,404)
+        self.assertEqual(c.get('/api/studio/desktop-receipts/'+'a'*64).status_code,404)
 
     def test_cloud_ai_is_opt_in_and_consent_is_single_use(self):
         with patch.dict(os.environ,ECG_AI_CHAT_URL='https://example.test/chat/completions',
@@ -224,6 +225,10 @@ from server import create_app
 enabled = sys.argv[1]
 os.environ.update(ECG_PERSONAL_WORKSPACE=enabled, ECG_PUBLIC_ACCESS='0')
 assert Path('course/platform.py').is_file() == (enabled=='1')
+assert Path('course/companion.py').is_file() == (enabled=='1')
+assert not Path('course/drafts.py').exists()
+if enabled=='1':
+    from course.companion import install_cloud_workbench
 with tempfile.TemporaryDirectory() as data:
     app=create_app(data)
     assert ('/api/studio/options' in app.openapi()['paths']) == (enabled=='1')
