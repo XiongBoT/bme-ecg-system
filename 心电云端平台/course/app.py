@@ -48,6 +48,8 @@ def create_app(folder=None):
         with lock:
             if kind not in cache:
                 try:
+                    if len(cache) >= 2:
+                        cache.pop(next(iter(cache)))
                     cache[kind] = process(kind, *inputs(kind))
                 except (OSError, KeyError, ValueError) as e:
                     raise HTTPException(422, '记录读取失败，请检查本机数据或切换合成心电') from e
@@ -77,12 +79,12 @@ def create_app(folder=None):
         return benchmarks()
 
     @app.get('/api/case/{kind}/{ticks}')
-    def load(kind: str, ticks: int, fingerprint: str = ''):
+    def load(kind: str, ticks: int, fingerprint: str = '', compact: bool = False):
         data = checked(kind, ticks)
         if fingerprint and data['fingerprint'] != fingerprint:
             raise HTTPException(409, '记录数据发生变化，无法按原样回看')
-        return dict(kind=kind, fingerprint=data['fingerprint'], **traces(data,ticks),
-                    **report(data,ticks))
+        return JSONResponse(dict(kind=kind, fingerprint=data['fingerprint'],
+                                 **traces(data,ticks,compact=compact), **report(data,ticks)))
 
     @app.get('/api/window/{kind}/{ticks}/{sample}')
     def window(kind: str, ticks: int, sample: int):

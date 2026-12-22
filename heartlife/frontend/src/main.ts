@@ -35,12 +35,25 @@ if (!window.healthShell) {
     const auth = useAuthStore(pinia)
     await auth.bootstrap()
     if (!auth.isAuthenticated) throw Error('健康档案暂时无法读取')
-    view.use(router)
-    await router.replace(initial)
-    view.mount(target)
+    let mounted = false
+    const open = async (path: string) => {
+      if (mounted) {
+        // Returning from ECG can reuse the very same Vue route.
+        if (path === router.currentRoute.value.fullPath && router.currentRoute.value.path === '/journal') {
+          window.dispatchEvent(new Event('ecg-journal-resume'))
+        }
+        return router.push(path)
+      }
+      view.use(router)
+      await router.replace(path)
+      view.mount(target)
+      mounted = true
+    }
+    if (initial) await open(initial)
     return {
-      open: path => router.push(path),
-      destroy: () => { view.unmount(); setCsrfToken(null) },
+      today: () => api.get('/me/today'),
+      open,
+      destroy: () => { if (mounted) view.unmount(); setCsrfToken(null) },
     }
   }
 }

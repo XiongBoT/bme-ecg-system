@@ -33,6 +33,41 @@ class PlatformStudioTests(unittest.TestCase):
         c.headers['X-CSRF-Token'] = token
         return values
 
+    def test_journal_draft_is_private_by_account_and_channel(self):
+        from course import ai_setup
+        self.register()
+        url='/api/studio/journal-draft/desktop/2026-12-22'
+        payload={'draft':{'base':'[]','text':'["sensitive note"]'}}
+        c=self.client
+        with patch.object(ai_setup,'protect',side_effect=lambda data, decrypt=False:data[::-1]):
+            self.assertEqual(c.post(url,json=payload).status_code,200)
+            self.assertEqual(c.get(url).json(),payload)
+            self.assertEqual(c.get(url.replace('desktop','linked')).json(),{'draft':None})
+            self.assertEqual(c.post(url.replace('2026-12-22','invalid'),json=payload).status_code,422)
+            self.assertEqual(c.post(url,json={'draft':{'text':'x'}}).status_code,422)
+            for p in self.root.rglob('*.draft'):
+                self.assertNotIn(b'sensitive note',p.read_bytes())
+            c.headers['X-CSRF-Token']='wrong'
+            self.assertEqual(c.post(url,json={'draft':None}).status_code,403)
+            c.cookies.clear()
+            self.assertIn(c.get(url).status_code,(401,403))
+            self.register('another')
+            self.assertIsNone(c.get(url).json()['draft'])
+            self.assertEqual(c.post(url,json=payload).status_code,200)
+            self.assertEqual(c.post(url,json={'draft':None}).status_code,200)
+            self.assertIsNone(c.get(url).json()['draft'])
+
+    def test_compact_replay_defers_intermediate_filters(self):
+        self.register()
+        path='/api/studio/case/sim/600'
+        light=self.client.get(path+'?compact=true').json()
+        full=self.client.get(path).json()
+        self.assertNotIn('hp',light)
+        self.assertNotIn('notch',light)
+        for field in ('filtered','raw','peaks','quality','stats'):
+            self.assertEqual(light[field],full[field])
+        self.assertEqual(len(full['hp']),21600)
+
     def test_coaching_requires_fresh_consent_and_access_to_record(self):
         self.register()
         c = self.client

@@ -482,7 +482,7 @@ function closeStudio(){
 }
 async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
-  const epoch=state.epoch,version=++studioGeneration;
+  const epoch=state.epoch,version=++studioGeneration,originScroll=window.scrollY;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
   const request=async(path,method='GET',payload=null)=>{
     if(!current())throw Error('登录状态已变更');
@@ -517,7 +517,7 @@ async function openStudio(record=null,live=null,returnUrl=null){
         selectSession(sid);
         if(typeof MobileUI!=='undefined')MobileUI.filtersChanged();
       }
-      reloadList();state.personal?.refresh();window.scrollTo(0,0);
+      reloadList();state.personal?.refresh();window.scrollTo(0,record?originScroll:0);
     };
     $('workspace-shell').hidden=true;
     host.hidden=false;

@@ -9,12 +9,15 @@ export function embeddedRoute(path: string) {
   return 'discover'
 }
 
+export type JournalDraft = {base:string, text:string}
 export interface LocalShell {
+  journalDraft?: (day:string, value?:JournalDraft|null) => Promise<JournalDraft|null>
   phone?: boolean
   request: typeof fetch
   myWeek?: (week: string, timezone?: string) => Promise<Omit<import('./types/ecg').EcgWeeklySummaryData, 'ecg_user' | 'expires_at'>>
   navigate: (tab: string, path: string, date?: string) => void
   mount?: (target: HTMLElement, ticket: string, initial: string) => Promise<{
+    today: () => Promise<{items: {title:string,completed:boolean}[]}>
     open: (path: string) => Promise<unknown>
     destroy: () => void
   }>

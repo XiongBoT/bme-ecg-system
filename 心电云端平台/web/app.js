@@ -154,6 +154,7 @@ async function refresh() {
     ]);
     if(epoch!==state.epoch || listEpoch!==state.listEpoch) return;
     state.total=result.total; state.sessions=result.sessions;
+    globalThis.UnifiedHealth?.latest?.();
     if(state.page && !result.sessions.length) {state.page=Math.max(0,Math.ceil(result.total/20)-1); state.busy=false; return refresh();}
     text('records-page',(state.page+1)+' / '+Math.max(1,Math.ceil(result.total/20)));
     $('records-prev').disabled=!state.page; $('records-next').disabled=(state.page+1)*20>=result.total;
@@ -316,6 +317,7 @@ async function loadWave() {
     const wave=await (await api('/api/sessions/'+encodeURIComponent(sid)+'/waveform?'+params)).json();
     if(sid!==state.selected || generation!==state.generation) return;
     state.wave=wave; const s=wave.session; $('content').hidden=false; detailFeedback();
+    $('content').classList.toggle('studio-summary',!!s.studio);
     text('record-name',s.name || '采集会话');text('record-note',s.note || '');text('record-id',s.session_id);text('source',sources[s.source] || '来源未知');
     text('trash-record',s.trashed_at?'恢复记录':'移入回收站');
     $('source').className='pill'+(s.source==='demo'?' warning':'');

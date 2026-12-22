@@ -176,7 +176,7 @@ def coaching(info, kind, consent=False, target=None, *, record_id=''):
             care = '心慌反复或越来越频繁时，请带记录就医，医生可评估是否需要做动态心电图。\n'+URGENT
         elif not public and (rate < 60 or rate > 100):
             care = '若在安静休息时仍反复出现类似心率，请咨询医生。\n'+care
-    extra = dict(provider=None, hint='可在电脑端运行“配置AI解读.cmd”启用在线解读。')
+    extra = dict(provider=None, hint='可在电脑启动窗口下方设置 AI 解读。')
     if config:
         url, model, _ = config
         binding = hashlib.sha256(json.dumps([SCOPE, record_id, url, model, metrics]).encode()).hexdigest()

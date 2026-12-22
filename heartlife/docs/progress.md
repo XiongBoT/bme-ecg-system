@@ -327,3 +327,17 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | PASS · 交互 | 使用成品资源、临时档案及回环服务，设 PACK=1、NODE_PATH 指向心伴前端 node_modules，执行 `node work/129-phone.cjs`、`node work/129-flow.cjs`、`node work/129-case.cjs` 各退出 0。覆盖单机时长与提前结束、日记、打卡、周报、恢复记录、320 像素小屏、双端同步、断线输入保留、跨端草稿冲突、报告直达和专业分析返回。多个测试服务、模拟器和打包并行时，公开 105 回放有一次 JSON 编码内存不足，关闭额外测试进程后单独重跑通过。模型回复沿用上版 105 已获授权的文本，未再次调用外部 API。 |
 | PASS · Android 15 | 只读测试 AVD ECG_API35，ADB 覆盖安装 1.1.14 → 1.1.15（18）。本机 emu129single.py 验证单机创建、测量、返回保护与保存。更新最终 APK 后用 emu129pc.py 和 emu129link.py 验证手动配对及登录。首次在采到信号前立即结束，显示“已取消，尚未采集”，没有报告。emu129retry.py 等待有效采样后提前结束，报告和返回通过。emu129recover.py 验证飞行模式恢复与列表入口，退出 0。 |
 | 未验证 | 本版未在实体手机上安装，未测试实体相机、真实硬件采集、临床有效性和公网部署。日记草稿只在当前登录的内存中暂存。 |
+
+## 2026-12-22 · 1.1.16（19）电脑和手机日常操作
+
+| 阶段 | 执行与结果 |
+|---|---|
+| Red → Green | 心伴前端运行 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 tests/quick-plan.spec.ts`，初测缺少 sleepParts，退出 1。平台在 test_platform_studio.py 新增 test_compact_replay_defers_intermediate_filters、test_journal_draft_is_private_by_account_and_channel，首次两项失败（完整滤波数据未按需加载、草稿接口 404）。分别见本地 work/130-earlyvue.txt 和 work/130-early.txt。补全实现后相关套件通过。 |
+| PASS · 跨端日记 | 本机 work/130-flow.cjs 检出手机保存 35 分钟后电脑从心电返回同一路由仍保留旧值，刷新时误入冲突选择。返回日记时先暂存当前输入，再重读同日数据。增加 ui03-home-journal-plans.spec.ts 覆盖同一路由重新进入，复测电脑读取 35、改为 42、加密暂存、刷新后恢复 42 通过。反向冲突仍须明确选择。 |
+| PASS · 心伴 | 在 heartlife/frontend 设置 `NODE_OPTIONS=--no-experimental-webstorage --max-old-space-size=1024`，执行上面的 Vitest 命令去掉文件名，10 个文件、64 项通过，退出 0。一次并行复测遇到内存不足，另一轮 PowerShell 异常，最终串行重跑见 work/130-vuefinal.txt。运行 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。Vite 有大文件提示。 |
+| PASS · 平台 | 在心电云端平台执行 `node --test --test-isolation=none "tests/*.test.cjs"`，211 项通过。Python 3.12 执行 `python -B -X utf8 -m unittest discover -s tests -p test_coaching.py -v`，按同一方式运行 platform_studio、course、android_package、personal_cloud、auth，共 48 项通过。覆盖账号与草稿通道隔离、解读设置的验证失败保留和清除、回放与权限。 |
+| PASS · 页面 | 版本升级前在临时回环服务和无头 Edge 中串行运行 work/130-flow.cjs、130-phone.cjs、130-case.cjs，均退出 0。验证 320 至 375 像素手机页面、电脑联测、提前结束与专业视图、计划打卡、单机离线恢复、回收站、公开样本 105 的建议交互。AI 使用之前获准的回复在本机回放，未发起新请求。 |
+| PASS · 交付 | 核对 Windows 启动器文件版本、ZIP 和 APK 目录与内容、24 条公开数据、26 条手机片段及 171 篇文章。归档扫描首次在与模拟器并行时内存不足，改为分块校验后通过。APK 原签名一致。启动器在独立临时 LOCALAPPDATA 运行 `心电健康助手.exe --check`，验证窗体初始化、本地设置状态查询、两个服务启动和停止，退出 0。 |
+| PASS · Android 15 | ECG_API35 只读模拟器先后执行 adb install -r 覆盖 1.1.15 → 1.1.16（19）。在 work/ 下运行 emu130single.py 验证单机测量和返回保护，emu130pc.py 使用解压后的运行环境和临时档案。首次流程中断，恢复临时服务后 emu130link.py 和 emu130recover.py 验证手动配对、证书确认、登录、测量、报告、返回、飞行模式重连和列表入口，退出 0。临时服务与模拟器已关闭。 |
+| PASS · 成品回归 | WIN_DIR 指向解压后的应用文件，PACK=1，手机资源从最终 APK 提取。按顺序重跑 flow、phone、case 均退出 0，见 work/130-out-*.txt。移动到 1.1.16 交付目录后，重验三项 SHA-256、运行包内 `runtime/python.exe -B -X utf8 -m course --check` 和启动器 `--check` 均通过。文档及仓库检查通过，工具测试 37 项通过，1 项创建符号链接受限跳过。 |
+| 未验证 | 实体手机覆盖安装、相机扫码和局域网联测留到最后。未做实际硬件采集、临床有效性验证、DeepSeek 新密钥实连或公网部署。 |

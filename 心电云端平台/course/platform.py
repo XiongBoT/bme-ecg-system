@@ -9,7 +9,7 @@ from .personal import add_personal, active_device, check_deleted
 
 import numpy as np
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from protocol import FS, HEADER, ROWS, valid
 from .insights import SCOPE, coaching
@@ -112,6 +112,9 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     router = APIRouter(prefix='/api/studio',dependencies=[Depends(owner)])
     add_personal(router,connect,owner,write_lock,chunk_path,now,insert_session)
+    if allow_private_example:
+        from .drafts import add_drafts
+        add_drafts(app, router, owner)
     compute = Lock()
     cache = {}
     last = {}
@@ -143,6 +146,9 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         with compute:
             if kind not in cache:
                 try:
+                    # The detector retains full per-sample state. Bound the live set.
+                    if len(cache) >= 2:
+                        cache.pop(next(iter(cache)))
                     cache[kind]=process(kind,*inputs(kind))
                 except (ValueError,KeyError,OSError) as error:
                     raise HTTPException(422,'无法读取该记录，请选择合成心电') from error
@@ -169,9 +175,9 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         return coaching(summary, 'public', True, payload['target'], record_id=f'catalog:{owner()}:{kind}:{ticks}')
 
     @router.get('/case/{kind}/{ticks}')
-    def case(kind:str,ticks:int):
+    def case(kind:str,ticks:int,compact:bool=False):
         data=checked(kind,ticks)
-        return dict(kind=kind,**traces(data,ticks),**replay_report(kind,data,ticks))
+        return JSONResponse(dict(kind=kind,**traces(data,ticks,compact=compact),**replay_report(kind,data,ticks)))
 
     @router.get('/summary/{kind}/{ticks}')
     def partial(kind:str,ticks:int):
@@ -245,7 +251,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                         target, record_id=sid)
 
     @router.get('/record/{sid}')
-    def record(sid:str):
+    def record(sid:str,compact:bool=False):
         data,meta=saved(sid)
         ticks=len(data['frames'])
         s=meta.get('studio')
@@ -268,10 +274,10 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 old=prior['studio']
                 previous=dict(seconds=old['ticks']/10,quality=old['quality'],stamp=prior['started_utc'])
         summary = report(data,ticks)
-        return dict(insight=guidance(sid,data,meta,summary),previous=previous,interrupted=bool(s and s.get('interrupted')),
+        return JSONResponse(dict(insight=guidance(sid,data,meta,summary),previous=previous,interrupted=bool(s and s.get('interrupted')),
                     kind=data['kind'],label=CASES[data['kind']],planned=s['planned'] if s else ticks,
                     stamp=meta['started_utc'],original=not bool(s),origin=meta['source'],
-                    **traces(data,ticks),**summary)
+                    **traces(data,ticks,compact=compact),**summary))
 
     @router.post('/record/{sid}/coaching')
     def coach(sid:str, payload:dict):

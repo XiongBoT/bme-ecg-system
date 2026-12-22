@@ -4,7 +4,7 @@ const sessionDrafts = new WeakMap<object, Map<string, {base:string, text:string}
 </script>
 
 <script setup lang="ts">
-import { completeHabit } from '../utils/quickPlan'
+import { completeHabit, sleepParts } from '../utils/quickPlan'
 import { dayFromLink } from '../utils/ecgEntry'
 import { useRoute } from 'vue-router'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
@@ -69,6 +69,13 @@ const entries = ref<JournalEntry[]>([])
 const currentRecorded = ref(false)
 
 const sleepInput = ref('')
+const sleep = computed(() => sleepParts(sleepInput.value))
+function selectSleep(part:number, e:Event) {
+  const parts = [...sleep.value]
+  parts[part] = (e.target as HTMLSelectElement).value
+  if (!parts[part]) { sleepInput.value = ''; return }
+  sleepInput.value = String(Math.min(1440,Number(parts[0])*60+Number(parts[1])))
+}
 const activityInput = ref('')
 const moodInput = ref<MoodValue | null>(null)
 const selectedTags = ref<string[]>([])
@@ -92,11 +99,51 @@ function snapshot() {
   return JSON.stringify([sleepInput.value, activityInput.value, moodInput.value,
     selectedTags.value, customTagInput.value, noteInput.value])
 }
+const store = window.healthShell?.journalDraft
+const draftMessage = ref('')
+let pendingDraft: ReturnType<typeof setTimeout> | undefined
+let previousWrite = Promise.resolve()
+function persist(day:string) {
+  if (!store || !day) return
+  const value = drafts.get(day) ?? null
+  previousWrite = previousWrite.then(async () => {
+    try {
+      await store(day, value)
+      if (loadedDay === day) draftMessage.value = value ? '草稿已加密暂存' : ''
+    } catch {
+      if (loadedDay === day) draftMessage.value = '草稿暂存失败，请保留页面并手动保存'
+    }
+  })
+}
 function stash() {
   if (!embedded || !loadedDay || conflict.value) return
+  clearTimeout(pendingDraft)
+  pendingDraft = undefined
   const text = snapshot()
+  if (baseline === text && !drafts.has(loadedDay)) return
   if (baseline === text) drafts.delete(loadedDay)
   else drafts.set(loadedDay, {base:baseline, text})
+  persist(loadedDay)
+}
+watch(snapshot, () => {
+  if (!store || !loadedDay || loading.value || saving.value || conflict.value) return
+  clearTimeout(pendingDraft)
+  pendingDraft = setTimeout(stash, 350)
+})
+function flushDraft() {
+  if (pendingDraft && !saving.value) stash()
+}
+onMounted(() => {
+  if (embedded) window.addEventListener('ecg-journal-resume', resumeJournal)
+  window.addEventListener('pagehide', flushDraft)
+  document.addEventListener('visibilitychange', flushDraft)
+})
+function resumeJournal() {
+  if (saving.value || loading.value || conflict.value) return
+  stash()
+  statusMessage.value = ''
+  deleteConfirmOpen.value = false
+  void loadMonthAndDate(selectedDate.value)
 }
 function restoreDraft() {
   const draft = drafts.get(loadedDay)
@@ -110,14 +157,21 @@ function restoreDraft() {
   noteInput.value = note
   extrasOpen.value = !!(tags.length || custom || note)
   conflict.value = false
-  statusMessage.value = '已恢复本次登录的草稿，点保存后生效'
+  statusMessage.value = '已恢复未保存的草稿，点保存后生效'
 }
 function discardDraft() {
+  clearTimeout(pendingDraft)
   drafts.delete(loadedDay)
+  persist(loadedDay)
+  draftMessage.value = ''
   conflict.value = false
 }
 onBeforeUnmount(() => {
+  window.removeEventListener('ecg-journal-resume', resumeJournal)
+  window.removeEventListener('pagehide', flushDraft)
+  document.removeEventListener('visibilitychange', flushDraft)
   stash()
+  clearTimeout(pendingDraft)
   latestLoadSeq++
   loadedDay = ''
 })
@@ -234,6 +288,26 @@ async function loadMonthAndDate(targetDate: string) {
         }
       }
     }
+    draftMessage.value = ''
+    if (store && !drafts.has(targetDate)) {
+      try {
+        await previousWrite
+        const value = await store(targetDate)
+        if (value) {
+          const fields = JSON.parse(value.text)
+          if (!Array.isArray(fields) || fields.length !== 6 ||
+              ![0,1,4,5].every(i => typeof fields[i] === 'string') ||
+              !(fields[2] === null || TACTILE_MOOD_OPTIONS.some(opt => opt.value === fields[2])) ||
+              !Array.isArray(fields[3]) || !fields[3].every(tag => typeof tag === 'string')) {
+            throw new Error('草稿格式不正确')
+          }
+          drafts.set(targetDate, value)
+        }
+      } catch {
+        draftMessage.value = '暂时无法读取草稿，请核对已保存的记录'
+      }
+    }
+    if (seq !== latestLoadSeq) return
     loadedDay = targetDate
     customTagInput.value = ''
     baseline = snapshot()
@@ -306,7 +380,7 @@ async function handleSave() {
     const day = selectedDate.value
     const submitted = snapshot()
     const saved = await api.put<JournalEntry>(`/me/journals/${day}`, payload)
-    if (drafts.get(day)?.text === submitted) drafts.delete(day)
+    if (drafts.get(day)?.text === submitted && loadedDay !== day) { drafts.delete(day); persist(day) }
     if (loadedDay !== day) return
     discardDraft()
     applyEntryToForm(saved || { ...payload, local_date: selectedDate.value, recorded: true })
@@ -338,6 +412,7 @@ async function confirmDelete() {
     const day = selectedDate.value
     await api.delete(`/me/journals/${day}`)
     drafts.delete(day)
+    persist(day)
     if (loadedDay !== day) return
     deleteConfirmOpen.value = false
     applyEntryToForm(null)
@@ -483,6 +558,7 @@ onMounted(() => {
         <button type="button" class="btn btn-ghost" @click="discardDraft">保留最新记录</button>
       </div>
     </div>
+    <small v-if="draftMessage" role="status">{{ draftMessage }}</small>
     <form @submit.prevent="handleSave">
       <fieldset class="hl-card stack journal-fields" :disabled="loading || saving || !selectedDate || !loaded || conflict">
       <div class="row-between">
@@ -495,13 +571,21 @@ onMounted(() => {
       <div class="grid-2">
         <!-- Sleep Minutes + Optional Quick Fill Chips -->
         <div class="field">
-          <label for="journal-sleep" class="field-label">
+          <label :for="embedded ? 'sleep-hours' : 'journal-sleep'" class="field-label">
             <span class="hl-label-inline">
               <MoonStar :size="20" style="color: var(--hl-brand)" aria-hidden="true" />
-              <span>睡眠时长（分钟）</span>
+              <span>{{embedded?'睡眠时长':'睡眠时长（分钟）'}}</span>
             </span>
           </label>
-          <input
+          <div v-if="embedded" class="sleep-parts">
+            <select id="sleep-hours" aria-label="睡眠小时" :value="sleep[0]" @change="selectSleep(0,$event)">
+              <option value="">— 时</option><option v-for="h in 25" :key="h" :value="String(h-1)">{{ h-1 }} 时</option>
+            </select>
+            <select aria-label="睡眠分钟" :value="sleep[1]" :disabled="sleep[0]==='24'" @change="selectSleep(1,$event)">
+              <option value="">— 分</option><option v-for="m in 60" :key="m" :value="String(m-1)">{{ m-1 }} 分</option>
+            </select>
+          </div>
+          <input v-else
             id="journal-sleep"
             type="number"
             min="0"

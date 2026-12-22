@@ -6,6 +6,9 @@ const $=id=>document.getElementById(id);
 const {drawWave,drawTrack,teal,clock,stateText}=bindPlots($);
 const shadow=$('life-host').attachShadow({mode:'open'});
 const screen=$('screen'),drawer=$('personal');
+const overview=ECGHealth.overview($('home'),()=>openLife('/plans'));
+$('home').querySelector('.intro').after(overview.box);
+let selectedDay='';
 let vault,catalog,life,mounting,tab='home',route='',run=null,version=0,current=null;
 function tag(parent,type,text='',cls=''){
   const el=document.createElement(type);
@@ -84,7 +87,18 @@ $('unlock').onsubmit=async e=>{
     $('avatar').textContent=Array.from(name)[0];
     $('unlock').hidden=true;
     $('app-phone').hidden=false;
-    window.healthShell={request:lifeRequest(vault,name),navigate,phone:true};
+    const profile=vault;
+    window.healthShell={request:lifeRequest(profile,name),navigate,phone:true,
+      async journalDraft(day,value){
+        if(value===undefined)return profile.state.drafts?.[day]??null;
+        await profile.change(state=>{
+          state.drafts??={};
+          if(value)state.drafts[day]=value;
+          else delete state.drafts[day];
+        });
+        return null;
+      }
+    };
     home();
   }catch(e){
     $('error').textContent=e.name==='OperationError'?'密码不正确或本机档案损坏':e.name==='QuotaExceededError'?'本机空间不足':e.message;
@@ -104,7 +118,16 @@ function list(dst,items,trash=false){
 }
 function home(day){
   select('home');
-  const date=typeof day==='string'?day:'';
+  const date=selectedDay=typeof day==='string'?day:'';
+  overview.box.hidden=!!date;
+  const latest=vault.state.records.find(r=>!r.trash);
+  overview.recent(latest?{source:'模拟测量',rate:latest.rate,seconds:latest.ticks/10,
+    date:new Date(latest.stamp).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),
+    open:()=>showReport(latest)}:null);
+  const owner=vault;
+  window.healthShell.request('/api/v1/me/today').then(r=>r.json()).then(r=>{
+    if(vault===owner)overview.update(r.items||[]);
+  }).catch(()=>{if(vault===owner)overview.update([])});
   $('list-title').textContent=date?date+' 记录':'最近记录';
   $('reset').hidden=!date;
   list($('records'),vault.state.records.filter(r=>!r.trash&&(!date||r.day===date)));
@@ -194,12 +217,18 @@ async function begin(kind,planned){
     if(version!==id)return;
     const stamp=Date.now();
     run={kind,planned,stamp,clip,id:crypto.randomUUID(),ticks:1};
-    button(card,clip.source?'结束并查看':'结束并保存',finish,'primary').id='stop';
+    const stop=button(card,clip.source?'结束并查看':'结束并保存',finish,'primary');
+    stop.id='stop';
+    stop.disabled=true;
+    stop.textContent='正在准备…';
     const step=()=>{
       if(!run||run.saving)return;
       const ticks=run.ticks=Math.min(planned,Math.max(1,Math.floor((Date.now()-stamp)/100)));
       const frame=clip.frames[ticks-1];
-      info.textContent=clock(Math.floor(ticks/10))+' / '+clock(planned/10)+' · '+(frame[1]??'—')+' 次/分';
+      if(stop.disabled&&ticks>=1){
+        stop.disabled=false;stop.textContent=clip.source?'结束并查看':'结束并保存';
+      }
+      info.textContent='剩余 '+clock(Math.ceil((planned-ticks)/10))+'  ·  '+(frame[1]==null?'正在获取心率':Math.round(frame[1])+' 次/分');
       status.textContent=(stateText[frame[0]]||'分析中')+' · '+(clip.source?'公开回放':'模拟信号');
       paint(clip,ticks);
       drawTrack('track',clip.frames.slice(0,planned),ticks);
@@ -210,18 +239,19 @@ async function begin(kind,planned){
 }
 async function finish(){
   if(!run||run.saving)return;
-  run.saving=true;clearTimeout(run.timer);
+  run.saving=true;clearTimeout(run.timer);$('stop').disabled=true;$('stop').textContent='正在保存…';
   const {id,kind,ticks,planned,stamp,clip}=run;
   const item={id,kind,ticks,planned,stamp,day:dateOf(new Date(stamp)),rate:summary(clip,ticks).rate,fingerprint:clip.fingerprint};
   try{
     if(!clip.source)await vault.change(s=>{if(!s.records.some(r=>r.id===id))s.records.unshift(item)});
   }catch{
-    run.saving=false;problem();$('stop').textContent='重试保存';return;
+    run.saving=false;problem();$('stop').disabled=false;$('stop').textContent='重试保存';return;
   }
   run=null;busy(false);
   await showReport(item,clip);
 }
 async function showReport(item,clip){
+  const fromHome=tab==='home', day=selectedDay, top=window.scrollY;
   select('report');
   const id=version;
   const {kind,ticks}=item;
@@ -231,7 +261,7 @@ async function showReport(item,clip){
     tag(screen,'p','波形版本已变化，无法还原原报告。');return;
   }
   const src=clip.source,m=summary(clip,ticks);
-  current=src?replay:home;
+  current=src?replay:fromHome?()=>{home(day);window.scrollTo(0,top)}:home;
   tag(screen,'h1',catalog.labels[kind]+' · 报告');
   const card=tag(screen,'div','','card');
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');

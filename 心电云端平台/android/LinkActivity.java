@@ -72,7 +72,7 @@ public final class LinkActivity extends Activity {
         local.setTextSize(16);
         root.addView(local);
         TextView instructions=new TextView(this);
-        instructions.setText("电脑运行「启动手机联测.cmd」，手机连接同一可信 Wi-Fi 或热点。");
+        instructions.setText("电脑打开「心电健康助手」，点「手机联测」。两端连同一可信 Wi-Fi 或热点。");
         instructions.setTextSize(14);
         instructions.setPadding(0,0,0,dp(10));
         root.addView(instructions);
@@ -124,6 +124,17 @@ public final class LinkActivity extends Activity {
         remote.setText("公网服务 · 与电脑工作台分别保存数据");
         remote.setPadding(0,dp(24),0,dp(10));
         remote.setTextColor(Color.rgb(65,92,92));
+        Button advanced=new Button(this);
+        advanced.setText("更多连接方式");
+        advanced.setOnClickListener(v->{
+            boolean show=cloud.getVisibility()!=View.VISIBLE;
+            remote.setVisibility(show?View.VISIBLE:View.GONE);
+            cloud.setVisibility(show?View.VISIBLE:View.GONE);
+            advanced.setText(show?"收起":"更多连接方式");
+        });
+        remote.setVisibility(View.GONE);
+        cloud.setVisibility(View.GONE);
+        root.addView(advanced);
         root.addView(remote);
         root.addView(cloud);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN

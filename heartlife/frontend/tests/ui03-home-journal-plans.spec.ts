@@ -214,6 +214,10 @@ describe('UI-03 Warm Companion Home, Journal & Habit Plans Suite', () => {
         return page
       }
       let page = await visit()
+      saved = 18
+      window.dispatchEvent(new Event('ecg-journal-resume'))
+      await flushPromises()
+      expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('18')
       await page.get('#journal-activity').setValue('35')
       page.unmount()
       page = await visit()

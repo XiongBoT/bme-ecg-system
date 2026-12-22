@@ -1,5 +1,6 @@
 """Assemble an isolated, course demo with optional verified PhysioNet excerpts from the active Windows environment."""
 import argparse
+import os
 from pathlib import Path
 import re
 import shutil
@@ -91,19 +92,33 @@ def check_distribution(out, public_files):
         if path.is_symlink():
             raise ValueError('公开片段不能为链接')
         clip.check(path.read_bytes())
-    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
+    restricted = {'.draft','.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
     permitted = {runtime/'Lib/codex-rejected-cas.pem', out/'heartlife/lib/certifi/cacert.pem', *public_files}
     for path in out.rglob('*'):
         if path.is_file() and path not in permitted and (
-                path.suffix.lower() in restricted or path.name.lower().startswith('.env')
+                path.suffix.lower() in restricted or path.name.lower() == 'config.bin' or path.name.lower().startswith('.env')
                 or path.name.lower().endswith(('-wal','-shm','-journal'))):
             raise ValueError('发现不应分发的文件，请检查打包目录')
+
+
+def build_launcher(destination):
+    compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    if destination.exists():
+        raise FileExistsError(destination)
+    subprocess.run([compiler, '/nologo', '/target:winexe', '/optimize+', '/codepage:65001',
+                    '/utf8output', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
+                    '/out:' + str(destination), Path(__file__).with_name('DesktopLauncher.cs')], check=True)
 
 
 def build(out, heartlife_env=None, public_ecg=False):
     if sys.platform != 'win32' or sys.prefix == sys.base_prefix:
         raise RuntimeError('使用已安装课程依赖的 Windows 虚拟环境运行')
     out.mkdir(parents=True, exist_ok=False)
+    root = out
+    if heartlife_env:
+        build_launcher(root/'心电健康助手.exe')
+        out = root/'应用文件'
+        out.mkdir()
     runtime = out / 'runtime'
     runtime.mkdir()
     base = Path(sys.base_prefix)
@@ -160,6 +175,9 @@ def build(out, heartlife_env=None, public_ecg=False):
     (runtime/f'python3{sys.version_info.minor}._pth').write_text(
         'Lib\nDLLs\nLib/site-packages\n../'+WEB+'\n',encoding='utf-8')
     tracked = subprocess.check_output(['git','ls-files','-z'],cwd=ROOT).decode().split('\x00')
+    required = WEB + '/course/drafts.py'
+    if required not in tracked:
+        tracked.append(required)
     for rel in filter(None,tracked):
         path = Path(rel)
         folder = str(path.parent).replace('\\','/')
@@ -190,7 +208,7 @@ def build(out, heartlife_env=None, public_ecg=False):
     (out/'配置AI解读.cmd').write_text(
         '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course.ai_setup\npause\n',
         encoding='ascii',newline='\r\n')
-    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，逐次确认后发送五项参数。\n\n'
+    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，逐次确认后发送模拟 7 项、实采或公开回放 10 项汇总参数。\n\n'
     for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',
@@ -225,8 +243,13 @@ def build(out, heartlife_env=None, public_ecg=False):
                     "d=tempfile.TemporaryDirectory(); p=Pair('127.0.0.1',12345,d.name); "
                     "assert '<svg' in qr_svg(p.code); d.cleanup()"],cwd=out,check=True)
     check_distribution(out, public_files)
-    if Path(str(out)+'.zip').exists(): raise FileExistsError(out)
-    print(shutil.make_archive(str(out),'zip',root_dir=out))
+    if heartlife_env:
+        (root/'使用说明.txt').write_text(
+            '双击心电健康助手.exe，选择电脑使用或手机联测。联测时请选择与手机同网的地址。\n'
+            '保持启动窗口打开，结束测量后点停止服务。AI 解读可在窗口下方设置。\n'
+            '应用文件中的命令行入口仅供备用。', encoding='utf-8-sig')
+    if Path(str(root)+'.zip').exists(): raise FileExistsError(root)
+    print(shutil.make_archive(str(root),'zip',root_dir=root))
 
 
 if __name__=='__main__':

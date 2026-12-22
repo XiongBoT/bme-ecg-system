@@ -221,15 +221,17 @@ def report(data, ticks):
                 public_source=provenance(data['kind'], ticks) if data['kind'] in PUBLIC else None)
 
 
-def traces(data, ticks):
+def traces(data, ticks, *, compact=False):
     x = data['raw'][:ticks*BLOCK]
     sos = RealECGPreprocessor().sos
     def stage(k):
         y, _ = sosfilt(sos[:k], x, zi=sosfilt_zi(sos[:k])*x[0])
         return y.round(2).tolist()
-    return dict(raw=x.tolist(), hp=stage(1), notch=stage(2),
-                filtered=data['filtered'][:len(x)].round(2).tolist(),
-                frames=data['frames'][:ticks])
+    result = dict(raw=x.tolist(), filtered=data['filtered'][:len(x)].round(2).tolist(),
+                  frames=data['frames'][:ticks])
+    if not compact:
+        result.update(hp=stage(1), notch=stage(2))
+    return result
 
 
 def benchmarks():

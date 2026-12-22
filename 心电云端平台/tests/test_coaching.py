@@ -161,3 +161,26 @@ class CoachingTests(unittest.TestCase):
             self.assertEqual(ai_setup.load(), config)
             path.write_bytes(b'corrupt')
             self.assertIsNone(ai_setup.load())
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows only')
+    def test_launcher_settings_only_save_after_verification(self):
+        from io import StringIO
+        from tempfile import TemporaryDirectory
+        from course import ai_setup
+        action = ai_setup.desktop_command
+        with TemporaryDirectory() as folder, patch.dict(os.environ, LOCALAPPDATA=folder), \
+                patch('course.ai_setup.recommend') as provider:
+            for key in ai_setup.ENV:
+                os.environ.pop(key, None)
+            self.assertEqual(action('--status-gui', StringIO()), 'local')
+            self.assertEqual(action('--verify-gui', StringIO('partial')), 'invalid')
+            provider.assert_not_called()
+            self.assertEqual(action('--verify-gui', StringIO('private-token\n')), 'saved')
+            self.assertEqual(provider.call_args.args[1]['source'], '模拟')
+            provider.side_effect = TimeoutError()
+            self.assertEqual(action('--verify-gui', StringIO('updated-token\n')), 'invalid')
+            self.assertEqual(ai_setup.load(), (*PRESET, 'private-token'))
+            self.assertEqual(action('--clear-gui', StringIO()), 'cancelled')
+            self.assertEqual(action('--status-gui', StringIO()), 'saved')
+            self.assertEqual(action('--clear-gui', StringIO('CONFIRM\n')), 'cleared')
+            self.assertIsNone(ai_setup.load())
