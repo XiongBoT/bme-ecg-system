@@ -187,6 +187,10 @@ def build(out, heartlife_env=None, public_ecg=False):
                  '心电页直接查看模拟记录。点“更多”可管理设备、打开回收站或回放公开数据。\n'
                  '点头像或从左侧向右滑打开个人菜单。私人周报只统计本人的实采心电。\n'
                  '从测量报告点“当天日记”记录生活，点“当天心电记录”查看对应日期的记录。\n\n')
+    (out/'配置AI解读.cmd').write_text(
+        '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course.ai_setup\npause\n',
+        encoding='ascii',newline='\r\n')
+    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，逐次确认后发送五项参数。\n\n'
     for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',

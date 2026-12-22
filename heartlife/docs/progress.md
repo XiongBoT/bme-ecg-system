@@ -233,3 +233,16 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | 交付与文档 | `python -B -X utf8 work/118-deliver.py` 及最终目录 `runtime/python.exe -B -X utf8 -m course --check` 均退出 0。核对 APK、ZIP 和说明的哈希、公开片段、资源、ZXing 许可与私有文件排查。`python -B -X utf8 tools/sync_docs.py --write` 更新一份离线说明。运行 `python -B -X utf8 tools/check_docs.py`、`python -B -X utf8 tools/sync_docs.py --check` 及 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 退出 0，工具测试 37 项通过，1 项因系统不允许创建符号链接跳过。 |
 
 本轮仅验证本地软件和回环联测。实体手机的安装、相机对焦、授权弹窗、切换 Wi-Fi、系统回收进程及硬件采集尚未验收。打包和浏览器临时验证脚本保留在忽略目录，源码验证入口见安卓说明。
+
+## 2026-12-22 · 1.1.9 解读配置与手机导航
+
+| 范围 | 验证记录 |
+|---|---|
+| Red → Green · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_coaching.py -v` 新增测试后退出 1，缺少预设与设置模块。实现后退出 0，3 项通过。验证逐次确认、参数范围、模拟限制、异常响应、超时、Windows 加密与损坏回退。 |
+| 回归 | 同命令指定 `test_auth.py`、`test_platform_studio.py` 各退出 0，8 项、11 项通过，包含撤回访问、回收站、同意字段及配置变更。心电云端平台执行 `node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，201 项通过。根目录 `work/suite119/runtime/python.exe -B -X utf8 work/one-tls.py <java> work/119-java` 退出 0。 |
+| 打包 | 上一版 Windows 与 Android 构建命令将 118 改为 119，各退出 0。APK v2、v3 验签与 1.1.8 签名比对通过。根目录 `python -B -X utf8 work/119-deliver.py` 和成品目录 `runtime/python.exe -B -X utf8 -m course --check` 各退出 0。补充外层启动说明后重新计算及验证 SHA256。旧版归档因后台占用中断，恢复至原目录后核对三个校验值和 5956 个 ZIP 条目一致。 |
+| PASS · 软件联测 | `work/health119-run/runtime/python.exe -B -X utf8 work/health119-run/showcase/showcase.py --verify` 退出 0。PACK=1 时 `node work/119-phone.cjs`、`node work/119-compact.cjs` 退出 0。以打包页面和回环服务验证单机操作、断线保留输入、日记、周报、任务同步、手机返回及账号隔离。模拟提供方验证取消零请求、确认一次请求。 |
+| 本机配置 | 用户在本机完成固定模拟参数的 DeepSeek 实连测试并反馈成功。便携包 `runtime/python.exe -B -X utf8 -m course.ai_setup --status` 退出 0，已配置。合成数据预览确认可加载，未提交个人测量。 |
+| 工具 | 根目录 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 退出 0，37 项通过，1 项因符号链接权限跳过。 |
+
+本轮未在实体手机或模拟器安装 1.1.9，浏览器使用 APK 解出的页面资源。未验证真实硬件，不作临床评价。

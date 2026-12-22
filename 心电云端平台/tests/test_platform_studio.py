@@ -33,6 +33,30 @@ class PlatformStudioTests(unittest.TestCase):
         c.headers['X-CSRF-Token'] = token
         return values
 
+    def test_coaching_requires_fresh_consent_and_access_to_record(self):
+        self.register()
+        c = self.client
+        sid = c.post(f'/api/studio/save/{uuid4()}/sim/600/3000').json()['session_id']
+        path = '/api/studio/record/'+sid
+        with patch('course.insights.configuration', return_value=('https://example.test/chat/completions', 'mock', 'token')), \
+                patch('course.insights.recommend', return_value='repeat') as call:
+            insight = c.get(path).json()['insight']
+            payload = dict(consent=True, target=insight['target'])
+            def send(**changes):
+                return c.post(path+'/coaching', json=dict(payload, **changes))
+            for invalid in [dict(consent=1), dict(consent=False), dict(extra='data'), dict(target=None)]:
+                self.assertEqual(send(**invalid).status_code, 403)
+            self.assertIn('本地解读', send(target='stale').json()['mode'])
+            call.assert_not_called()
+            self.assertEqual(send().json()['mode'], 'AI 辅助解读')
+            call.assert_called_once()
+            call.reset_mock()
+            self.assertEqual(c.post('/api/sessions/'+sid+'/trash').status_code, 200)
+            self.assertEqual(send().status_code, 409)
+            self.register('another')
+            self.assertEqual(send().status_code, 404)
+            call.assert_not_called()
+
     def test_same_task_on_two_clients_and_single_early_record(self):
         first = self.client
         credentials = self.register()

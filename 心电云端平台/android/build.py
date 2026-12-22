@@ -48,7 +48,7 @@ def prepare_assets(destination: Path):
 def prepare_link(destination: Path, companion=False, phone=False):
     web=destination/'web'
     html=(web/'index.html').read_text(encoding='utf-8').replace(' data-native-app="android"','')
-    html=html.replace('</head>', '<style>.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
+    html=html.replace('</head>', '<style>#service,#back-records,#health-subback,.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
                       '{display:none!important}</style><script src="/assets/link.js"></script></head>')
     (web/'linked.html').write_text(html,encoding='utf-8',newline='\n')
     shutil.copyfile(ROOT/'link.js',web/'link.js')
@@ -133,7 +133,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="12"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.8"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="13"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.9"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')

@@ -248,10 +248,11 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     @router.post('/record/{sid}/coaching')
     def coach(sid:str, payload:dict):
-        if payload != {'consent': True} or payload['consent'] is not True:
+        if (set(payload) != {'consent', 'target'} or payload['consent'] is not True
+                or not isinstance(payload['target'], str) or not payload['target']):
             raise HTTPException(403, '需要本次解读授权')
         data, _ = saved(sid)
-        return coaching(report(data,len(data['frames'])),data['kind'],True)
+        return coaching(report(data,len(data['frames'])),data['kind'],True,payload['target'])
 
     @router.get('/record/{sid}/window/{sample}')
     def saved_window(sid:str,sample:int):

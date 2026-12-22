@@ -14,10 +14,10 @@ if(bridge){
   }
   $('localLabel').hidden=true;
   if(bridge.paired){
-    $('closeStudio').textContent='‹ 返回';
+    $('back').style.display='none'; // Native back still dispatches the preview action.
     $('full').hidden=true;
   }
-  $('closeStudio').hidden=false;
+  $('closeStudio').hidden=!!bridge.paired;
   $('closeStudio').onclick=()=>bridge.exit(savedId);
   $('nav').querySelector('[data-page="history"]').hidden=true;
   $('nav').querySelector('[data-page="watch"]').hidden=viewing;
@@ -248,16 +248,21 @@ function openReport(){
     insight.open=false;
     if(data.insight){
       const show=result=>{
-        $('insights-mode').textContent=result.mode;
+        const ready=!!(result.provider&&result.target&&recordId);
+        $('insights-mode').textContent=result.mode+(ready&&result.mode==='本地解读'?' · 可用 AI':'');
         $('insights-text').textContent=result.text;
-        ask.hidden=!result.provider||!recordId;
+        $('insights-hint').textContent=ready?'服务由 '+result.provider+' 提供 · '+result.model:(result.hint||'');
+        ask.hidden=!ready||result.mode==='AI 辅助解读';
       };
       show(data.insight);
       ask.onclick=async()=>{
-        if(!confirm('本次将来源类别、总时长、有效时长、质量比例和平均心率发送至 '+data.insight.provider+'。不发送账号、日记或波形。是否同意？'))return;
+        const {provider,model,metrics:m,target}=data.insight;
+        if(!target||!m||!confirm('仅本次发送至 '+provider+'（'+model+'）\n'+
+          m.source+' · 总时长 '+m.seconds+' 秒 · 有效 '+m.usable_seconds+' 秒\n质量 '+m.quality_percent+'% · 平均心率 '+m.mean_bpm+' 次/分\n'+
+          '不发送账号、日记或波形。服务可能计费，继续吗？'))return;
         ask.disabled=true;
         try{
-          const result=await bridge.request('record/'+recordId+'/coaching','POST',{consent:true});
+          const result=await bridge.request('record/'+recordId+'/coaching','POST',{consent:true,target});
           if(savedId===recordId&&!life.signal.aborted)show(result);
         }catch{notice('暂时无法在线解读，已保留本地结果。')}
         finally{ask.disabled=false}

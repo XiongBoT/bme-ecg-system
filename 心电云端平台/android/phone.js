@@ -29,7 +29,6 @@ function select(name){
   const lifePage=['journal','plans','weekly-report'].includes(name);
   $('home').hidden=name!=='home';
   $('life').hidden=!lifePage;
-  $('return').hidden=name!=='weekly-report';
   screen.hidden=lifePage||name==='home';
   screen.replaceChildren();
   for(const b of document.querySelectorAll('[data-tab]')){
@@ -40,7 +39,7 @@ function select(name){
 }
 function detail(title,back=home){
   select('detail');
-  button(screen,'‹ 返回',back,'link');
+  current=back;
   tag(screen,'h1',title);
 }
 function navigate(_,path,date){
@@ -236,7 +235,6 @@ async function showReport(item,clip){
   }
   const src=clip.source,m=summary(clip,ticks);
   current=src?replay:home;
-  button(screen,'‹ 返回',current,'link');
   tag(screen,'h1',catalog.labels[kind]+' · 报告');
   const card=tag(screen,'div','','card');
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');
@@ -311,7 +309,6 @@ $('measure').onclick=()=>$('setup').showModal();
 $('cancel').onclick=()=>$('setup').close();
 $('start').onclick=()=>begin($('signal').value,+$('duration').value);
 $('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=replay;
-$('return').onclick=()=>openLife('/journal');
 $('weekly').onclick=()=>openLife('/weekly-report');
 $('lock').onclick=()=>location.reload();
 $('recycle').onclick=trash;
