@@ -65,7 +65,10 @@ def needs_write(current, desired, base):
 def save_plan(db, user, item, base, clock):
     today = user_local_date(clock, user.timezone)
     dates = [v.since for v in item.history]
-    if (dates != sorted(set(dates)) or dates[-1] > today or dates[0] < date(2000, 1, 1)
+    # PATCH stages schedule changes for tomorrow. Only an existing schedule
+    # can carry that revision. New plans and check-ins cannot start in the future.
+    if (dates != sorted(set(dates)) or not date(2000, 1, 1) <= dates[0] <= today
+            or dates[-1] > today + timedelta(days=1)
             or item.history[-1].mask != (weekdays_to_mask(item.weekdays) if item.active else 0)
             or any(d < dates[0] or d > today for d in item.checks)
             or item.start_date or item.end_date):

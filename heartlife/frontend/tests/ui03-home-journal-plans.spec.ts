@@ -239,6 +239,99 @@ describe('UI-03 Warm Companion Home, Journal & Habit Plans Suite', () => {
     }
   })
 
+  it('rejects blank submissions, allows zero and keeps the draft when a future day is typed', async () => {
+    vi.stubGlobal('healthShell', { phone: true })
+    try {
+      const router = makeTestRouter('/journal')
+      await router.isReady()
+      const read = vi.spyOn(api, 'get').mockResolvedValue({ items: [] })
+      const save = vi.spyOn(api, 'put').mockResolvedValue({})
+      const page = mount(JournalView, { global: { plugins: [router] } })
+      await flushPromises()
+      const date = page.get('#journal-date')
+      const today = (date.element as HTMLInputElement).value
+      await page.get('form').trigger('submit')
+      await flushPromises()
+      expect(save).not.toHaveBeenCalled()
+      expect(page.text()).toContain('请至少记录一项有效内容')
+      await page.get('#journal-activity').setValue('0')
+      read.mockClear()
+      await date.setValue('2099-01-01')
+      await flushPromises()
+      expect(read).not.toHaveBeenCalled()
+      expect(page.text()).toContain('不能记录未来日期的日记')
+      expect(page.get('#journal-activity').element.matches(':disabled')).toBe(true)
+      await date.setValue(today)
+      await flushPromises()
+      expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('0')
+      await page.get('form').trigger('submit')
+      await flushPromises()
+      expect(save).toHaveBeenCalledWith('/me/journals/' + today, expect.objectContaining({ activity_minutes: 0 }))
+      page.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('invalidates pending journal responses when the date is cleared', async () => {
+    const router = makeTestRouter('/journal')
+    await router.isReady()
+    let finish!: (response: Response) => void
+    const pending = new Promise<Response>((resolve) => { finish = resolve })
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(jsonResponse({ items: [] }))
+      .mockReturnValueOnce(pending)
+    const page = mount(JournalView, { global: { plugins: [router] } })
+    await flushPromises()
+    await page.get('#journal-date').setValue('')
+    finish(jsonResponse({ activity_minutes: 48 }))
+    await flushPromises()
+    expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('')
+    expect(page.get('#journal-activity').element.matches(':disabled')).toBe(true)
+    page.unmount()
+  })
+
+  it('keeps paused and rest-day plans manageable when nothing is due today', async () => {
+    const router = makeTestRouter('/plans')
+    await router.isReady()
+    const items = [
+      { id: 'paused', title: '暂停的计划', active: false, weekdays: [2] },
+      { id: 'rest', title: '另一天的计划', active: true, weekdays: [3] },
+    ]
+    vi.spyOn(api, 'get').mockImplementation(async path => ({ items: path === '/me/plans' ? items : [] }))
+    const update = vi.spyOn(api, 'patch').mockResolvedValue({})
+    const page = mount(PlansView, { global: { plugins: [router] } })
+    await flushPromises()
+    const manage = page.get('[aria-label="我的全部计划"]')
+    expect(manage.text()).toContain('暂停的计划')
+    expect(manage.text()).toContain('另一天的计划')
+    await manage.findAll('button').find(b => b.text() === '启用')!.trigger('click')
+    expect(update).toHaveBeenCalledWith('/me/plans/paused', { active: true })
+    page.unmount()
+  })
+
+  it('preserves a custom plan until the enabled reminder has a time', async () => {
+    const router = makeTestRouter('/plans')
+    await router.isReady()
+    vi.spyOn(api, 'get').mockResolvedValue({ items: [] })
+    const create = vi.spyOn(api, 'post').mockResolvedValue({})
+    const page = mount(PlansView, { global: { plugins: [router] } })
+    await flushPromises()
+    const form = page.get('[aria-label="新建自定义计划"] form')
+    await form.get('#plan-new-title').setValue('傍晚散步')
+    await form.get('input[type=checkbox]').setValue(true)
+    await form.get('#plan-reminder-time').setValue('')
+    await form.trigger('submit')
+    await flushPromises()
+    expect(create).not.toHaveBeenCalled()
+    expect(page.text()).toContain('请选择提醒时间')
+    expect(form.get('#plan-new-title').attributes('maxlength')).toBe('80')
+    await form.get('#plan-reminder-time').setValue('19:00')
+    await form.trigger('submit')
+    expect(create).toHaveBeenCalledWith('/me/plans', expect.objectContaining({ title: '傍晚散步', reminder_time: '19:00' }))
+    page.unmount()
+  })
+
   it('blocks edits and submission until the selected journal day finishes loading', async () => {
     const router = makeTestRouter('/journal')
     await router.isReady()

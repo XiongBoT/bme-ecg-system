@@ -118,6 +118,11 @@ test.describe('HeartLife End-to-End Acceptance Matrix', () => {
     await page.getByRole('button', { name: '创建计划' }).click()
     await expect(page.locator('body')).toContainText('晚饭后散步25分钟')
 
+    const manage = page.locator('[aria-label="我的全部计划"]')
+    await manage.getByRole('button', { name: '暂停', exact: true }).click()
+    await expect(manage.getByRole('button', { name: '启用', exact: true })).toBeVisible()
+    await page.reload()
+    await manage.getByRole('button', { name: '启用', exact: true }).click()
     await page.getByRole('button', { name: '完成打卡' }).first().click()
     await expect(page.getByRole('button', { name: '撤销打卡' }).first()).toBeVisible()
 

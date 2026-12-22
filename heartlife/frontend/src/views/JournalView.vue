@@ -61,6 +61,11 @@ const monthOpen = ref(!embedded)
 const extrasOpen = ref(!embedded)
 const route = embedded ? useRoute() : null
 const selectedDate = ref(dayFromLink(todayStr.value, String(route?.query.date || '')))
+const dateError = computed(() => {
+  const day = selectedDate.value
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return '请选择有效的记录日期'
+  return day > todayStr.value ? '不能记录未来日期的日记' : ''
+})
 if (route) watch(() => route.query.date, date => {
   selectedDate.value = dayFromLink(todayStr.value, String(date || ''))
 })
@@ -253,6 +258,13 @@ async function loadMonthAndDate(targetDate: string) {
   loaded.value = false
   conflict.value = false
   const seq = ++latestLoadSeq
+  if (dateError.value) {
+    loading.value = false
+    draftMessage.value = ''
+    errorMessage.value = dateError.value
+    entries.value = []
+    return
+  }
   loading.value = true
   errorMessage.value = ''
   const ym = targetDate.slice(0, 7)
@@ -353,7 +365,7 @@ function toggleMood(val: MoodValue) {
 }
 
 async function handleSave() {
-  if (!loaded.value || conflict.value || loading.value || saving.value || !selectedDate.value) return
+  if (!loaded.value || conflict.value || loading.value || saving.value || dateError.value || loadedDay !== selectedDate.value) return
   errorMessage.value = ''
   statusMessage.value = ''
 
@@ -368,6 +380,15 @@ async function handleSave() {
     return
   }
 
+  if (sleepMinutes === null && activityMinutes === null && !moodInput.value &&
+      !selectedTags.value.length && !noteInput.value.trim()) {
+    errorMessage.value = '请至少记录一项有效内容'
+    return
+  }
+  if (selectedTags.value.length > 10) {
+    errorMessage.value = '感受标签最多填写 10 个'
+    return
+  }
   saving.value = true
   try {
     const payload = {
@@ -432,9 +453,7 @@ watch(selectedDate, (nextDate) => {
   statusMessage.value = ''
   deleteConfirmOpen.value = false
   applyEntryToForm(null)
-  if (nextDate) {
-    loadMonthAndDate(nextDate)
-  }
+  void loadMonthAndDate(nextDate)
 })
 
 onMounted(() => {
@@ -449,7 +468,7 @@ onMounted(() => {
       subtitle="如实记录睡眠、活动与心情，空白未填项将保持“未记录”，不会按 0 计入统计。"
     >
       <template #actions>
-        <RouterLink v-if="phone || auth.publicConfig.ecg_integration_enabled" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
+        <RouterLink v-if="!dateError && (phone || auth.publicConfig.ecg_integration_enabled)" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
         <RouterLink to="/weekly-report" class="btn btn-secondary btn-sm">
           <CalendarCheck :size="18" aria-hidden="true" />
           <span>{{ embedded ? '周报' : '查看健康周报' }}</span>
@@ -529,7 +548,7 @@ onMounted(() => {
 
     <!-- Warm Non-Judgmental Unrecorded Prompt Card (PRD §5.3 / §5.4) -->
     <section
-      v-if="!embedded && !currentRecorded && !loading"
+      v-if="!embedded && !currentRecorded && !loading && !dateError"
       class="hl-card-soft hl-unrecorded-card"
       aria-label="当日记录提示"
     >
@@ -550,7 +569,7 @@ onMounted(() => {
     </section>
 
     <!-- Structured Single-Page Journal Form -->
-    <button v-if="!loading && !loaded" type="button" class="btn btn-soft" @click="loadMonthAndDate(selectedDate)">重新加载日记</button>
+    <button v-if="!loading && !loaded && !dateError" type="button" class="btn btn-soft" @click="loadMonthAndDate(selectedDate)">重新加载日记</button>
     <div v-if="conflict" class="hl-card stack-sm" role="alert">
       <p>这天的记录已更新。下方是最新内容，恢复草稿后仍需手动保存。</p>
       <div class="row-wrap">

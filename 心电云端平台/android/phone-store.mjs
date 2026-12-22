@@ -194,6 +194,11 @@ export function summary(clip,ticks){
 export function dateOf(time=new Date()){
   return new Date(time-time.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
+function validDay(day){
+  if(!/^\d{4}-\d\d-\d\d$/.test(day)||day.startsWith('0000'))return false;
+  const value=new Date(day+'T00:00:00Z');
+  return Number.isFinite(value.getTime())&&value.toISOString().slice(0,10)===day;
+}
 function due(p,day){
   const weekday=new Date(day+'T12:00:00').getDay()||7;
   const schedule=p.history.filter(h=>h.since<=day).pop();
@@ -214,18 +219,27 @@ export function streak(plan,today){
   }
   return count;
 }
+// Python rounds exact ties to even. A week of four sleep entries can have
+// a mean ending in .25 or .75, so toFixed alone would change the result.
+function reportNumber(value,places){
+  const scale=10**places,lower=Math.floor(value*scale);
+  if(lower%2===0&&value*scale-lower===0.5&&Number.isInteger(value*2**(places+1)))return lower/scale;
+  return Number(value.toFixed(places));
+}
 export function weekly(state,start,today){
   const cursor=new Date(start+'T12:00:00'),days=[];
+  const moods={};
   let dueTotal=0,completed=0,journals=0;
   for(let i=0;i<7;i++){
     const date=dateOf(cursor);
     if(date<=today){
       const entry=state.journals[date];
       if(entry)journals++;
+      if(entry?.mood)moods[entry.mood]=(moods[entry.mood]??0)+1;
       const tasks=state.plans.filter(p=>due(p,date));
       const done=tasks.filter(p=>p.checks.includes(date)).length;
       dueTotal+=tasks.length;completed+=done;
-      days.push({date,sleep_minutes:entry?.sleep_minutes??null,activity_minutes:entry?.activity_minutes??null,
+      days.push({date,has_journal:!!entry,sleep_minutes:entry?.sleep_minutes??null,activity_minutes:entry?.activity_minutes??null,
         mood:entry?.mood??null,plans_due:tasks.length,plans_completed:done});
     }
     if(i<6)cursor.setDate(cursor.getDate()+1);
@@ -233,11 +247,29 @@ export function weekly(state,start,today){
   const sum=values=>values.reduce((a,b)=>a+b,0);
   const sleep=days.map(d=>d.sleep_minutes).filter(Number.isFinite);
   const activity=days.map(d=>d.activity_minutes).filter(Number.isFinite);
-  return {week_start:start,week_end:dateOf(cursor),status:days.length<7?'partial_week':'completed_week',
+  const end=dateOf(cursor);
+  return {week_start:start,week_end:end,status:end<today?'completed_week':'partial_week',
     observed_days:days.length,journal_days:journals,daily_series:days,
-    sleep:{valid_days:sleep.length,mean_minutes:sleep.length?sum(sleep)/sleep.length:null},
+    journal_coverage_rate:days.length?reportNumber(journals/days.length,4):null,mood_distribution:moods,
+    sleep:{valid_days:sleep.length,mean_minutes:sleep.length?reportNumber(sum(sleep)/sleep.length,1):null},
     activity:{valid_days:activity.length,total_minutes:activity.length?sum(activity):null},
-    plans:{due:dueTotal,completed,completion_rate:dueTotal?completed/dueTotal:null}};
+    plans:{due:dueTotal,completed,completion_rate:dueTotal?reportNumber(completed/dueTotal,4):null}};
+}
+
+// Validate before changing the encrypted archive, including edits to an
+// existing day. Mirror the journal fields accepted by HeartLife on upload.
+function journalError(day,today,entry){
+  if(!validDay(day))return '请选择有效的记录日期';
+  if(day>today)return '不能记录未来日期的日记';
+  const {sleep_minutes:sleep,activity_minutes:activity,mood,symptom_tags:tags=[],note}=entry;
+  for(const minutes of [sleep,activity]){
+    if(minutes!=null&&(!Number.isInteger(minutes)||minutes<0||minutes>1440))return '时长需为 0 到 1440 之间的整数';
+  }
+  if(mood!=null&&!['very_good','good','neutral','bad','very_bad'].includes(mood))return '请选择有效的心情';
+  if(!Array.isArray(tags)||tags.length>10)return '感受标签最多填写 10 个';
+  if(tags.some(tag=>typeof tag!=='string'||!tag.trim()||Array.from(tag.trim()).length>30))return '请核对感受标签';
+  if(note!=null&&(typeof note!=='string'||Array.from(note).length>1000))return '备注长度不能超过 1000 个字符';
+  if(sleep==null&&activity==null&&!mood&&!tags.length&&!note?.trim())return '请至少记录一项有效内容';
 }
 
 export function lifeRequest(vault,name,origin=location.origin){
@@ -250,32 +282,48 @@ export function lifeRequest(vault,name,origin=location.origin){
     const [,section,id,action,day]=key.split('/');
     const write=async fn=>{
       try{return reply(await vault.change(fn)||{})}
-      catch{return reply({error:{message:'本机保存失败，请检查剩余空间'}},507)}
+      catch(e){
+        if(e instanceof Response)return e;
+        return reply({error:{message:'本机保存失败，请检查剩余空间'}},507);
+      }
     };
     if(key==='auth/workbench'||key==='public-config')return reply({});
     if(key==='me')return reply({id:'local',account:name,nickname:name,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,roles:[]});
     if(key==='me/notifications'||key==='plan-templates')return reply({items:[]});
-    if(key==='me/weekly-report')return reply(weekly(state,params.get('week_start'),today));
+    if(key==='me/weekly-report'){
+      const monday=new Date(today+'T12:00:00');
+      monday.setDate(monday.getDate()+1-(monday.getDay()||7));
+      const start=params.get('week_start')??dateOf(monday);
+      if(!validDay(start)||new Date(start+'T12:00:00').getDay()!==1)
+        return reply({error:{message:'周报起始日期必须是周一'}},422);
+      if(start>today)return reply({error:{message:'不能查询未来周报'}},422);
+      return reply(weekly(state,start,today));
+    }
     if(key==='me/today')return reply({date:today,items:state.plans.filter(p=>due(p,today))
       .map(p=>({...p,streak:streak(p,today),plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
     if(section==='journals'){
       if(!id)return reply({items:Object.values(state.journals).filter(e=>e.local_date>=params.get('from')&&e.local_date<=params.get('to'))});
       if(!/^\d{4}-\d\d-\d\d$/.test(id))return reply({},400);
-      if(method==='PUT')return write(s=>s.journals[id]={...body,local_date:id,recorded:true});
+      if(method==='PUT'){
+        const message=journalError(id,today,body);
+        if(message)return reply({error:{message}},422);
+        return write(s=>s.journals[id]={...body,local_date:id,recorded:true});
+      }
       if(method==='DELETE')return write(s=>{delete s.journals[id]});
       return reply(state.journals[id]||{recorded:false});
     }
     if(section==='plans'){
       if(method==='GET')return reply({items:state.plans.map(p=>({...p,streak:streak(p,today)}))});
+      const creating=!id&&method==='POST';
       return write(s=>{
         let p=s.plans.find(p=>p.id===id);
-        if(!id&&method==='POST'){
+        if(creating){
           p={id:crypto.randomUUID(),active:true,history:[],checks:[]};
           s.plans.push(p);
         }
-        if(!p)throw Error('计划已更新');
+        if(!p)throw reply({error:{message:'找不到计划，请刷新后重试'}},404);
         if(action==='checkins'){
-          if(!due(p,day)||day>today)throw Error('不在计划内');
+          if(!validDay(day)||day>today||!due(p,day))throw reply({error:{message:'只能在已到的计划日打卡'}},422);
           p.checks=p.checks.filter(d=>d!==day);
           if(method==='PUT')p.checks.push(day);
         }else{
@@ -284,8 +332,15 @@ export function lifeRequest(vault,name,origin=location.origin){
           if(body.weekdays)p.weekday_mask=body.weekdays.reduce((m,d)=>m|(1<<(d-1)),0);
           p.weekday_mask??=127;
           p.weekdays=[1,2,3,4,5,6,7].filter(d=>p.weekday_mask&(1<<(d-1)));
-          p.history=p.history.filter(h=>h.since!==today);
-          p.history.push({since:today,mask:p.active?p.weekday_mask:0});
+          // Match the service's next-day scheduling. Keep today's denominator
+          // and completed check-ins even when the last active plan is paused.
+          if(creating||['active','weekday_mask','weekdays','reminder_time'].some(field=>field in body)){
+            const effective=new Date(today+'T12:00:00');
+            if(!creating)effective.setDate(effective.getDate()+1);
+            const since=dateOf(effective);
+            p.history=p.history.filter(h=>h.since!==since);
+            p.history.push({since,mask:p.active?p.weekday_mask:0});
+          }
         }
         return p;
       });

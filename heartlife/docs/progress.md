@@ -1,5 +1,28 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-22 日记、计划与周报独立验收
+
+基于 1.1.18 的 `fd85186`、验收说明 `139ca91` 和补传恢复候选 `1e05c2d`。本轮仅在独立分支进行。使用合成账号、临时数据库、回环地址随机端口、无头 Edge 及公开回放。没有连接生产服务、安装 APK 或操作已有模拟器。
+
+| 范围 | 实际命令 | 退出码与结果 |
+| --- | --- | --- |
+| 手机单机适配器 | 根目录 `node --test 心电云端平台/tests/phone.test.cjs` | 新增断言先后返回 1，修复后 0，12 项通过。复现未来日记、周日提前结周、漏报当日记录标记和暂停丢失当天打卡 |
+| 日记与计划页面 | 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 tests/ui03-home-journal-plans.spec.ts` | 日记、计划两轮各先返回 1，各有 2 项失败。清空日期时旧响应回填，空白日记可提交，今天无任务时管理列表消失，提醒时间留空仍能提交。修复后全量复测通过 |
+| 次日排期 | 后端 `python -B -m pytest -q tests/test_epic03_journal.py -k offline_plan --tb=short` | 先 1 后 0。用真实导出接口构造暂停后的计划，原接收端返回 422。修复后重传幂等，今天保留打卡，明天不再计入应打卡次数。未来首版、未来打卡、超过明天的版本仍拒绝 |
+| 心伴前后端 | 前端 `npm.cmd run build`、`node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1`，后端 `python -B -m pytest -q` | 全部 0，构建成功，前端 69 项、后端 138 项通过 |
+| 浏览器 | 根目录 `python -B work/suite.py`，运行前端 `e2e` 目录下的两份 Playwright 测试 | 0，11 项通过。含注册、注销、家庭邀请与撤销、社区审核、挑战、日记、计划、缩放、键盘、无障碍及换号。单项预跑时测试通过但 SQLite 临时库被占用，进程返回 1。关闭连接后全量重跑退出 0 |
+| 两个 Python 工程与网页 | 根目录分别运行 `python -B tools/run_checks.py --suite cloud`、`--suite pi`、`--suite web` | 各 0。云端基线 318 项通过、8 项跳过，终端软件 378 项通过、4 项跳过，网页最终 246 项通过 |
+| 工具与打包 | 根目录 `python -B -m unittest discover -s tools -p "test_*.py"`，心电云端平台目录将 tests 加入 Python 模块路径后运行 `python -B -m unittest test_android_package test_desktop_assets test_personal_cloud test_pwa` | 均 0。工具 38 项通过、1 项跳过。对齐 1.1.18 后额外复查 22 项通过，未重复计入总数 |
+
+**跨端核对**　以下为本轮 `work/` 内临时脚本，依赖本地隔离环境，未纳入仓库。可持续复测的断言已放入手机、心伴前后端和浏览器测试。
+
+- `python -B -m pytest -q -s --tb=short work/test_parity.py` 先 1 后 0。模拟登录七天后过期并重登，逐字段核对上海跨年、洛杉矶和纽约夏令时切换各 9 天。修复后全部 27 组周报一致。明确填写的 0 分钟、空白日、心情分布、周日状态、睡眠均值与打卡分母都参与比对。
+- `node work/journal.cjs work/qa6`、`node work/plan.cjs work/qa6` 在旧构建上分别复现失败，最终均 0。涵盖草稿、闰日、自动打卡、暂停、启用、修改、提醒、周报翻页、取消及确认删除。`node 心电云端平台/android/tests/replay.cjs work/qa6` 退出 0，24 条公开报告及搜索、笔记、迁移、导出响应、趋势通过。
+- `node work/full.cjs work/qa1` 和 `node work/full.cjs work/qa4` 均 0。实际计时完成 180 秒常规和 300 秒含短时平直干扰的模拟，检查报告、波形定位、恢复、切换档案与永久删除。没有实物采集。
+- `python -B work/retry.py` 与 `python -B -m pytest -q -s --tb=short work/test_browser.py` 均 0。电脑首次补传包含已打卡且明日暂停的计划，另一会话确认两种状态共存。重启换端口、回执丢失、两端修改冲突、社区、百科搜索、跨端加入与退出挑战通过。手机加密档案在丢回执后改名、重开并补传，接收端周报与本地相同，次日暂停生效。另一账号无相关记录。
+
+**上线依赖**　先更新心伴接收端，后更新客户端。旧接收端会拒绝明日生效的排期。本轮没有部署或发布。接口变更见[补传约定](../../docs/接口约定.md)。
+
 ## 2026-12-22 云端发现与统一登录入口 · #106
 
 任务在独立开发分支完成。下表均为本次实际执行，工作目录为对应子项目。前端使用 Node 直接运行本机依赖，未在线下载。后端测试使用临时库。

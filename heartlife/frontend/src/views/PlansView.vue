@@ -327,14 +327,18 @@ function toggleDayInList(list: number[], day: number) {
 }
 
 async function handleCreateCustom() {
+  statusMessage.value = ''
   const cleanTitle = newTitle.value.trim()
   if (!cleanTitle) {
     errorMessage.value = '请填写计划名称'
     return
   }
+  if (newReminderEnabled.value && !newReminderTime.value) {
+    errorMessage.value = '请选择提醒时间'
+    return
+  }
   creating.value = true
   errorMessage.value = ''
-  statusMessage.value = ''
   try {
     await submitPlanCreate({
       title: cleanTitle,
@@ -365,13 +369,17 @@ function startEdit(plan: PlanItem) {
 }
 
 async function saveEdit(plan: PlanItem) {
+  statusMessage.value = ''
   if (!editTitle.value.trim()) {
     errorMessage.value = '计划名称不能为空'
     return
   }
+  if (editReminderEnabled.value && !editReminderTime.value) {
+    errorMessage.value = '请选择提醒时间'
+    return
+  }
   savingEdit.value = true
   errorMessage.value = ''
-  statusMessage.value = ''
   try {
     await submitPlanPatch(plan.id, {
       title: editTitle.value.trim(),
@@ -380,7 +388,7 @@ async function saveEdit(plan: PlanItem) {
       reminder_time: editReminderEnabled.value ? editReminderTime.value : null,
     })
     editingPlanId.value = null
-    statusMessage.value = '习惯计划已更新'
+    statusMessage.value = '习惯计划已更新，排期调整从明天生效'
     await loadAll()
   } catch (err) {
     errorMessage.value = err instanceof ApiClientError ? err.message : '更新计划失败，请重试'
@@ -394,7 +402,7 @@ async function togglePlanActive(plan: PlanItem) {
   statusMessage.value = ''
   try {
     await submitPlanPatch(plan.id, { active: !plan.active })
-    statusMessage.value = plan.active ? `已暂停「${plan.title}」` : `已恢复启用「${plan.title}」`
+    statusMessage.value = `「${plan.title}」从明天起${plan.active ? '暂停' : '恢复执行'}，今天的打卡不变`
     await loadAll()
   } catch (err) {
     errorMessage.value = err instanceof ApiClientError ? err.message : '计划状态切换失败，请重试'
@@ -555,7 +563,7 @@ onMounted(() => {
                 v-model="newTitle"
                 type="text"
                 class="input"
-                maxlength="100"
+                maxlength="80"
                 placeholder="例如：睡前平缓呼吸 5 分钟"
                 required
               />
@@ -617,7 +625,7 @@ onMounted(() => {
           description="创建后可随时在这里调整执行星期、提醒时间或暂停计划。"
         />
 
-        <ul v-else-if="todayItems.length" class="hl-plan-list">
+        <ul v-else-if="plans.length" class="hl-plan-list">
           <li v-for="pl in plans" :key="pl.id" class="hl-manage-item stack-sm">
             <template v-if="editingPlanId === pl.id">
               <div class="field">
@@ -627,7 +635,7 @@ onMounted(() => {
                   v-model="editTitle"
                   type="text"
                   class="input"
-                  maxlength="100"
+                  maxlength="80"
                 />
               </div>
 
