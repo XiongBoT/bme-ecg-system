@@ -23,7 +23,7 @@ public final class LinkActivity extends Activity {
         if(path==null)return false;
         if ("heartlife.invalid".equals(uri.getAuthority()))
             return path.matches("/[a-zA-Z0-9_/-]*");
-        return "workbench.invalid".equals(uri.getAuthority()) && ("/".equals(path)||"/heartlife-connect".equals(path));
+        return "workbench.invalid".equals(uri.getAuthority()) && "/".equals(path);
     }
     private final ExecutorService pool=Executors.newFixedThreadPool(4);
     private final ProfileExport profileExport=new ProfileExport(this,pool);
@@ -333,7 +333,7 @@ public final class LinkActivity extends Activity {
                     if (offline && req.isForMainFrame() && "/".equals(path)) file="phone/phone.html";
                     else if (offline && path.matches("/phone/([a-z0-9_-]+[.]json|phone[.](css|js)|phone-store[.]mjs)")) file=path.substring(1);
                     else if (req.isForMainFrame() && allowedPage(u))
-                        file=life ? "life/index.html" : "/".equals(path) ? "web/linked.html" : "web/linked-connect.html";
+                        file=life ? "life/index.html" : "web/linked.html";
                     else if ("/assets/link.js".equals(path)) file="web/link.js";
                     else if (!life && ("/life-assets/app.js".equals(path) || "/life-assets/app.css".equals(path)))
                         file="life/"+path.substring(13);

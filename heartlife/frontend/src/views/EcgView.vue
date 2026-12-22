@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { dayFromLink, demoTarget, localRoot } from '../utils/ecgEntry'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ExternalLink, HeartPulse } from 'lucide-vue-next'
+import { ExternalLink } from 'lucide-vue-next'
 import { apiRequest, ApiClientError } from '../api/client'
 import { sanitizeExternalHttpsUrl, useAuthStore } from '../stores/auth'
 import { formatLocalDateToday } from '../utils/format'
@@ -10,7 +10,6 @@ import DayJournal from '../components/common/DayJournal.vue'
 import PageHeader from '../components/common/PageHeader.vue'
 import HealthMetricCard from '../components/common/HealthMetricCard.vue'
 import EcgTrend from '../components/common/EcgTrend.vue'
-import WorkbenchAccess from '../components/common/WorkbenchAccess.vue'
 import EcgMeasurementPanel from '../components/common/EcgMeasurementPanel.vue'
 import { clearPendingMeasurement } from '../utils/ecgPending'
 import ConfirmDialog from '../components/common/ConfirmDialog.vue'
@@ -27,16 +26,6 @@ const actionBusy = ref(false)
 const error = ref('')
 const summaryError = ref('')
 const notice = ref('')
-const windowEmbedded = !!window.healthShell
-async function loginConsent(allowed:boolean) {
-  if(allowed&&!window.confirm('允许使用已关联的工作台账号登录本人的心伴个人空间，含私人日记和周报？解除关联后权限自动失效。'))return
-  try{
-    await apiRequest('/me/ecg/login-consent',{method:'POST',body:{allowed}})
-    notice.value=allowed?'已开启工作台快捷登录。':'已关闭快捷登录，下次请用原账号登录。'
-  }catch(e){error.value=(e as Error).message}
-}
-const code = ref('')
-const consent = ref(false)
 const revokeDialog = ref(false)
 const period = ref<EcgPeriod>('day')
 const demo = ref(false)
@@ -51,7 +40,6 @@ let requestController: AbortController | null = null
 let summaryController: AbortController | null = null
 
 const ecgUrl = computed(() => sanitizeExternalHttpsUrl(link.value?.ecg_url) || auth.safeEcgExternalUrl)
-const connectUrl = computed(() => ecgUrl.value ? new URL('/heartlife-connect', ecgUrl.value).toString() : null)
 const linked = computed(() => Boolean(link.value?.linked && !link.value.revocation_pending))
 const dateLabel = computed(() => period.value === 'day' ? '选择日期' : period.value === 'month' ? '选择月份' : '选择年份')
 const dateInputType = computed(() => period.value === 'month' ? 'month' : period.value === 'year' ? 'number' : 'date')
@@ -128,82 +116,6 @@ async function loadSummary() {
   }
 }
 
-const canUnify = computed(() => {
-  if (!auth.publicConfig.workbench_login_enabled || windowEmbedded || auth.isOps ||
-      auth.user?.account?.startsWith('@workbench-') || !link.value?.ecg_url) return false
-  try { return new URL(link.value.ecg_url).origin === location.origin } catch { return false }
-})
-async function unify() {
-  if (!canUnify.value || !auth.user || actionBusy.value || linked.value || link.value?.revocation_pending) return
-  const ctx = context()
-  actionBusy.value = true
-  error.value = notice.value = ''
-  try {
-    const options = { cache:'no-store', credentials:'same-origin', redirect:'error' } as const
-    const response = await fetch('/api/auth/me', options)
-    if (!response.ok) throw Error('请先在同一浏览器登录心电工作台，再回来关联。')
-    const {user,csrf_token} = await response.json()
-    if (!isCurrent(ctx) || !user?.id || !user.username || !csrf_token) return
-    if (!window.confirm('将心伴「'+auth.user.account+'」与心电「'+user.username+'」关联？允许读取本人心电摘要及周报，并允许从该心电账号进入此心伴的私人日记和计划。原工作台生活资料保留，解除后可切回。不会开启测量权限。')) return
-    const codeResponse = await fetch('/api/heartlife/link-code', {
-      ...options, method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf_token},
-      body:JSON.stringify({measurement_allowed:false})
-    })
-    if (!codeResponse.ok || codeResponse.headers.get('X-ECG-User') !== user.id) throw Error('账号或授权已变化，请刷新后重新核对。')
-    const oneTime = await codeResponse.json()
-    if (!isCurrent(ctx) || !oneTime.code) return
-    const result = await apiRequest<EcgLink>('/me/ecg/link',{method:'POST', body:{code:oneTime.code}})
-    if (!isCurrent(ctx)) return
-    link.value = result
-    if (!result.linked || result.ecg_username !== user.username) throw Error('请先核对关联账号，尚未开启统一登录。')
-    await apiRequest('/me/ecg/login-consent',{method:'POST',body:{allowed:true}})
-    if (isCurrent(ctx)) notice.value='已开启统一登录。请重新进入心电工作台查看这份生活档案。'
-  } catch (e) {
-    if (isCurrent(ctx)) error.value=linked.value?'已关联，请核对账号后在「账号与授权」中开启快捷登录。':errorText(e)
-  } finally {
-    if (isCurrent(ctx)) actionBusy.value=false
-  }
-}
-
-async function bind() {
-  if (!auth.user || !consent.value || !code.value.trim() || actionBusy.value || !link.value?.enabled || linked.value || link.value.revocation_pending) return
-  stopRequests()
-  const ctx = context()
-  requestController = new AbortController()
-  actionBusy.value = true
-  error.value = ''
-  notice.value = ''
-  try {
-    const data = await apiRequest<EcgLink>('/me/ecg/link', { method: 'POST', body: { code: code.value.trim() }, signal: requestController.signal })
-    if (!isCurrent(ctx)) return
-    link.value = data
-    code.value = ''
-    consent.value = false
-    notice.value = '已关联。请核对下方心电账号。'
-  } catch (err) {
-    if (isCurrent(ctx) && !aborted(err)) {
-      error.value = errorText(err)
-      // An exchange timeout may have created a pending authorization remotely.
-      // Re-read the local status before offering another binding attempt.
-      if (link.value && (!(err instanceof ApiClientError) || err.status >= 500)) {
-        link.value = { ...link.value, linked: false, revocation_pending: true }
-      }
-      try {
-        const status = await apiRequest<EcgLink>('/me/ecg/link', { signal: requestController?.signal })
-        if (isCurrent(ctx)) {
-          link.value = status
-          if (status.linked || status.revocation_pending) { code.value = ''; consent.value = false }
-        }
-      } catch { /* Keep the pending state when the status cannot be confirmed. */ }
-    }
-  } finally {
-    if (isCurrent(ctx)) {
-      actionBusy.value = false
-      if (linked.value) void loadSummary()
-    }
-  }
-}
-
 async function revoke() {
   if (!auth.user || actionBusy.value || !link.value) return
   clearPendingMeasurement(auth.user.id)
@@ -215,8 +127,6 @@ async function revoke() {
   summaryError.value = ''
   notice.value = ''
   // Never display a delayed summary after the user has requested disconnection.
-  code.value = ''
-  consent.value = false
   link.value = { ...link.value, linked: false, revocation_pending: true }
   try {
     const data = await apiRequest<{ linked: false; revocation_pending: boolean }>('/me/ecg/link', { method: 'DELETE', signal: requestController.signal })
@@ -256,8 +166,6 @@ function reportUrl(raw: string | null | undefined) {
 watch(() => auth.user?.id, () => {
   stopRequests()
   link.value = null
-  code.value = ''
-  consent.value = false
   revokeDialog.value = false
   error.value = ''
   summaryError.value = ''
@@ -298,37 +206,23 @@ onBeforeUnmount(() => {
       </template>
     </PageHeader>
     <LoadingState v-if="loading" :count="2" />
-    <ErrorState v-else-if="!link && error" title="暂时无法读取关联状态" :message="error" show-home-link @retry="loadLink" />
+    <ErrorState v-else-if="!link && error" title="暂时无法读取记录" :message="error" show-home-link @retry="loadLink" />
     <template v-else-if="link">
       <HlAlert v-if="notice" variant="success">{{ notice }}</HlAlert>
       <HlAlert v-if="error" variant="error">{{ error }}</HlAlert>
 
       <section v-if="link.revocation_pending" class="hl-card stack-sm" aria-label="撤销待完成">
         <h2 class="section-title">授权状态待确认</h2>
-        <p>当前不展示心电摘要。请稍后重试解除关联，或前往心电平台撤销授权。</p>
+        <p>当前不展示心电摘要。请稍后重试撤销。</p>
         <button class="btn btn-secondary" type="button" :disabled="actionBusy" @click="revoke">{{ actionBusy ? '正在撤销…' : '重试撤销' }}</button>
       </section>
       <section v-else-if="!link.enabled" class="hl-card stack-sm">
         <h2 class="section-title">心电摘要尚未开放</h2>
         <p>目前可在独立心电工作台登录并查看记录。</p>
       </section>
-      <WorkbenchAccess v-else-if="!linked && auth.localWorkbench && auth.user?.account?.startsWith('@workbench-')" :independent="link.independent" />
-      <section v-else-if="!linked" class="hl-card stack" aria-label="关联本人心电账号">
-        <div class="row-wrap"><HeartPulse :size="24" aria-hidden="true" /><h2 class="section-title">关联本人心电账号</h2></div>
-        <button v-if="canUnify" class="btn btn-primary" :disabled="actionBusy" @click="unify">使用已登录的心电账号统一登录</button>
-        <p>也可在心电平台生成关联码，再回到这里完成关联。关联码 5 分钟内有效。</p>
-        <a v-if="connectUrl" :href="connectUrl" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">前往获取关联码</a>
-        <form class="stack" @submit.prevent="bind">
-          <div class="field">
-            <label class="field-label" for="ecg-link-code">一次性关联码</label>
-            <input id="ecg-link-code" v-model="code" class="input tabular" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="256" :disabled="actionBusy" required />
-          </div>
-          <label class="checkbox-label">
-            <input v-model="consent" type="checkbox" :disabled="actionBusy" required />
-            <span>这是我本人的心电账号，同意心伴展示摘要和趋势。测量权限以心电平台的单独授权为准，可随时解除关联。</span>
-          </label>
-          <button type="submit" class="btn btn-primary" :disabled="actionBusy || !consent || !code.trim()">{{ actionBusy ? '正在关联…' : '确认关联' }}</button>
-        </form>
+      <section v-else-if="!linked" class="hl-card stack-sm">
+        <h2 class="section-title">心电测量与报告</h2>
+        <p>在工作台查看本人的心电记录、波形和报告。</p>
       </section>
       <template v-else>
         <details class="hl-card" aria-label="已关联的心电账号"><summary>账号与授权 · {{ link.ecg_username }}</summary><div class="row-between">
@@ -337,12 +231,8 @@ onBeforeUnmount(() => {
           </div>
           <button type="button" class="btn btn-secondary" :disabled="actionBusy" @click="revokeDialog = true">解除关联</button>
         </div>
-          <div v-if="(auth.localWorkbench || auth.publicConfig.workbench_login_enabled) && !windowEmbedded && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
-            <button class="btn btn-soft" @click="loginConsent(true)">允许工作台快捷登录</button>
-            <button class="btn btn-ghost" @click="loginConsent(false)">关闭快捷登录</button>
-          </div>
         </details>
-        <EcgMeasurementPanel :measurement-allowed="link.measurement_allowed === true" :ecg-url="ecgUrl" :connect-url="connectUrl" :authorization-expires-at="link.expires_at" @demo="showMeasurement" @completed="loadSummary" />
+        <EcgMeasurementPanel :measurement-allowed="link.measurement_allowed === true" :ecg-url="ecgUrl" :authorization-expires-at="link.expires_at" @demo="showMeasurement" @completed="loadSummary" />
         <section class="hl-card stack-sm" aria-label="心电趋势筛选">
           <div class="row-between">
             <h2 class="section-title">我的记录与生活日记</h2>

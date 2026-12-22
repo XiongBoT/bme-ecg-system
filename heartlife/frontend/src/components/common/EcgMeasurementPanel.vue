@@ -8,7 +8,7 @@ import { useAuthStore } from '../../stores/auth'
 import { clearPendingMeasurement, readPendingMeasurement, savePendingMeasurement } from '../../utils/ecgPending'
 import type { EcgAnalysisStatus, EcgDevice, EcgDevices, EcgMeasurement, EcgMeasurementRequest, EcgMeasurementResult, EcgMeasurements, EcgMeasurementStatus } from '../../types/ecg'
 
-const props = defineProps<{ measurementAllowed: boolean; ecgUrl: string | null; connectUrl: string | null; authorizationExpiresAt?: number | null }>()
+const props = defineProps<{ measurementAllowed: boolean; ecgUrl: string | null; authorizationExpiresAt?: number | null }>()
 const emit = defineEmits<{ completed: []; demo: [] }>()
 const auth = useAuthStore()
 const devices = ref<EcgDevice[]>([])
@@ -212,13 +212,11 @@ onBeforeUnmount(() => { reset(); document.removeEventListener('visibilitychange'
   <section v-if="auth.user" class="hl-card stack ecg-measurement" aria-label="固定时长心电测量">
     <div class="row-between"><h2 class="section-title">开始一次测量</h2><button v-if="allowed" class="btn btn-soft" type="button" :disabled="loading || submitting || offline" @click="refresh">{{ loading ? '正在刷新…' : '刷新设备与进度' }}</button></div>
     <template v-if="!measurementAllowed">
-      <p>当前关联仅允许读取摘要。需要远程测量时，请在心电平台解除旧关联，重新勾选测量权限并绑定。</p>
-      <a v-if="connectUrl" :href="connectUrl" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">前往管理心电授权</a>
+      <p>当前仅能查看摘要，请在工作台发起测量。</p>
     </template>
     <p v-if="error" class="measurement-error" role="alert">{{ error }}</p>
     <div v-if="denied" class="stack-sm">
       <button type="button" class="btn btn-secondary" :disabled="offline" @click="recheckPermission">重新检查测量权限</button>
-      <a v-if="connectUrl" :href="connectUrl" target="_blank" rel="noopener noreferrer" class="btn btn-soft">管理心电授权</a>
     </div>
     <p v-if="offline" role="status">当前网络已断开，恢复连接后可刷新进度。</p>
     <template v-if="allowed">

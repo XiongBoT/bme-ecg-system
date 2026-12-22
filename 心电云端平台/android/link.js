@@ -99,7 +99,7 @@
             if(cfg.ecg_url)cfg.ecg_url='https://workbench.invalid/';
             if(cfg.ecg_external_url)cfg.ecg_external_url='https://workbench.invalid/';
           }else if(cfg.heartlife_url){
-            cfg.heartlife_url=(document.querySelector('meta[name="paired-life"]')||location.pathname==='/heartlife-connect')?'https://heartlife.invalid':null;
+            cfg.heartlife_url=(document.querySelector('meta[name="paired-life"]'))?'https://heartlife.invalid':null;
           }
           msg.body=JSON.stringify(cfg);
         }

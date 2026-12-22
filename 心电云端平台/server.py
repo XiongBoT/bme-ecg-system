@@ -981,8 +981,9 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
 
     @app.get('/heartlife-connect')
     def heartlife_connect():
-        return FileResponse(ROOT / 'web' / 'heartlife-connect.html',
-                            headers={'Referrer-Policy': 'no-referrer'})
+        # Discard legacy parameters. Bookmarks resolve to the current dashboard.
+        return Response(status_code=303, headers={'Location': '/', 'Cache-Control': 'no-store',
+                                                  'Referrer-Policy': 'no-referrer'})
 
     @app.get('/tasks')
     def tasks_page():

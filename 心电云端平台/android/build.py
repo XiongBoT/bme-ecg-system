@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parent
 PROJECT=ROOT.parent
 WEB=PROJECT/'web'
 ASSETS=('applications.js','health.js','health_core.js','health.css','navigation.css','index.html','app.js','workspace.js','devices.js','measurement.js','mobile.js',
-        'heartlife_core.js','heartlife-connect.html','heartlife-connect.js','heartlife-connect.css','unified.js','unified.css',
+        'heartlife_core.js','unified.js','unified.css',
         'workflow_core.js','review.js','tasks.html','operations.html','workflow-page.js','workflow.css',
         'annotations.js','annotations.css','backup-schedule.js',
         'physiology.js','physiology.css','experience_core.js','experience.js','experience.css',
@@ -43,7 +43,7 @@ def prepare_assets(destination: Path):
             target.write_text(html,encoding='utf-8',newline='\n')
         else: shutil.copyfile(source,target)
     # Ensure no linked asset is missing. Do not package data, credentials or fixtures.
-    for name in ('index.html','device-manager.html','heartlife-connect.html'):
+    for name in ('index.html','device-manager.html'):
         for linked in re.findall(r'(?:src|href)="/assets/([^"?#]+)"',(destination/'web'/name).read_text(encoding='utf-8')):
             if not (destination/'web'/linked).is_file(): raise ValueError('Unpackaged asset: '+linked)
 
@@ -69,8 +69,6 @@ def prepare_link(destination: Path, companion=False, phone=False):
                 shutil.copyfile(file,life/file.name)
         loader='<script src="/assets/link.js"></script>'
         (life/'index.html').write_text(index.replace('<head>','<head>'+loader),encoding='utf8')
-        connect=(web/'heartlife-connect.html').read_text(encoding='utf8')
-        (web/'linked-connect.html').write_text(connect.replace('<head>','<head>'+loader),encoding='utf8')
         linked=web/'linked.html'
         linked.write_text(linked.read_text(encoding='utf8').replace('<head>','<head><meta name="paired-life" content="1">'),encoding='utf8')
     if phone:

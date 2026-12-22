@@ -16,7 +16,7 @@ function measurement(status = 'queued') { return { id: 'measure-1', device_id: '
 function weekly(records = 2) { return { ...envelope, week_start: '2026-11-23', week_end: '2026-11-29', timezone: 'Asia/Shanghai', observed_days: 4, total_records: records, total_duration_s: 120, hr_mean: null, hr_records: 0, daily_series: [{ date: '2026-11-23', records: 0, duration_s: 0, hr_mean: null, hr_records: 0 }, { date: '2026-11-24', records: 2, duration_s: 120, hr_mean: null, hr_records: 0 }] } }
 const wrappers: VueWrapper[] = []
 async function mountPanel(allowed = true) {
-  const wrapper = mount(EcgMeasurementPanel, { props: { measurementAllowed: allowed, ecgUrl: 'https://ecg.example.test/', connectUrl: 'https://ecg.example.test/heartlife-connect' } })
+  const wrapper = mount(EcgMeasurementPanel, { props: { measurementAllowed: allowed, ecgUrl: 'https://ecg.example.test/' } })
   wrappers.push(wrapper)
   await flushPromises()
   return wrapper
@@ -51,7 +51,7 @@ describe('explicitly authorized ECG measurement', () => {
   it('keeps old read-only grants read-only without requesting device or measurement APIs', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch')
     const wrapper = await mountPanel(false)
-    expect(wrapper.text()).toContain('当前关联仅允许读取摘要')
+    expect(wrapper.text()).toContain('当前仅能查看摘要')
     expect(wrapper.find('form').exists()).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
   })

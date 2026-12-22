@@ -112,8 +112,8 @@ test('companion entry follows binding and revocation and ignores stale responses
   assert.equal(entry.textContent,'心伴日记与测量');
   h.context.api=async()=>({json:async()=>({linked:false})});
   await h.context.refreshCompanion();
-  assert.equal(entry.href,'/heartlife-connect');
-  assert.equal(entry.textContent,'连接心伴');
+  assert.equal(entry.hidden,true);
+  assert.notEqual(entry.href,'/heartlife-connect');
 });
 
 test('local sessions initialize one shell without a redirect or implicit grant',async()=>{

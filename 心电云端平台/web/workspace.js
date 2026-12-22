@@ -14,7 +14,7 @@ function clearAccount() {
   state.ready=false; state.user=null; state.csrf=''; state.sessions=[]; state.selected=null;
   $('nav-tasks').hidden=$('account-admin-group').hidden=$('account-work-group').hidden=$('account-security-group').hidden=true;
   $('account-heartlife-group').hidden=true;$('heartlife-entry').removeAttribute('href');
-  $('heartlife-entry').onclick=$('companion-start').onclick=null;
+  $('companion-start').hidden=true;$('companion-start').removeAttribute('href');
   text('nav-username','');text('account-role','');
   state.wave=null; state.analysis=null; state.analyzing=null; state.views.clear(); state.page=0;
   state.busy=false; state.total=0; state.filters={}; state.analysisKey=''; state.tableKey=''; state.listKey='';
@@ -55,31 +55,14 @@ async function refreshCompanion(){
     const link=await (await api('/api/heartlife/link')).json();
     if(epoch!==state.epoch||revision!==companionRevision||!state.ready)return;
     const entry=$('companion-start');
-    entry.href=link.linked?state.heartlifeUrl.replace(/\/$/,'')+'/ecg':'/heartlife-connect';
-    entry.textContent=link.local_login?'我的心伴':link.linked?'心伴日记与测量':'连接心伴';
-    entry.onclick=link.local_login?async event=>{
-      event.preventDefault();
-      if(!link.linked){
-        const panel=$('join-companion');
-        $('join-allow').checked=false;
-        panel.showModal();
-        return;
-      }
-      await openCompanion(false);
-    }:null;
-  }catch{ /* The authorization page remains usable while offline. */ }
+    entry.hidden=!link.linked;
+    if(link.linked){
+      entry.href=state.heartlifeUrl.replace(/\/$/,'')+'/ecg';
+      entry.textContent='心伴日记与测量';
+    }else entry.removeAttribute('href');
+  }catch{ /* Leave the optional shortcut hidden until permissions are known. */ }
 }
 
-async function openCompanion(allow){
-  const epoch=state.epoch;
-  try{
-    const result=await (await api('/api/heartlife/open',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(allow===undefined?{login_only:true}:{measurement_allowed:allow})})).json();
-    if(epoch!==state.epoch||!state.ready)return;
-    location.assign(state.heartlifeUrl.replace(/\/$/,'')+'/#workspace='+result.ticket);
-  }catch(e){notice(e.message)}
-}
-$('join-profile').onclick=()=>{$('join-companion').close();void openCompanion($('join-allow').checked)};
 function enterWorkspace(payload) {
   clearAccount(); state.user=payload?.user || null; state.csrf=payload?.csrf_token || ''; state.ready=true;
   $('login-panel').hidden=true; $('workspace-shell').hidden=false; $('password').value='';
@@ -103,19 +86,8 @@ function enterWorkspace(payload) {
     $('trend-choice').hidden=false;
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
-    const companion=$('companion-start');
-    companion.hidden=state.localStudio||state.unifiedCloud||!state.heartlifeUrl;
-    if(state.heartlifeUrl){
-      companion.href='/heartlife-connect';
-      companion.textContent='连接心伴';
-      void refreshCompanion();
-      if(state.localStudio && !window.UnifiedHealth && new URLSearchParams(location.search).get('companion')==='authorize'){
-        history.replaceState(null,'',location.pathname);
-        $('join-allow').checked=false;
-        $('join-owner').textContent=state.user.username;
-        $('join-companion').showModal();
-      }
-    }
+    $('companion-start').hidden=true;
+    if(state.heartlifeUrl)void refreshCompanion();
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;
       state.personal=personal({$,api,openStudio,reloadList,current:()=>currentEpoch===state.epoch&&state.ready});
