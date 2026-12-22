@@ -13,6 +13,43 @@ from server import create_app
 
 
 class PersonalCloudTests(unittest.TestCase):
+    def test_cloud_ai_is_opt_in_and_consent_is_single_use(self):
+        with patch.dict(os.environ,ECG_AI_CHAT_URL='https://example.test/chat/completions',
+                        ECG_AI_MODEL='mock',ECG_AI_KEY='fixture',ECG_CLOUD_AI_ENABLED='0'), \
+                patch('course.insights.recommend',return_value='review') as provider:
+            c=self.login(create_app(self.data))
+            sid=c.post(f'/api/studio/save/{uuid4()}/sim/600/600').raise_for_status().json()['session_id']
+            path='/api/studio/record/'+sid
+            self.assertIsNone(c.get(path).json()['insight']['provider'])
+            os.environ['ECG_CLOUD_AI_ENABLED']='1'
+            insight=c.get(path).json()['insight']
+            payload=dict(consent=True,target=insight['target'])
+            provider.assert_not_called()
+            self.assertEqual(c.post(path+'/coaching',json=payload).json()['mode'],'AI 辅助解读')
+            self.assertEqual(c.post(path+'/coaching',json=payload).status_code,409)
+            provider.assert_called_once()
+
+    def test_public_replay_does_not_block_measuring(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from course.platform import PUBLIC
+        app=create_app(self.data)
+        checked=app.state.simulator.checked
+        started,release=Event(),Event()
+        def compute(kind,*args):
+            if kind in PUBLIC:
+                started.set()
+                release.wait(8)
+            return kind
+        with patch('course.platform.inputs',return_value=()), patch('course.platform.process',side_effect=compute), ThreadPoolExecutor(2) as pool:
+            slow=pool.submit(checked,next(iter(PUBLIC)),600)
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertEqual(pool.submit(checked,'sim',600).result(timeout=2),'sim')
+            finally:
+                release.set()
+            self.assertIn(slow.result(),PUBLIC)
+
     def test_cloud_companion_requires_secure_authenticated_session(self):
         from course.companion import install_phone_routes
         app=create_app(self.data)

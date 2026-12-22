@@ -1,7 +1,10 @@
 """Integrate replay with the existing session, auth, export and trash services."""
 from contextlib import closing
+from collections import OrderedDict
 import hashlib
 import json
+import secrets
+import time
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
@@ -112,9 +115,24 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     router = APIRouter(prefix='/api/studio',dependencies=[Depends(owner)])
     add_personal(router,connect,owner,write_lock,chunk_path,now,insert_session)
-    compute = Lock()
-    cache = {}
+    # A cold public replay processes five minutes of samples. Keep it off the
+    # simulator and saved-report paths, and bound the large public trace cache.
+    replay_lock, simulation_lock, report_lock = Lock(), Lock(), Lock()
+    replays, simulations = OrderedDict(), OrderedDict()
     last = {}
+    consent_lock = Lock()
+    consents = OrderedDict()
+
+    def preview(sid, summary, kind):
+        result = coaching(summary,kind)
+        if not allow_private_example and result.get('target'):
+            ticket = secrets.token_urlsafe(32)
+            with consent_lock:
+                consents[ticket] = (owner(),sid,time.monotonic()+300,result['target'])
+                if len(consents)>512:
+                    consents.popitem(last=False)
+            result['target'] = ticket
+        return result
 
     @app.get('/studio-assets/{name}')
     def assets(name: str):
@@ -140,12 +158,17 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
             raise HTTPException(404,'没有可用的记录')
         if not 1<=ticks<=(1800 if kind=='real' else 3000):
             raise HTTPException(422,'片段长度超出范围')
-        with compute:
+        public = kind in PUBLIC
+        cache = replays if public else simulations
+        with replay_lock if public else simulation_lock:
             if kind not in cache:
                 try:
                     cache[kind]=process(kind,*inputs(kind))
                 except (ValueError,KeyError,OSError) as error:
                     raise HTTPException(422,'无法读取该记录，请选择合成心电') from error
+                if public and len(cache)>3:
+                    cache.popitem(last=False)
+            cache.move_to_end(kind)
             return cache[kind]
 
     @router.get('/case/{kind}/{ticks}')
@@ -210,7 +233,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
             raise HTTPException(409,'该记录未标明实采模式，请使用基础报告')
         kind=s.get('kind','sim' if meta['source']=='demo' else 'real')
         key=(owner(),sid,tuple(c['sha256'] for c in chunks))
-        with compute:
+        with report_lock:
             if key not in last:
                 data=process(kind,np.array([p[4] for p in rows]),meta['vref_v'])
                 last.clear()
@@ -241,7 +264,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 old=prior['studio']
                 previous=dict(seconds=old['ticks']/10,quality=old['quality'],stamp=prior['started_utc'])
         summary = report(data,ticks)
-        return dict(insight=coaching(summary,data['kind']),previous=previous,interrupted=bool(s and s.get('interrupted')),
+        return dict(insight=preview(sid,summary,data['kind']),previous=previous,interrupted=bool(s and s.get('interrupted')),
                     kind=data['kind'],label=CASES[data['kind']],planned=s['planned'] if s else ticks,
                     stamp=meta['started_utc'],original=not bool(s),
                     **traces(data,ticks),**summary)
@@ -252,7 +275,19 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 or not isinstance(payload['target'], str) or not payload['target']):
             raise HTTPException(403, '需要本次解读授权')
         data, _ = saved(sid)
-        return coaching(report(data,len(data['frames'])),data['kind'],True,payload['target'])
+        target = payload['target']
+        if not allow_private_example:
+            with consent_lock:
+                item = consents.get(target)
+                if not item or item[:2] != (owner(),sid) or item[2] <= time.monotonic():
+                    raise HTTPException(409,'确认已失效，请重新打开本次报告')
+                target = consents.pop(target)[3]
+        result = coaching(report(data,len(data['frames'])),data['kind'],True,target)
+        if not allow_private_example:
+            result.pop('target',None)
+            if result['mode']!='AI 辅助解读':
+                result['hint']='在线解读未完成。请重新打开报告后再确认。'
+        return result
 
     @router.get('/record/{sid}/window/{sample}')
     def saved_window(sid:str,sample:int):

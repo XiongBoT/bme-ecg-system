@@ -32,6 +32,8 @@ def validate(url, model, key):
 
 
 def configuration():
+    if os.getenv('ECG_DEPLOYMENT') == 'cloud' and os.getenv('ECG_CLOUD_AI_ENABLED') != '1':
+        return None
     if any(name in os.environ for name in ENV):
         try:
             return validate(*(os.getenv(name, '').strip() for name in ENV))

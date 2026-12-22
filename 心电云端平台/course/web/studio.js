@@ -101,7 +101,7 @@ function drawWatch(){
   $('clock').textContent=clock(tick/10);$('total').textContent=clock(n/10);
   $('progress').value=tick/n;
   $('status').textContent=stateText[s]||'等待信号';
-  $('bpm').textContent=fix(frame[1],0);
+  $('bpm').textContent=fix(frame[1],1);
   $('rr').innerHTML=fix(frame[2],0)+' <i>ms</i>';
   $('count').textContent=frame[4];$('quality').textContent=pct(frame[3]/(k*36));
   $('classified').textContent=measured(data)?frame[5]:'—';
@@ -264,7 +264,7 @@ function openReport(){
         try{
           const result=await bridge.request('record/'+recordId+'/coaching','POST',{consent:true,target});
           if(savedId===recordId&&!life.signal.aborted)show(result);
-        }catch{notice('暂时无法在线解读，已保留本地结果。')}
+          }catch{notice('暂时无法在线解读，已保留本地结果。请重新打开报告后再试。')}
         finally{ask.disabled=false}
       };
     }
