@@ -6,9 +6,13 @@
 
 云端导航（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/README.md） · 使用说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/使用说明.md） · 故障排查（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/故障排查.md）
 
+## 从手机离线补传
+
+使用安卓联测版 1.1.16 时，先确认云端账号与心伴档案（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#云端工作台登录），再在「手机单机 → 我的 → 云端账号与离线同步」开启补传（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/手机端与安卓安装包.md#开启离线补传）。仅在已解锁时补传，公开试用包不含此功能。
+
 ## 使用本地课堂版
 
-将 Windows 包完整解压。只用电脑选「启动心电健康助手.cmd」，手机参与选「启动手机联测.cmd」，自动排练选「一键展示.cmd」。三者任选其一。使用 Windows 课堂包 1.1.10 联测时，手机打开「心电助手联测」1.1.13，扫码并核对电脑地址和指纹，再登录同一工作台账号。前两种方式使用同一份本机档案，自动排练使用隔离资料。详见课堂流程（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/12月26日软件汇报.md）。
+将 Windows 包完整解压。只用电脑选「启动心电健康助手.cmd」，手机参与选「启动手机联测.cmd」，自动排练选「一键展示.cmd」。三者任选其一。使用 Windows 课堂包 1.1.10 联测时，手机打开「心电助手联测」1.1.16，扫码并核对电脑地址和指纹，再登录同一工作台账号。前两种方式使用同一份本机档案，自动排练使用隔离资料。详见课堂流程（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/12月26日软件汇报.md）。
 
 ## 使用现有平台
 
@@ -300,7 +304,8 @@ python tools/restore_database.py /实际数据目录/backups/ecg-backup-任务�
 | 登录成功，日记或测量记录为空 | 核对手机单机、扫码连接电脑和云端工作台三个入口。确认另一端登录同一服务的同一账号，再清除筛选并查看回收站。旧心伴资料按关联步骤（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#云端工作台登录）查找 |
 | 离线点了提前结束，仍在计时 | 保留测量页，恢复网络，等待确认后核对报告的实际结束时间。不要重复发起新测量 |
 | 单机升级后找不到旧内容 | 确认包名、原档案名和使用模式。请保留应用数据，避免卸载、降级或重复建档。新版仅能读取设备上已有的加密档案 |
-| 周报有数字但图表空白，或打卡后连续天数异常 | 安卓联测版升级至 1.1.13。未记录日期留空，休息日不计入连续天数。电脑浏览器的界面取决于服务器部署版本 |
+| 离线记录未出现在云端 | 检查「我的 → 云端账号与离线同步」是否已确认同一账号和生活档案。保持解锁并联网，查看待传或冲突提示，详见补传说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/手机端与安卓安装包.md#开启离线补传） |
+| 周报有数字但图表空白，或打卡后连续天数异常 | 安卓联测版升级至 1.1.16。未记录日期留空，休息日不计入连续天数。电脑浏览器的界面取决于服务器部署版本 |
 | 提示已导出却找不到 JSON | 1.1.13 会打开系统文件选择器。检查所选目录和保存结果，取消后可重试。大于 8 MiB 的文件改从电脑导出 |
 
 ## 本机手机连接

@@ -1,5 +1,25 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 统一登录与离线补传 1.1.16
+
+2026-12-22，安卓联测包 `f6af42c`，腾讯云服务端修订 `4ac2dcc`。使用测试账号和合成信号，未接入硬件。参见[操作说明](../../docs/手机端与安卓安装包.md#开启离线补传)和[上线记录](../../docs/统一部署.md#独立版本上线记录)。
+
+| 场景 | 实测及修正 |
+| --- | --- |
+| 单机解锁后补传 | Android 15 专用模拟器连接本机隔离 HTTPS 服务后断开转发，保存 7.4 秒模拟测量、活动 37 分钟日记及已打卡计划。强停重启并解锁仍显示待传 3 项。恢复连接后另一会话可读取记录，平均心率 80.2 次/分，日记和打卡匹配。 |
+| 换号与统一登录 | 换到第二个测试账号无法换绑，第二个账号的心电、日记及计划为空。切回原账号后补传成功。独立心伴授权前后分别核对档案，开启后可读原日记、没有测量权限，撤销后旧会话失效，原日记保留。 |
+| 安装与返回 | 首次使用不同签名被 Android 拒绝，核对证书后在 ECG_Pair35 从 1.1.13 无卸载覆盖升级到 1.1.16。修复从云端登录页返回时整个应用进入后台的问题。 |
+| 存储和回收站 | 初版补传记录能查看报告，但工作台存储计数为零。修订后沿用工作台编号，补测移入回收站、永久清理、重复提交不复活。 |
+| 公网复核 | 正式联测 APK 在模拟器飞行模式下保存 12.5 秒合成记录，先显示待传 1 项。联网后自动完成。独立会话仅查到一条，4,500 个采样点，手机从云端打开模拟测量报告与本机均显示 79.2 次/分、84.0%。测试测量已清理，账号已停用。 |
+
+测试命令与结果如下。两套后端使用各自的依赖环境。
+
+- 心伴 backend 执行 `python -m pytest -q tests/test_epic03_journal.py -k offline`，新增接口前返回 405，退出 1。实现后退出 0。全量 `python -m pytest -q` 通过 134 项，退出 0。
+- 心伴 frontend 执行 `npm.cmd run test -- --run tests/ecg-integration.spec.ts --maxWorkers=1 --minWorkers=1`，新增统一登录入口前退出 1，修复后通过 13 项。全量 `npm.cmd run test -- --run --maxWorkers=2 --minWorkers=1` 通过 62 项，`npm.cmd run build` 与测试均退出 0。
+- 心电平台执行 `node --test tests/phone_sync.test.cjs`，实现前退出 1。修复同步和授权页后，`node --test tests/*.test.cjs` 通过 212 项，退出 0。
+- 心电平台执行 `python -m unittest test_personal_cloud.PersonalCloudTests.test_offline_replay_identity_and_idempotence`，首次缺路由退出 1，后续补测发现存储计数错误退出 1，修订后退出 0。执行 `python -m unittest test_android_package test_personal_cloud test_platform_studio test_heartlife_studio test_heartlife_bridge`，通过 48 项，退出 0。
+- 根目录执行 `node 心电云端平台/android/tests/replay.cjs work/replay116/assets`，并发运行模拟器时一次内存不足退出 134，串行复测退出 0。核对旧档案、周报、笔记、资料导出响应、24 条公开回放、提前结束与趋势。
+
 ## 安卓功能回归 1.1.13
 
 2026-12-22，Android 15 专用模拟器、桌面 Edge、独立临时心伴和工作台，全部使用测试数据。首次解锁读取原加密档案，保存后以 IndexedDB 事务完成为准。强制停止及模拟器重启后核对笔记、日记、习惯和周报。联测版通过 Android 系统文件选择器写入个人 JSON，取消后可重试，实测文件内容与关联的电脑测试账号一致。未改动服务器接口。
