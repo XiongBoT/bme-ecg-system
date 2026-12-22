@@ -146,3 +146,10 @@ progress::-webkit-progress-value{background:var(--mint)}
   :host #study .report-switch{margin:8px 0}
   :host #study #subtitle{font-size:12px;overflow-wrap:anywhere}
 }
+
+#insights{margin-top:6px}
+#insights>summary{cursor:pointer;font-weight:600;padding:4px 0}
+#insights-text{margin:3px 0}
+#insights-hint{display:block;font-weight:400;font-size:12px;overflow-wrap:anywhere;line-height:1.5}
+#ask-ai{margin-top:8px}
+#recommendation:empty{display:none}

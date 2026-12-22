@@ -86,15 +86,9 @@ def coaching(info, kind, consent=False, target=None):
     usable = round(seconds*quality, 1)
     rate = info['stats']['mean_rate_bpm']
     source = '实采' if kind == 'real' else '模拟'
-    text = f'{source}片段共 {seconds:g} 秒，其中 {usable:g} 秒可用于统计。'
     mode = '本地解读'
     if rate is None or usable < 10 or quality < .8:
-        return dict(mode=mode, text=text+'本段可用信息有限，请先查看信号质量，选择稳定片段再分析。', provider=None)
-    text += f'有效间期折算的平均心率约为 {round(rate)} 次/分。'
-    if quality < .95:
-        text += '有部分时段未通过质量检查或仍在预热，解读时请结合质量色带。'
-    if kind != 'real':
-        text += '这是模拟信号，不能反映个人健康。'
+        return dict(mode=mode, text='可用信息有限，暂不提供在线解读。请先查看信号质量，选择稳定片段再分析。', provider=None)
     choice = 'review' if kind != 'real' or quality < .95 else 'journal'
     config = configuration()
     metrics = dict(source=source, seconds=seconds, usable_seconds=usable,
@@ -113,4 +107,4 @@ def coaching(info, kind, consent=False, target=None):
                 mode = 'AI 辅助解读'
             except PROVIDER_ERRORS:
                 mode = '本地解读（在线服务暂不可用）'
-    return dict(mode=mode, text=text+ACTIONS[choice]+' 仅用于记录管理，不提供诊断。', **extra)
+    return dict(mode=mode, text=ACTIONS[choice]+' 仅用于记录管理，不提供诊断。', **extra)

@@ -133,7 +133,7 @@ async function saveReport(){
     }
     summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`,'POST');
     savedId=summary.session_id||null;
-    saved=true;stamp=new Date().toLocaleString();$('save').textContent='已保存';
+    saved=true;stamp=new Date().toLocaleString('zh-CN',{hour12:false});$('save').textContent='已保存';
   }catch(error){
     if(!summary){
       display('study');
@@ -251,7 +251,7 @@ function openReport(){
         const ready=!!(result.provider&&result.target&&recordId);
         $('insights-mode').textContent=result.mode+(ready&&result.mode==='本地解读'?' · 可用 AI':'');
         $('insights-text').textContent=result.text;
-        $('insights-hint').textContent=ready?'服务由 '+result.provider+' 提供 · '+result.model:(result.hint||'');
+        $('insights-hint').textContent=ready?result.provider+' · '+result.model:(result.hint||'');
         ask.hidden=!ready||result.mode==='AI 辅助解读';
       };
       show(data.insight);
@@ -270,12 +270,12 @@ function openReport(){
     }
   }
   $('comparison').hidden=!prior;
-  $('comparison').textContent=prior?'上次同类模拟测量（'+new Date(prior.stamp).toLocaleString()+'）持续 '+
+  $('comparison').textContent=prior?'上次同类模拟测量（'+new Date(prior.stamp).toLocaleString('zh-CN',{hour12:false})+'）持续 '+
     fix(prior.seconds)+' 秒，质量通过率为 '+pct(prior.quality)+'，本次为 '+pct(s.quality)+'。两次仅比较信号质量。':'';
   $('recommendation').textContent=data.interrupted?'服务中断后仅保留已确认的片段。需要完整记录时，请重新发起测量。':
     flat&&!real?'可切换到“合成心电”再测一次，对照平直干扰对可用时长的影响。':
     rr.mean_rate_bpm==null?(data.original?'可重新测量并保持电极接触稳定。':'可选择更长的片段，等待信号稳定后再查看。'):
-    '可在下方查看信号质量分布，切换到专业分析查看单个心搏。';
+    data.insight?'':'可在下方查看信号质量分布，切换到专业分析查看单个心搏。';
   if(src){
     const spans=src.afib.map(([a,b])=>a+'–'+b+' 秒').join('、');
     $('recommendation').textContent=spans?'原库人工标注的房颤区间（相对本段起点）为 '+spans+'。N / S / V 是模型逐搏分类，不能用于判断房颤。':
@@ -374,7 +374,7 @@ async function history(){
   historyRows=await api('history');
   display('history');drawTrend();
   $('rows').innerHTML=historyRows.length?table(['保存时间','信号来源','时长','质量通过率','平均心率','操作'],
-    historyRows.map((r,i)=>[new Date(r.stamp).toLocaleString(),cases[r.kind],
+    historyRows.map((r,i)=>[new Date(r.stamp).toLocaleString('zh-CN',{hour12:false}),cases[r.kind],
       fix(r.ticks/10)+' 秒'+(r.ticks<r.planned?' · 提前结束':''),pct(r.quality),fix(r.rate)+' bpm',
       `<button data-open="${i}">查看报告</button><button data-delete="${i}">删除</button>`])):
     '<p>尚无回放记录。完成回放后将自动保存在本机。</p>';
@@ -417,7 +417,7 @@ $('rows').onclick=e=>task(async()=>{
     const r=historyRows[+el.open];
     const d=await api(`case/${r.kind}/${r.ticks}?fingerprint=${r.fingerprint}`);
     data=summary=d;planned=r.planned;mode=r.kind;$('kind').value=mode;
-    playingId=r.id;saved=true;stamp=new Date(r.stamp).toLocaleString();preview=false;openReport();
+    playingId=r.id;saved=true;stamp=new Date(r.stamp).toLocaleString('zh-CN',{hour12:false});preview=false;openReport();
   }
 });
 $('nav').onclick=e=>{if(e.target.dataset.page)task(()=>go(e.target.dataset.page))};
@@ -509,7 +509,7 @@ async function monitorMeasurement(taskInfo){
         const record=await api('record/'+savedId);
         if(!alive())return;
         finished=true;running=false;viewing=true;saved=true;
-        data=summary=record;stamp=new Date(record.stamp).toLocaleString();
+        data=summary=record;stamp=new Date(record.stamp).toLocaleString('zh-CN',{hour12:false});
         $('nav').hidden=false;$('nav').querySelector('[data-page="watch"]').hidden=true;
         openReport();return;
       }
@@ -543,7 +543,7 @@ else task(async()=>{
     notice('正在读取记录并复算心搏与质量…');
     $('advice').textContent='从我的记录读取数据，正在复算心搏与质量。';
     data=summary=await api('record/'+savedId);
-    notice();planned=data.planned;mode=data.kind;stamp=new Date(data.stamp).toLocaleString();
+    notice();planned=data.planned;mode=data.kind;stamp=new Date(data.stamp).toLocaleString('zh-CN',{hour12:false});
     saved=true;preview=false;openReport();return;
   }
   if(bridge?.bench)return bench();

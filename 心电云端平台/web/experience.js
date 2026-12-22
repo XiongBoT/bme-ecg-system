@@ -107,7 +107,13 @@ var UserExperience = (() => {
     selectSession(record.session_id);renderList();
     if(!MobileUI.openResult()){loadWave();loadAnalysis();}
   }
-  function help(){ $('help-dialog').showModal(); }
+  function help(){
+    const dialog=$('help-dialog');
+    $('help-local').hidden=!state.localStudio;
+    $('help-managed').hidden=!!state.localStudio;
+    dialog.showModal();
+    dialog.scrollTop=0;
+  }
   function openReport(){
     const s=session();if(!s)return;
     const summary=ECGExperience.describe(s,state.analysis,state.physiology);

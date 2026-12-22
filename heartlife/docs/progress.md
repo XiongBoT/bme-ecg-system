@@ -246,3 +246,19 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | 工具 | 根目录 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 退出 0，37 项通过，1 项因符号链接权限跳过。 |
 
 本轮未在实体手机或模拟器安装 1.1.9，浏览器使用 APK 解出的页面资源。未验证真实硬件，不作临床评价。
+
+## 2026-12-22 · 安卓联测与 1.1.10 小屏体验
+
+| 范围 | 验证记录 |
+|---|---|
+| 1.1.9 实测 | 使用成品 Python 启动 `work/emu119-pc.py`，仅绑定本机回环。Android 15、API 35、720 × 1520、320 dpi，独立测试实例。首次扫码因虚拟相机画面裁切退出 1，调整输入画面后 `python -B -X utf8 work/emu119-scan.py` 退出 0，证书和地址一致。 |
+| 模拟器与 DeepSeek | `python -B -X utf8 work/emu119-flow.py`、`emu119-ai.py` 退出 0。电脑发起 60 秒合成测量，手机提前结束，实录 23.6 秒，有效 21.6 秒。先取消后确认，仅一次真实请求，五项汇总值为模拟、23.6、21.6、92、74。提供方返回 review，手机显示本地限定的波形复核建议。未发送实采数据。 |
+| 账号与连接 | 同命令执行 `emu119-network.py`、`emu119-extras.py`、`emu119-reverse.py`，各退出 0。断网、自动恢复、手动重连和退到后台后活动输入仍为 37，保存后周报显示 37 分钟。计划打卡、社区、百科、挑战通过。手机发起并提前结束第二次模拟，共 16.8 秒。更换工作台服务并复用同一端口后显示需重新配对，`emu120-manual.py` 退出 0。单机脚本首次界面读取超时退出 1，唤醒测试实例再执行 `emu120-single.py` 退出 0，系统返回保护、单机报告、公开回放与逐搏分类通过。 |
+| Red → Green | 心电云端平台执行 `node --test --test-isolation=none "tests/*.test.cjs"`，空列表用错绑定提示退出 1，更改后退出 0。另增同一断线重复提示测试，`node --test --test-name-pattern='paired connection failures' tests/web_state.test.cjs` 显示失败，修正后全量 JS 退出 0，203 项通过。执行 `python -B -X utf8 -m unittest discover -s tests -p test_coaching.py -v`，解读重复心率时退出 1，更改后退出 0，3 项通过。 |
+| 后端及工具 | 上述 Python 命令分别指定 test_auth.py、test_platform_studio.py、test_account_lifecycle.py，退出 0，各通过 8、11、4 项，包含多次登录、旧令牌和测量重启恢复。根目录 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 退出 0，37 项通过，1 项因符号链接权限跳过。 |
+| 1.1.10 模拟器回归 | Windows 及 Android 使用 1.1.9 台账的构建命令，工作目录后缀 121，分别退出 0。使用 `python -B -X utf8 work/emu121-task.py` 覆盖安装（14），扫码登录，`emu121-flow.py` 两端测量 19.3 秒，有效 17.3 秒，电脑重复登录后手机仍保留独立会话。执行 `emu121-reconnect.py` 和 `emu121-single.py`，断网只显示一处说明，联网后记录恢复，单机报告及公开回放可用，均退出 0。 |
+| 帮助页与最终构建 | 界面巡检发现帮助内容与账号模式不符。执行 `node --test --test-name-pattern='local help' tests/web_state.test.cjs` 首次退出 1，修改后全量 JS 退出 0（204 项）。最终构建只更新两个帮助页资源。运行 `work/122-rebuild.py windows` 对照原包仅 index.html 与 experience.js 内容变化。安卓运行同脚本 android 参数，复用已核验同版 APK 的单机数据，由原 build.py 构建签名。两者退出 0。复现可直接使用常规完整构建。 |
+| PASS · 成品 | 运行 `python -B -X utf8 work/122-deliver.py`、`apksigner verify --verbose --print-certs`、成品 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。核对 APK 与 1.1.9 同一签名，v2/v3 通过，检查 24 段公开记录、两种模拟片段、171 篇阅读内容、私有文件及交付校验值。最终 APK SHA256 为 `69ad4be38b225c1c11b548c8e87e1f1f617206d5e2f90438bbeda87b05d29966`。 |
+| PASS · 页面与联测 | `node work/121-phone.cjs` 退出 0。联测脚本首次两轮因匹配到隐藏标题和按钮名称不符退出 1，限定抽屉内按钮后 `node work/121-compact.cjs`、最终 `node work/122-compact.cjs`（PACK=1）退出 0，记录 30 个联测及电脑界面状态。AI 使用模拟响应验证取消与确认。执行 `work/health122-run/runtime/python.exe -B -X utf8 work/health122-run/showcase/showcase.py --verify` 退出 0。执行 `python -B -X utf8 work/emu122-task.py` 与 `emu122-flow.py`，最终 APK 覆盖安装后扫码、登录、联测帮助与返回均退出 0。 |
+
+实连 DeepSeek 使用修订前的 1.1.9 完成，1.1.10 保留相同的请求与行动白名单，只调整展示。临时联测脚本与截图保存在忽略的 work 目录。测试范围为课堂个人版与模拟器，未逐项验证公网管理后台、所有屏幕与无障碍设置、实体手机或硬件采集。
