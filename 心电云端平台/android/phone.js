@@ -115,7 +115,8 @@ function schedule(){
   if(!sync||!vault.state.sync?.active)return;
   retry=setTimeout(transfer,850);
 }
-const feedback=status=>status===401?'请登录原云端账号，返回后重试。':
+const feedback=status=>status===507?'无法保存同步进度，请检查手机可用空间后重试。':
+  status===401?'请登录原云端账号，返回后重试。':
   status===403?'账号或生活档案已切换，已停止上传。请登录原账号。':
   status===404?'云端服务尚未升级，记录保留在手机。':'暂时无法连接，记录已保留，联网后自动重试。';
 async function transfer(){
@@ -125,6 +126,7 @@ async function transfer(){
   syncView('正在补传…');
   const status=await sync.flush();
   syncView(status?feedback(status):'');
+  if(!status&&sync.pending()>sync.conflicts().length)schedule();
   if(status&&vault.state.sync?.active){
     clearTimeout(retry);
     retry=setTimeout(transfer,status===401||status===403?60000:15000);

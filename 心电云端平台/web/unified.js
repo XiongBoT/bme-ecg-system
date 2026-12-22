@@ -247,7 +247,8 @@ window.UnifiedHealth = (() => {
   }
   function transfer(peer,origin,receiving){
     const session=epoch, user=state.user.id;
-    let stopped=false,approved=false,linked=false,busy=false,timer,profile,dest,receiptKey,sourceProfile;
+    let stopped=false,approved=false,linked=false,busy=false,timer,profile,dest,sourceProfile;
+    let checkpointUrl,legacyKey,inFlight;
     const valid=()=>!stopped&&active()&&session===epoch&&user===state.user?.id;
     const banner=element('div','sync-banner');
     const label=element('span','','等待另一端登录并确认…');
@@ -262,12 +263,37 @@ window.UnifiedHealth = (() => {
       send('stop');stopped=true;
       clearInterval(timer);window.removeEventListener('message',receive);banner.remove();
     };
-    function retry(){
-      busy=false;
-      label.textContent='暂时无法同步，联网后自动重试。请保留两个窗口。';
+    function retry(message='暂时无法同步，联网后自动重试。请保留两个窗口。'){
+      busy=false;inFlight=null;
+      label.textContent=message;
     }
     function status(done,blocked){
       label.textContent=blocked?'有 '+blocked+' 项冲突或无法导入，已保留两端内容。':'已同步 '+done+' 项 · 两个窗口保持打开时自动补传';
+    }
+    async function digest(value){
+      return new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)));
+    }
+    async function checkpoint(state,write=false){
+      if(!valid()||sourceProfile!==view?.profile())throw Error('档案已切换');
+      const options=write?{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({owner:user,version:state.version,receipts:state.receipts})}:{};
+      const result=await (await api(checkpointUrl,options)).json();
+      if(write){
+        state.version=result.version;
+        return;
+      }
+      // A 1.1.17 receipt might predate an edit whose response was lost.
+      // Retain its compare-and-write guard, then confirm the actual contents.
+      if(result.version===null){
+        const prior=JSON.parse(localStorage.getItem(legacyKey)||'{}');
+        for(const [key,row] of Object.entries(prior)){
+          if(row.revision)result.receipts[key]={revision:row.revision};
+        }
+      }
+      return result;
+    }
+    function checkpointError(){
+      retry('无法核对本机同步进度，请检查可用空间并保留两个窗口，稍后自动重试。');
     }
     async function push(){
       if(!valid()||busy||!approved||!view)return;
@@ -281,25 +307,86 @@ window.UnifiedHealth = (() => {
         }
         sourceProfile=life.profile;
         const all=records.items.concat(life.items);
-        const changes=[];
-        receiptKey='desktop-receipts:'+user+':'+sourceProfile+':'+dest+':'+profile;
-        const saved=JSON.parse(localStorage.getItem(receiptKey)||'{}');
+        const changes=[],present=new Set();
+        if(!checkpointUrl){
+          legacyKey='desktop-receipts:'+user+':'+sourceProfile+':'+dest+':'+profile;
+          const scope=await digest(JSON.stringify([user,sourceProfile,dest,profile]));
+          checkpointUrl='/api/studio/desktop-receipts/'+Array.from(scope,b=>b.toString(16).padStart(2,'0')).join('');
+        }
+        const state=await checkpoint().catch(()=>null);
+        if(!state)return checkpointError();
+        const saved=state.receipts;
+        let dirty=false;
         for(const item of all){
           const key=item.type+':'+(item.id||item.day);
-          const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(item)));
-          const hash=btoa(String.fromCharCode(...new Uint8Array(bytes)));
+          present.add(key);
+          const hash=btoa(String.fromCharCode(...await digest(JSON.stringify(item))));
           if(conflicts.get(key)===hash)continue;
           conflicts.delete(key);
-          if(saved[key]?.hash!==hash)changes.push({key,hash,item,base:saved[key]?.revision||null});
+          const old=saved[key],base=old?.revision??null;
+          if(old?.hash===hash)continue;
+          if(changes.length>=20)continue;
+          if(old?.attempt&&old.attempt.hash!==hash){
+            // Never apply an obsolete version as a write. Only ask whether
+            // this exact content was stored before the interruption.
+            changes.push({key,...old.attempt,base:'verify-only'});
+          }else{
+            if(item.type!=='ecg'&&!old?.attempt){
+              saved[key]={revision:base,attempt:{hash,item}};
+              dirty=true;
+            }
+            changes.push({key,hash,item,base});
+          }
+        }
+        for(const key of conflicts.keys())if(!present.has(key))conflicts.delete(key);
+        for(const key of Object.keys(saved)){
+          if(!present.has(key)&&saved[key].attempt){
+            saved[key]={revision:saved[key].revision};dirty=true;
+          }
         }
         if(!valid())return;
-        for(const key of conflicts.keys()){
-          if(!all.some(item=>item.type+':'+(item.id||item.day)===key))conflicts.delete(key);
+        if(sourceProfile!==view?.profile())return closeTransfer();
+        if(dirty){
+          try{await checkpoint(state,true)}catch{return checkpointError()}
         }
-        if(!changes.length){status(Object.keys(saved).length,conflicts.size);busy=false;return}
+        if(!valid())return;
+        if(sourceProfile!==view?.profile())return closeTransfer();
+        if(!changes.length){status(all.length-conflicts.size,conflicts.size);busy=false;return}
+        const batchId=crypto.randomUUID();
+        inFlight={batchId,state,changes,started:Date.now()};
         label.textContent='正在补传 '+changes.length+' 项…';
-        send('batch',{dest,profile,changes});
+        send('batch',{dest,profile,changes,batchId});
       }catch{retry()}
+    }
+    async function finish(msg){
+      const batch=inFlight;
+      if(!batch||msg.batchId&&msg.batchId!==batch.batchId)return;
+      if(sourceProfile!==view?.profile())return closeTransfer();
+      // The original 1.1.17 receiver does not echo a batch id. Check all
+      // returned key/hash pairs, including partial replies, before saving.
+      const rows=new Map(batch.changes.map(row=>[row.key,row]));
+      const results=[...msg.receipts,...msg.blocked];
+      if(results.some(r=>rows.get(r.key)?.hash!==r.hash))return;
+      if(new Set(results.map(r=>r.key)).size!==results.length)return;
+      inFlight=null;
+      const saved=batch.state.receipts;
+      for(const r of msg.receipts){
+        if(!r.revision)return retry();
+        saved[r.key]={hash:r.hash,revision:r.revision};
+      }
+      for(const r of msg.blocked){
+        if(rows.get(r.key).base!=='verify-only')conflicts.set(r.key,r.hash);
+        saved[r.key]={revision:saved[r.key]?.revision??null};
+      }
+      if(results.length){
+        try{await checkpoint(batch.state,true)}catch{return checkpointError()}
+      }
+      if(!valid())return;
+      if(msg.failed||results.length!==rows.size)return retry();
+      busy=false;
+      // A reply only covers the exported snapshot. Check for newer edits,
+      // unfinished probes and later batches before displaying "synced".
+      return push();
     }
     async function receive(e){
       const msg=e.data;
@@ -310,16 +397,9 @@ window.UnifiedHealth = (() => {
           if(!confirm('将本机「'+state.user.username+'」的模拟测量、已保存日记（含备注）、计划与打卡补传到云端「'+msg.name+'」？请确认是本人账号。保留两个窗口时，新内容也会同步。删除不会同步。')){
             closeTransfer();return;
           }
-          dest=msg.dest;profile=msg.profile;approved=linked=true;void push();
-        }else if(msg.type==='done'&&linked&&msg.dest===dest&&profile===msg.profile&&receiptKey){
-          try{
-            const saved=JSON.parse(localStorage.getItem(receiptKey)||'{}');
-            for(const r of msg.receipts)saved[r.key]={hash:r.hash,revision:r.revision};
-            localStorage.setItem(receiptKey,JSON.stringify(saved));
-            for(const r of msg.blocked)conflicts.set(r.key,r.hash);
-            status(Object.keys(saved).length,conflicts.size);
-            busy=false;if(msg.failed)retry();
-          }catch{retry()}
+          dest=msg.dest;profile=msg.profile;approved=linked=true;return push();
+        }else if(msg.type==='done'&&linked&&msg.dest===dest&&profile===msg.profile){
+          return finish(msg);
         }
         return;
       }
@@ -345,12 +425,13 @@ window.UnifiedHealth = (() => {
             failed=true;break;
           }
         }
-        status(receipts.length,blocked.length);
+        if(msg.changes.some(row=>row.base==='verify-only'))label.textContent='正在核对上次补传结果…';
+        else status(receipts.length,blocked.length);
         if(failed)retry();
         if(receipts.length&&valid()){void refresh();void today()}
       }finally{
         busy=false;
-        send('done',{receipts,blocked,failed,dest:user,profile:msg.profile});
+        send('done',{receipts,blocked,failed,dest:user,profile:msg.profile,batchId:msg.batchId});
       }
     }
     function tick(){
@@ -365,7 +446,10 @@ window.UnifiedHealth = (() => {
           label.textContent='请返回本机窗口确认补传到 '+state.user.username;
         }
         if(!linked)send('ready',{dest:user,name:state.user.username,profile:view.profile()});
-      }else if(approved)void push();
+      }else if(approved){
+        if(inFlight&&Date.now()-inFlight.started>90000)retry();
+        return push();
+      }
     }
     window.addEventListener('message',receive);
     timer=setInterval(tick,receiving?1800:15000);

@@ -144,7 +144,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
     add_personal(router,connect,owner,write_lock,chunk_path,now,insert_session)
     if allow_private_example:
         from .drafts import add_drafts
-        add_drafts(app, router, owner)
+        add_drafts(app, router, owner, connect)
     # A cold public replay processes five minutes of samples. Keep it off the
     # simulator and saved-report paths, and bound the large public trace cache.
     replay_lock, simulation_lock, report_lock = Lock(), Lock(), Lock()

@@ -146,7 +146,6 @@ def build(root: Path, output: Path, sha: str, *, personal=False) -> dict:
             if body != source(original):
                 raise PackageError(f'Unexpected personal workspace input: {name}')
             contents['ecg-cloud/' + name] = body
-        contents['ecg-cloud/course/companion.py'] = source('心电云端平台/course/companion.py')
         contents['heartlife/backend/course_local.py'] = source('heartlife/backend/course_local.py')
         # Only pinned, size- and digest-verified excerpts. Never glob the data directory.
         catalog = runpy.run_path(str(root / '心电云端平台/course/public_ecg.py'))['PUBLIC']
