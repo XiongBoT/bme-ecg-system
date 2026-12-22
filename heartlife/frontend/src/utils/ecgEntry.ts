@@ -5,8 +5,8 @@ export function localRoot(raw: string): boolean {
     /^http:\/\/127\.0\.0\.1:[1-9][0-9]{3,4}\/?$/.test(raw) && Number(raw.split(':')[2].replace('/', '')) <= 65535
 }
 
-export function dayFromLink(today: string) {
-  const day = new URLSearchParams(location.search).get('date') || ''
+export function dayFromLink(today: string, requested?: string) {
+  const day = requested || new URLSearchParams(location.search).get('date') || ''
   if (!/^20\d{2}-\d{2}-\d{2}$/.test(day) || day > today) return today
   const date = new Date(day + 'T00:00:00Z')
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? day : today

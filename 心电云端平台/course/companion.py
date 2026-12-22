@@ -1,10 +1,12 @@
 """Start a separate local HeartLife service using a private parent/child pipe."""
 from contextlib import contextmanager
 import http.client
+import hashlib
 import json
 import re
 from http.cookies import SimpleCookie
 from fastapi import Request, Response, HTTPException
+from fastapi.responses import FileResponse
 import os
 from pathlib import Path
 import secrets
@@ -13,14 +15,20 @@ import sys
 
 
 def install_phone_routes(app, port):
-    """Forward paired JSON calls only. Never reuse a desktop or ECG session."""
+    """Separate the paired and local cookie jars. Never forward ECG credentials."""
     app.state.paired_life_port = port
 
+    @app.api_route('/api/life-ui/{path:path}', methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
     @app.api_route('/api/v1/{path:path}', methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
     async def heartlife_phone(path: str, request: Request):
         from starlette.concurrency import run_in_threadpool
         pair = getattr(app.state, 'pair', None)
-        if not pair or not pair.allows(request):
+        desktop = request.url.path.startswith('/api/life-ui/')
+        if desktop:
+            # The ordinary ECG guard authenticates this request and checks CSRF.
+            if request.url.scheme != 'http' or not getattr(request.state, 'life_session', None):
+                raise HTTPException(403)
+        elif not pair or not pair.allows(request):
             raise HTTPException(403, '请从配对手机打开心伴')
         if not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*', path):
             raise HTTPException(404)
@@ -28,8 +36,15 @@ def install_phone_routes(app, port):
         if request.url.query:
             target += '?' + request.url.query
         headers = {'Host': 'localhost:'+str(port), 'Content-Type':'application/json',
-                   'X-CSRF-Token':request.headers.get('x-csrf-token','')}
-        session = request.cookies.get('hl_session','')
+                   'X-CSRF-Token':request.headers.get('x-life-csrf' if desktop else 'x-csrf-token','')}
+        cookie = 'hl_session'
+        prefix = '/api/v1/'
+        if desktop:
+            cookie = 'hl_local_' + hashlib.sha256(request.state.life_session.encode()).hexdigest()[:24]
+            prefix = '/api/life-ui/'
+            if path.startswith('auth/') and path not in ('auth/workbench', 'auth/logout'):
+                raise HTTPException(403)
+        session = request.cookies.get(cookie,'')
         if re.fullmatch('[A-Za-z0-9_-]{16,160}', session):
             headers['Cookie'] = 'hl_session='+session
         body = await request.body()
@@ -48,10 +63,10 @@ def install_phone_routes(app, port):
                         if key.lower()=='set-cookie':
                             token=SimpleCookie(value).get('hl_session')
                             if token:
-                                response.set_cookie('hl_session',token.value,httponly=True,secure=True,
-                                                    samesite='strict',path='/api/v1/')
+                                response.set_cookie(cookie,token.value,httponly=True,secure=not desktop,
+                                                    samesite='strict',path=prefix)
                 if path=='auth/logout':
-                    response.delete_cookie('hl_session',path='/api/v1/')
+                    response.delete_cookie(cookie,path=prefix)
                 return response
             except (OSError, http.client.HTTPException) as exc:
                 raise HTTPException(503, '本机心伴暂时不可用') from exc
@@ -77,6 +92,18 @@ def companion(app, port):
             if not line.isdecimal() or not 1024 <= int(line) <= 65535:
                 raise RuntimeError('心伴启动失败，请检查运行环境与本机数据目录')
             install_phone_routes(app, int(line))
+            assets = root/'frontend'/'dist'/'assets'
+            html = (assets.parent/'index.html').read_text(encoding='utf8')
+            files = {Path(name).suffix: name for name in re.findall(
+                r'(?:src|href)="/assets/(index-[A-Za-z0-9_-]+\.(?:css|js))"', html)}
+
+            @app.get('/life-assets/{name}', include_in_schema=False)
+            def lifestyle_asset(name: str):
+                if name not in ('app.js', 'app.css') or Path(name).suffix not in files:
+                    raise HTTPException(404)
+                return FileResponse(assets/files[Path(name).suffix],
+                                    media_type='text/css' if name.endswith('css') else 'application/javascript')
+
             bridge = app.state.heartlife
             bridge.url = 'http://localhost:'+line
             bridge.secret = secret

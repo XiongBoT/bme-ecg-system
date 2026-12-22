@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parent
 PROJECT=ROOT.parent
 WEB=PROJECT/'web'
 ASSETS=('applications.js','health.js','health_core.js','health.css','navigation.css','index.html','app.js','workspace.js','devices.js','measurement.js','mobile.js',
-        'heartlife_core.js','heartlife-connect.html','heartlife-connect.js','heartlife-connect.css',
+        'heartlife_core.js','heartlife-connect.html','heartlife-connect.js','heartlife-connect.css','unified.js','unified.css',
         'workflow_core.js','review.js','tasks.html','operations.html','workflow-page.js','workflow.css',
         'annotations.js','annotations.css','backup-schedule.js',
         'physiology.js','physiology.css','experience_core.js','experience.js','experience.css',
@@ -59,6 +59,9 @@ def prepare_link(destination: Path, companion=False):
             raise ValueError('Build HeartLife at the root URL first')
         life=destination/'life'
         life.mkdir()
+        for ext in ('js','css'):
+            name, = re.findall(r'/assets/(index-[A-Za-z0-9_-]+[.]'+ext+r')"', index)
+            shutil.copyfile(dist/'assets'/name, life/('app.'+ext))
         for file in (dist/'assets').iterdir():
             if re.fullmatch(r'[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)',file.name):
                 shutil.copyfile(file,life/file.name)
@@ -116,7 +119,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="8"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.4"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="9"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.5"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')

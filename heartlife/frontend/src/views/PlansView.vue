@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const embedded = !!window.healthShell
 import QuickPlan from '../components/QuickPlan.vue'
 const quick = ref<InstanceType<typeof QuickPlan>>()
 import { computed, onMounted, reactive, ref, type Component } from 'vue'
@@ -391,7 +392,7 @@ onMounted(() => {
     >
       <template #actions>
         <button type="button" class="btn btn-primary" @click="quick?.open()">＋ 添加计划</button>
-        <HlBadge variant="brand" class="tabular">
+        <HlBadge v-if="!embedded" variant="brand" class="tabular">
           <CalendarCheck :size="16" aria-hidden="true" />
           <span>{{ todayDate }}</span>
         </HlBadge>
@@ -432,7 +433,7 @@ onMounted(() => {
         <EmptyState
           v-else-if="todayItems.length === 0"
           title="今天还没有待执行的计划"
-          description="可以从下方推荐模板一键添加，或创建适合自己节奏的小习惯。"
+          description="点击上方「添加计划」即可开始。"
         />
 
         <ul v-else class="hl-plan-list">
@@ -577,8 +578,8 @@ onMounted(() => {
 
       </details>
       <!-- All Plans Management -->
-      <section class="hl-card stack" aria-label="我的全部计划">
-        <SectionHeader title="我的全部计划" />
+      <details class="hl-card stack" aria-label="我的全部计划" :open="!embedded">
+        <summary class="section-title">管理全部计划</summary>
 
         <EmptyState
           v-if="!loading && plans.length === 0"
@@ -697,7 +698,7 @@ onMounted(() => {
             </template>
           </li>
         </ul>
-      </section>
+      </details>
     </template>
   </div>
 </template>

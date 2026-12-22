@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const embedded = !!window.healthShell
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ArrowRight, BookOpen, Search, X } from 'lucide-vue-next'
 import { api, apiRequest, ApiClientError } from '../api/client'
@@ -239,6 +240,8 @@ onUnmounted(() => {
         </button>
       </form>
 
+      <details :open="!embedded">
+      <summary v-if="embedded" class="fold-line">分类 <span>{{ selectedCategory || '全部' }} ▾</span></summary>
       <div class="row-wrap" role="group" aria-label="百科分类" style="padding-top: 4px">
         <button
           type="button"
@@ -261,6 +264,7 @@ onUnmounted(() => {
           {{ cat }}
         </button>
       </div>
+      </details>
     </section>
 
     <LoadingState

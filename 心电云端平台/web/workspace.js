@@ -1,5 +1,6 @@
 'use strict';
 function clearAccount() {
+  window.UnifiedHealth?.reset();
   if(state.studio){closeStudio();state.personal?.destroy();state.personal=null;$('personal-strip').hidden=true}
   if(typeof AccountApplications!=='undefined')AccountApplications.clear();
   if(typeof HealthAssistant!=='undefined')HealthAssistant.clear();
@@ -45,13 +46,7 @@ let companionRevision=0;
 async function refreshCompanion(){
   if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl)return;
   if(state.localStudio){
-    for(const id of ['companion-start','heartlife-entry']){
-      const entry=$(id);
-      entry.textContent='我的心伴';
-      entry.href='#';
-      entry.removeAttribute('target');
-      entry.onclick=event=>{event.preventDefault();return openCompanion()};
-    }
+    window.UnifiedHealth?.start();
     return;
   }
   if(document.hidden)return;
@@ -114,7 +109,7 @@ function enterWorkspace(payload) {
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';
       void refreshCompanion();
-      if(state.localStudio && new URLSearchParams(location.search).get('companion')==='authorize'){
+      if(state.localStudio && !window.UnifiedHealth && new URLSearchParams(location.search).get('companion')==='authorize'){
         history.replaceState(null,'',location.pathname);
         $('join-allow').checked=false;
         $('join-owner').textContent=state.user.username;
@@ -137,7 +132,7 @@ function enterWorkspace(payload) {
     $('health-measure-open').textContent='发起测量';
     $('open-studio').textContent='波形回放';
     $('open-studio').className='button secondary';
-    $('health-home-title').textContent=state.localStudio?(location.hostname==='workbench.invalid'?'我的心电':'电脑工作台'):'云端工作台';
+    $('health-home-title').textContent=state.localStudio?'心电测量':'云端工作台';
     $('health-trends-open').textContent='查看趋势';
     $('empty').querySelector('h2').textContent='从第一次测量开始';
     $('empty').querySelector('p').textContent='绑定模拟设备或选择已授权的采集终端。在任一端发起测量，结束后均可复看报告。';
@@ -396,7 +391,8 @@ async function initialize() {
     state.localStudio=Boolean(config.studio);
     state.studio=state.localStudio||Boolean(config.personal_workspace);
     if(state.studio){
-      text('account-source',state.localStudio?'电脑工作台 · 登录这台电脑上的账号。手机联测使用同一账号。':'云端工作台 · 使用原项目账号登录。');
+      text('account-source',state.localStudio?'测量心电，记录生活，管理每日计划。':'云端工作台 · 使用原项目账号登录。');
+      if(state.localStudio)text('login-submit','登录');
       $('cloud-entry').hidden=!state.localStudio||location.hostname!=='127.0.0.1';
     }
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
@@ -450,7 +446,10 @@ $('password-form').onsubmit=async event=>{
   } catch(e) {if(epoch===state.epoch && generation===passwordGeneration)text('password-error',e.message);}
   finally {if(epoch===state.epoch && generation===passwordGeneration)$('password-submit').disabled=false;}
 };
-initialize();setInterval(()=>{if(!document.hidden)refresh();},3000);
+// Restored sessions must wait for all deferred navigation handlers.
+if(document.readyState==='interactive')document.addEventListener('DOMContentLoaded',initialize,{once:true});
+else initialize();
+setInterval(()=>{if(!document.hidden)refresh();},3000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();void refreshCompanion();}});
 window.addEventListener('focus',refreshCompanion);
 
@@ -513,7 +512,8 @@ async function openStudio(record=null,live=null,returnUrl=null){
       if(!current())throw Error('登录状态已改变');
       return (await api('/api/measurements/'+mid+'/stop',{method:'POST'})).json();
     };
-    studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid'});
+    studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid',
+      journal:window.UnifiedHealth?.active() ? (sid,stamp)=>{exit(sid);window.UnifiedHealth.journal(stamp)} : null});
     if(returnUrl)root.getElementById('closeStudio').textContent='返回心伴';
     window.scrollTo(0,0);
   }catch(e){

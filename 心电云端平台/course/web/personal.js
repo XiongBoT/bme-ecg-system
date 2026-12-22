@@ -88,8 +88,8 @@ export function personal({$,api,openStudio,reloadList,current}){
       if(ticket!==revision||!current())return;
       data=result;
       $('personal-strip').hidden=false;
-      $('virtual-name').textContent=data.device?'模拟终端 · '+data.device.code:'还没有模拟设备';
-      $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 测量结束自动保存到当前账号'):'无需硬件，绑定后可模拟测量、认领历史记录和查看趋势。';
+      $('virtual-name').textContent=data.device?'模拟设备 · '+data.device.code.slice(-6):'还没有模拟设备';
+      $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 自动保存'):'无需硬件，绑定后可模拟测量、认领历史记录和查看趋势。';
       $('virtual-manage').textContent=data.device?'设备管理':'绑定模拟设备';
       $('device-binding').textContent=data.device?'管理模拟设备':'绑定模拟设备';
       $('health-measure-open').hidden=!!active;

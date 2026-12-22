@@ -90,6 +90,15 @@ def bind(db: Session, uid: str, code: str, settings: Settings, clock: Clock, ups
             raise AppError(409, "ECG_LINK_CHANGED", "关联状态已改变，请重新查看")
         if result.expires_at <= clock.now().timestamp():
             raise AppError(502, "ECG_INVALID_RESPONSE", "心电服务返回的授权已过期")
+        # Only an authenticated course exchange can supersede an old link.
+        # Match the exact owner AND operation. Keep both user profiles intact.
+        if settings.app_env == "course" and result.replaced_operation:
+            previous = db.query(EcgLink).filter_by(
+                ecg_user_id=result.ecg_user_id, operation_id=result.replaced_operation
+            ).one_or_none()
+            if previous is not None and previous.user_id != uid:
+                db.delete(previous)
+                db.flush()
         row.ecg_user_id = result.ecg_user_id
         row.ecg_username = result.ecg_username
         row.grant_token = result.grant_token

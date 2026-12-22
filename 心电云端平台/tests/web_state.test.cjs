@@ -27,7 +27,7 @@ function harness() {
   vm.runInContext(fs.readFileSync(path.join(root,'physiology.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),context);
   const source=fs.readFileSync(path.join(root,'workspace.js'),'utf8');
-  vm.runInContext(source.slice(0,source.indexOf('initialize();setInterval')),context);
+  vm.runInContext(source.slice(0,source.indexOf('// Restored sessions')),context);
   return {context,element,media,document,state:vm.runInContext('state',context),
     loadMobile(){vm.runInContext(fs.readFileSync(path.join(root,'mobile.js'),'utf8'),context);},
     loadExperience(){vm.runInContext(fs.readFileSync(path.join(root,'experience.js'),'utf8'),context);}};
@@ -60,20 +60,17 @@ test('companion entry follows binding and revocation and ignores stale responses
   assert.equal(entry.textContent,'连接心伴');
 });
 
-test('both local entry points exchange the active session even before link status resolves',async()=>{
-  const h=harness(), calls=[], destinations=[];
+test('local sessions initialize one shell without a redirect or implicit grant',async()=>{
+  const h=harness(), calls=[];
   Object.assign(h.state,{studio:true,localStudio:true,heartlifeUrl:'http://localhost:4567/',ready:true,user:{id:'alice'}});
-  h.context.location.assign=url=>destinations.push(url);
-  h.context.api=async(path,opts)=>{calls.push([path,JSON.parse(opts.body)]);return {json:async()=>({ticket:'t'.repeat(43)})}};
+  h.context.closeStudio=()=>{};
+  h.context.window.UnifiedHealth={start:()=>calls.push('start'),reset:()=>calls.push('reset')};
+  h.context.location.assign=()=>assert.fail('unexpected navigation');
+  h.context.api=()=>assert.fail('opening the workspace must not create a grant');
   await h.context.refreshCompanion();
-  for(const id of ['heartlife-entry','companion-start']){
-    const entry=h.element(id);
-    assert.equal(entry.textContent,'我的心伴');
-    await entry.onclick({preventDefault(){}});
-    assert.deepEqual(calls.at(-1),['/api/heartlife/open',{login_only:true}]);
-    assert.equal(destinations.at(-1),'http://localhost:4567/#workspace='+'t'.repeat(43));
-  }
-  assert.equal(destinations.length,2);
+  h.context.clearAccount();
+  await h.context.refreshCompanion();
+  assert.deepEqual(calls,['start','reset']);
 });
 
 test('switching account clears text, device status, forms and pagination before fetch',()=>{

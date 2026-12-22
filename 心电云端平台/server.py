@@ -316,6 +316,11 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                         return JSONResponse({'detail': '登录校验已失效，请刷新页面'}, status_code=403)
             elif not auth_enabled and token and not public_update and request.url.path != '/api/auth/config' and not hmac.compare_digest(request.headers.get('x-api-key', ''), token):
                 return JSONResponse({'detail': '访问凭证不正确'}, status_code=401)
+            if studio and request.url.path.startswith('/api/life-ui/'):
+                if not local or who.get('kind') != 'user' or not hmac.compare_digest(
+                        request.headers.get('x-csrf-token', ''), who['csrf_token']):
+                    return JSONResponse({'detail': '登录已变化'}, status_code=403)
+                request.state.life_session = who['csrf_token']
             origin = request.headers.get('origin')
             if origin and origin.rstrip('/') != str(request.base_url).rstrip('/'):
                 return JSONResponse({'detail': '不接受跨站请求'}, status_code=403)

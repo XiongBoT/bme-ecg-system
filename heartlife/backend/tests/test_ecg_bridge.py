@@ -49,6 +49,7 @@ def bridge(app_instance, test_settings, fake_clock):
             assert json.loads(request.content)["code"] == CODE
             return httpx.Response(200, json={"grant_token": TOKEN, "ecg_user_id": ECG_ID,
                 "ecg_username": "ecg_alice", "expires_at": (fake_clock.now() + timedelta(days=30)).timestamp(),
+                "replaced_operation": state.get("replaced_operation"),
                 "measurement_allowed": state["measurement_allowed"]})
         assert request.headers["X-HeartLife-Subject"]
         if request.method == "DELETE":
@@ -142,6 +143,24 @@ def test_bind_summary_is_scoped_and_never_exports_secrets(client, bridge, db_ses
     assert TOKEN not in exported.text and ECG_ID not in exported.text
     assert SECRET not in client.get("/api/v1/public-config").text
     assert client.post("/api/v1/me/ecg/link", headers=csrf, json={"code": CODE}).status_code == 409
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_course_switch_only_removes_exact_old_operation(app_instance, bridge, db_session, test_settings, exact):
+    path = "/api/v1/me/ecg/link"
+    with TestClient(app_instance) as first, TestClient(app_instance) as second:
+        previous, csrf = login(first)
+        assert first.post(path, headers=csrf, json={"code": CODE}).status_code == 200
+        _, current = login(second, "bob")
+        old_op = db_session.get(EcgLink, previous).operation_id
+        db_session.rollback()
+        bridge[1]["replaced_operation"] = old_op if exact else "f" * 32
+        test_settings.app_env = "course"
+        result = second.post(path, headers=current, json={"code": CODE})
+        assert result.status_code == (200 if exact else 409)
+        assert first.get(path).json()["linked"] is not exact
+        assert second.get(path).json()["linked"] is exact
+        assert first.get("/api/v1/me").json()["id"] == previous
 
 
 def test_other_heartlife_account_cannot_read_or_revoke_link(app_instance, bridge):

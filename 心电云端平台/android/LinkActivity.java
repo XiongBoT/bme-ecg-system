@@ -51,25 +51,15 @@ public final class LinkActivity extends Activity {
         title.setTextSize(22);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("同网联测请选择电脑工作台。连接后，手机与电脑登录同一个工作台账号。");
+        welcome.setText("连接同一网络下的电脑，即可查看心电、日记和计划。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
         Button cloud=new Button(this);
         cloud.setText("云端工作台 · 使用原项目账号");
         cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
-        Button life=new Button(this);
-        life.setText("云端心伴 · 日记与周报");
-        life.setOnClickListener(v -> {
-            try {
-                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    Uri.parse(WebPolicy.ORIGIN+"/heartlife/ecg")));
-            } catch(android.content.ActivityNotFoundException e) {
-                Toast.makeText(this,"请在浏览器中打开心伴",Toast.LENGTH_LONG).show();
-            }
-        });
         TextView local=new TextView(this);
-        local.setText("电脑工作台 · 同网联测");
+        local.setText("连接电脑");
         local.setTextColor(Color.rgb(8,110,99));
         local.setPadding(0,dp(24),0,0);
         local.setTextSize(18);
@@ -118,7 +108,6 @@ public final class LinkActivity extends Activity {
         remote.setTextColor(Color.rgb(65,92,92));
         root.addView(remote);
         root.addView(cloud);
-        root.addView(life);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
@@ -165,16 +154,26 @@ public final class LinkActivity extends Activity {
         back.setOnClickListener(v->navigateBack());
         bar.addView(back);
         TextView connected=new TextView(this);
-        connected.setText("●  电脑联测");
+        connected.setText("●  已连接电脑");
         connected.setGravity(Gravity.CENTER);
         connected.setTextColor(Color.rgb(8,110,99));
         connected.setContentDescription("电脑联测 "+client.address);
         bar.addView(connected,new LinearLayout.LayoutParams(0,-2,1));
         Button close=new Button(this);
-        close.setText("断开");
+        close.setText("连接管理");
         close.setOnClickListener(v->confirmDisconnect());
         bar.addView(close);
-        root.addView(bar);
+        for (Button button : new Button[]{back, close}) {
+            button.setAllCaps(false);
+            button.setTextSize(13);
+            button.setMinHeight(0);
+            button.setMinimumHeight(0);
+            button.setBackgroundColor(Color.TRANSPARENT);
+            button.setTextColor(Color.rgb(8, 110, 99));
+            button.setPadding(dp(12), 0, dp(12), 0);
+        }
+        connected.setTextSize(12);
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(42)));
         web=new WebView(this);
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -198,6 +197,8 @@ public final class LinkActivity extends Activity {
                     if (req.isForMainFrame() && allowedPage(u))
                         file=life ? "life/index.html" : "/".equals(path) ? "web/linked.html" : "web/linked-connect.html";
                     else if ("/assets/link.js".equals(path)) file="web/link.js";
+                    else if (!life && ("/life-assets/app.js".equals(path) || "/life-assets/app.css".equals(path)))
+                        file="life/"+path.substring(13);
                     else if (life && path.matches("/assets/[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)"))
                         file="life/"+path.substring(8);
                     else if (!life && path.matches("/studio-assets/(studio[.]css|(personal|plots|studio)[.]js)"))
@@ -242,7 +243,9 @@ public final class LinkActivity extends Activity {
             JSONObject out=new JSONObject().put("id",in.getInt("id"));
             try {
                 String path=in.getString("path");
-                if(life!=path.startsWith("/api/v1/") || path.contains("..") || path.contains("\\") || path.split("[?]",2)[0].contains("%"))throw new IllegalArgumentException();
+                // The bundled dashboard also hosts the private diary and plans.
+                // A legacy standalone page still has no access to ECG endpoints.
+                if((life && !path.startsWith("/api/v1/")) || path.contains("..") || path.contains("\\") || path.split("[?]",2)[0].contains("%"))throw new IllegalArgumentException();
                 LinkClient.Reply reply=client.send(path,in.getString("method"),
                     in.getString("body"),in.getString("csrf"));
                 out.put("status",reply.status).put("body",reply.body).put("user",reply.user);

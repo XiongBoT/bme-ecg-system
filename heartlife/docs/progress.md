@@ -166,3 +166,19 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | 百科复核 | 检查截图发现阅读卡摘要重复和未经核实的权威性描述。`node node_modules/vitest/vitest.mjs run tests/ui04-knowledge-report.spec.ts` 退出 1，2 项失败。修复列表、正文及朗读后，前端全量 60 项退出 0。重建前端和两端安装包，`node work/audit-reading.cjs` 退出 0，复核新 APK 单次登录、时长选项、科普正文及资料来源。 |
 
 全量结果为 678 通过、8 跳过。临时联测脚本、截图及账号目录只保留在开发机。交付目录与范围见[版本与交付状态](../../docs/版本与交付状态.md)。
+
+## 2026-12-22 · #101 单页面导航、移动布局与旧授权切换
+
+工作台统一显示心电、日记、计划、发现和个人菜单。当前账号直接读取心电历史。跨档案的周报授权仅在本人核对权限并确认后切换。以下验证使用临时账号，未操作联测用户的真实档案。
+
+| 范围与工作目录 | 执行记录 |
+| --- | --- |
+| 授权回归 · 心电云端平台 | `python -B -m unittest discover -s tests -p test_heartlife_bridge.py -k replacement` 退出 1，收到 422，预期为授权冲突 409。补充原关联校验与显式切换后退出 0。`python -B -X utf8 -m unittest discover -s tests -v -p test_heartlife_bridge.py` 退出 0，17 项通过。 |
+| 前端 · heartlife/frontend | `node node_modules/vitest/vitest.mjs run tests/unified.spec.ts` 退出 1，缺少统一导航模块。实现消息校验、路由和返回处理后，设置 `NODE_OPTIONS=--no-experimental-webstorage`，运行 `node node_modules/vitest/vitest.mjs run` 退出 0，61 项通过。`node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。构建仍有大文件分块警告。 |
+| 后端 · heartlife/backend | `../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q --tb=short` 退出 0，132 项通过，覆盖原授权匹配与不匹配。 |
+| 平台 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -v` 初次退出 1，云端包遗漏统一导航静态资源。补齐后使用本地 tzdata 设置 PYTHONTZPATH，复跑退出 0，293 项通过、8 项可选研究依赖跳过。`node --test --test-isolation=none "tests/*.test.cjs"` 初次退出 1，修正页面模拟对象和旧跳转断言后退出 0，196 项通过。 |
+| 手机与电脑 · 仓库根目录 | `node work/one-compact.cjs` 退出 0，375 × 667 下验证抽屉、计划、同一测量任务、提前结束、报告与日记往返、周报排除模拟记录及切换账号。`node work/one-legacy.cjs` 首次退出 1，旧映射导致工作台登录返回 409。限制旧映射的处理对象及确认条件后退出 0。最终复测两份日志均到达 DONE，确认旧授权失效、当前日记保留且可撤销新授权。 |
+| 联测与交付 · 仓库根目录 | `work/suite115/runtime/python.exe -B -X utf8 work/one-tls.py <JDK的java.exe> work/one-java` 退出 0，覆盖 Java 配对、会话与退出。`python -B -X utf8 -m unittest discover -s tools -p test_showcase_package.py` 退出 0，2 项通过。 |
+| 便携版 | `runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 首次退出 1，自动恢复会话期间头像尚未就绪。调整初始化时序后退出 0。12 月 22 日双窗口复跑退出 0，11 条模拟心电、0 条实采、9 天日记，验证周报、日记、社区、百科和报告。最终交付目录运行 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。Windows 压缩包、APK 和使用说明的 SHA-256 全部匹配。APK 签名证书与 1.1.4 一致。 |
+
+四套主测试共 682 项通过、8 项跳过，另有 2 项展示打包测试通过。联测范围为本机浏览器、Java 客户端和模拟信号。新版尚未在安卓实体手机安装，未验证硬件采集或部署线上服务。交付路径见[版本与交付状态](../../docs/版本与交付状态.md)。

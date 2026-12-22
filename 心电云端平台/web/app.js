@@ -108,7 +108,7 @@ function renderList() {
     const button=document.createElement('button'); button.className='session'+(s.session_id===state.selected?' active':'');
     button.dataset.sessionId = s.session_id;
     const day=typeof ECGExperience!=='undefined'?ECGExperience.localDay(s.first_uploaded_at || s.received_at):'';
-    if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=day+' · 上传登记';parent.append(heading);previousDay=day;}
+    if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=state.localStudio?day:day+' · 上传登记';parent.append(heading);previousDay=day;}
     button.setAttribute('aria-pressed', String(s.session_id===state.selected));
     const title=document.createElement('span'); title.className='session-title'; title.textContent=s.name || sources[s.source] || '来源未知';
     const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=s.studio?(s.studio.kind==='real'?'回放':'模拟'):kinds[s.provenance?.kind] || kinds.unknown;

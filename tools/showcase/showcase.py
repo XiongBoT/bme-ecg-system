@@ -47,7 +47,7 @@ def main():
     print('心电健康助手 · 本机工作台', flush=True)
     print('本次数据独立保存，关闭两个窗口后退出。', flush=True)
     prepare(profile, root)
-    print('正在加载心伴百科、社区和习惯挑战…', flush=True)
+    print('正在加载百科、社区和习惯挑战…', flush=True)
     env = {**os.environ, 'LOCALAPPDATA': str(profile), 'PYTHONUTF8': '1'}
     command = [sys.executable, '-B', '-X', 'utf8', '-m', 'course', '--heartlife', '--no-browser']
     with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE, encoding='utf8') as server:

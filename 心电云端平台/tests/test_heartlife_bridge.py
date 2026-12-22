@@ -100,6 +100,25 @@ class HeartLifeBridgeTests(unittest.TestCase):
         self.b.post('/api/auth/logout').raise_for_status()
         self.assertEqual(self.machine.post(path, json={'lease':other['lease']}).status_code,401)
 
+    def test_local_replacement_is_explicit_and_atomic(self):
+        self.app.state.heartlife.local_login = True
+        self.link()
+        path = '/api/heartlife/open'
+        status = '/api/heartlife/link'
+        self.assertEqual(self.a.post(path, json={'replace_subject': 'wrong'}).status_code, 409)
+        self.assertEqual(self.a.get(status).json()['subject_id'], SUBJECT)
+        ticket = self.a.post(path, json={'replace_subject': SUBJECT, 'measurement_allowed': True}).raise_for_status().json()
+        item = self.machine.post('/api/heartlife/workbench-session', json=ticket).raise_for_status().json()
+        self.assertNotEqual(item['profile'], SUBJECT)
+        self.assertEqual(self.exchange(item['code'], 'wrong').status_code, 409)
+        self.assertEqual(self.a.get(status).json()['subject_id'], SUBJECT)
+        result = self.exchange(item['code'], item['profile'], 'a'*32).raise_for_status().json()
+        self.assertEqual(result['replaced_operation'], OPERATION)
+        link = self.a.get(status).json()
+        self.assertEqual(link['subject_id'], item['profile'])
+        self.assertTrue(link['measurement_allowed'])
+        self.assertEqual(self.summary().status_code, 401)
+
     def test_legacy_login_requires_independent_grant_consent(self):
         self.app.state.heartlife.local_login=True
         session = self.exchange(self.code()).raise_for_status().json()

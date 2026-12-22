@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const shell = window.healthShell
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { apiRequest, ApiClientError } from '../../api/client'
 import { useAuthStore } from '../../stores/auth'
@@ -45,8 +46,9 @@ onBeforeUnmount(() => { sequence += 1; controller?.abort() })
     <p class="text-sm hl-muted">{{ weekStart }} 起的一周 · 仅统计个人实采，模拟测量不计入。仅本人可见，不加入家庭共享或生活周报打印。</p>
     <p v-if="loading" role="status">正在读取心电记录…</p>
     <div v-else-if="error" class="stack-sm">
-      <p role="status">{{ error }}</p>
-      <RouterLink v-if="unlinked" to="/ecg" class="btn btn-secondary">管理心电关联</RouterLink>
+      <p role="status">{{ shell && unlinked ? '尚未开启实采心电周报。' : error }}</p>
+      <button v-if="shell && unlinked" class="btn btn-secondary" @click="shell.permissions()">周报心电授权</button>
+      <RouterLink v-else-if="unlinked" to="/ecg" class="btn btn-secondary">管理心电关联</RouterLink>
       <button v-else type="button" class="btn btn-secondary" @click="load">重试心电周报</button>
     </div>
     <template v-else-if="summary">

@@ -208,85 +208,44 @@ async function main() {
   const h = await send(right, life, '/api/v1/auth/workbench', {ticket});
   console.log('两个工作台会话和心伴使用同一账号，模拟设备已绑定。');
   const monday = await seed(left, right, life, a, h);
-  await Promise.all([left.goto(origin), right.goto(life + '/ecg')]);
-  await left.locator('#companion-start').waitFor({timeout: 12000});
-  assert.equal(await left.locator('#companion-start').textContent(), '我的心伴');
-  await right.waitForSelector('#ecg-simulation', {
-    timeout: 12000
-  });
-  await right.selectOption('#ecg-simulation', 'flat');
-  const start = right.getByRole('button', {
-    name: '开始测量',
-    exact: true
-  });
-  await start.scrollIntoViewIfNeeded();
-  assert(await start.isEnabled());
-  assert((await right.locator('body').innerText()).includes(ecg.username));
-  assert.equal(await left.locator('#account-name').textContent(), ecg.username);
   for (const page of [left, right]) {
-    const me = await (await page.request.get(origin + '/api/auth/me')).json();
-    assert.equal(me.user.username, ecg.username);
+    if (verify) page.on('pageerror', error => console.error('页面错误',error.message));
+    assert.equal((await get(page, origin + '/api/auth/me')).user.username, ecg.username);
   }
-  assert.equal(await right.locator('#ecg-simulation').inputValue(), 'flat');
-  await left.locator('#virtual-name').waitFor({
-    state: 'visible'
-  });
-  console.log('两端账号一致，已选中平直干扰实验，可以开始测量。');
-  await right.getByRole('button', {
-    name: '查看模拟记录'
-  }).click();
-  await right.locator('.demo-records progress').first().waitFor({
-    timeout: 12000
-  });
-  const week = await right.context().newPage();
-  await week.goto(life + '/weekly-report');
-  await week.getByRole('button', {
-    name: '上一周'
-  }).click();
-  await week.getByText(monday, {
-    exact: false
-  }).first().waitFor({
-    timeout: 12000
-  });
-  await week.getByText(/225/).first().waitFor({
-    timeout: 10000
-  });
-  const home = await right.context().newPage();
-  await home.goto(life + '/');
-  await home.getByText('晚饭后散步 20 分钟', {
-    exact: false
-  }).first().waitFor({
-    timeout: 12000
-  });
-  await right.evaluate(() => window.scrollTo({
-    top: 0,
-    behavior: 'instant'
-  }));
+  await Promise.all([left.goto(origin), right.goto(origin)]);
+  for (const page of [left, right]) {
+    await page.waitForSelector('#health-avatar', {state:'attached',timeout:15000});
+    assert.equal(await page.locator('#account-name').textContent(), ecg.username);
+    await page.locator('#sessions .session').first().waitFor();
+  }
+  const tab = name => right.locator('[data-health-tab="' + name + '"]:visible').click();
   if (verify) {
-    const check = async page => {
-      const text = await page.locator('body').innerText();
-      assert.doesNotMatch(text, /按理|案例|举例|例子|样例|示例|演示/);
-    };
-    await left.locator('#sessions .session').first().waitFor();
-    for (const page of [left, right, week, home]) await check(page);
-    const page = await right.context().newPage();
-    await page.goto(life + '/journal');
-    await page.waitForFunction(() => document.querySelector('#journal-note')?.value.includes('午休'));
-    assert.doesNotMatch(await page.locator('#journal-note').inputValue(), /【|演示|排练/);
-    await page.goto(life + '/community');
-    await page.getByText(/晚饭后二十分钟河边散步/).first().waitFor();
-    await check(page);
-    await page.goto(life + '/knowledge');
-    await page.getByText(/单导联心电记录能做什么/).first().waitFor();
-    await check(page);
-    await right.getByText('查看模拟报告', {exact: true}).first().click();
-    await right.waitForSelector('#overview');
-    assert.doesNotMatch(await right.locator('#overview').innerText(), /按理|案例|举例|示例|演示/);
-    console.log('工作台、心伴、周报、日记、社区、百科和心电报告文案通过检查。');
+    await right.click('#health-avatar');
+    await right.getByText('私人周报', {exact:true}).click();
+    await right.getByRole('button', {name:'上一周'}).click();
+    await right.getByText(monday, {exact:false}).first().waitFor();
+    await right.getByText(/225/).first().waitFor();
+    await tab('journal');
+    await right.waitForFunction(() => document.querySelector('#life-host').shadowRoot
+      .querySelector('#journal-note')?.value.includes('午休'));
+    assert.doesNotMatch(await right.locator('#journal-note').inputValue(), /【|演示|排练/);
+    await tab('discover');
+    await right.getByText(/晚饭后二十分钟河边散步/).first().waitFor();
+    await right.click('[data-page="/knowledge"]');
+    await right.getByText(/单导联心电记录能做什么/).first().waitFor();
+    await left.locator('#sessions .session').first().click();
+    await left.click('#study-record');
+    await left.waitForSelector('#overview');
+    assert.doesNotMatch(await left.locator('#overview').innerText(), /按理|案例|举例|示例|演示/);
+    await left.click('#closeStudio');
+    console.log('同一页面内的周报、日记、社区、百科和测量报告检查通过。');
   }
+  await tab('plans');
+  await right.getByText('晚饭后散步 20 分钟', {exact:false}).first().waitFor();
+  assert.equal(new URL(right.url()).origin, origin);
   await left.bringToFront();
-  await home.bringToFront();
-  console.log('准备就绪 · 左侧为历史记录，右侧依次为心电、上周周报、心伴首页。');
+  await right.bringToFront();
+  console.log('准备就绪 · 左窗心电记录，右窗今日计划。');
   if (!verify) await Promise.all([left, right].map(waitForWindowClose));
 }
 

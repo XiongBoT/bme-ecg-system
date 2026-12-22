@@ -112,4 +112,11 @@ progress::-webkit-progress-value{background:var(--mint)}
   .report-switch{width:100%}
   .report-switch button{flex:1;padding:8px}
 }
-@media print{.report-switch,#inspect-snippet{display:none!important}}
+@media(max-width:720px){
+  #study #report-heading{font-size:20px}
+  #study #report-journal,#closeStudio{min-height:36px;font-size:13px;padding:7px 11px}
+  #study .tile strong{font-size:20px}
+  #study #subtitle{font-size:12px;margin-block:4px}
+  #study .report-switch button{min-height:38px;font-size:14px}
+}
+@media print{.report-switch,#inspect-snippet,#report-journal{display:none!important}}

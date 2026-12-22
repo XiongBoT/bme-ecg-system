@@ -209,6 +209,14 @@ function openReport(){
   display('study');limit=summary.ticks;
   for(const el of $('study').children)el.hidden=false;
   $('print').hidden=!!bridge?.paired;
+  if(bridge?.journal){
+    const diary=$('report-journal') || document.createElement('button');
+    diary.id='report-journal';
+    diary.textContent='当天日记';
+    diary.hidden=!savedId;
+    diary.onclick=()=>bridge.journal(savedId,data.stamp);
+    $('print').after(diary);
+  }
   const src=summary.public_source;
   $('summary-mode').textContent=src?'回放摘要':'个人摘要';
   $('save').hidden=viewing||Boolean(bridge?.live)||Boolean(src);

@@ -3,7 +3,7 @@
   // Android's gesture, hardware key and toolbar use the same hierarchy.
   window.ecgLinkedBack=()=>{
     const byId=id=>document.getElementById(id);
-    const dialog=document.querySelector('dialog[open]');
+    const dialog=document.querySelector('#health-review[open]') || document.querySelector('dialog[open]');
     if(dialog){
       if(dialog.requestClose)dialog.requestClose();else dialog.close();
       return true;
@@ -15,6 +15,7 @@
       return false;
     }
     if(location.hostname!=='workbench.invalid')return false;
+    if (window.UnifiedHealth?.back()) return true;
     const menu=document.querySelector('.more-tools[open]');
     if(menu){menu.open=false;return true}
     const host=byId('studio-root');
