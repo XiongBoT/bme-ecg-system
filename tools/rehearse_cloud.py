@@ -1,5 +1,6 @@
 """Loopback HTTPS rehearsal of a locally built personal bundle. No deployed data."""
 from contextlib import contextmanager
+import asyncio
 from pathlib import Path
 import hashlib
 import json
@@ -43,7 +44,11 @@ def unpack(bundle, folder):
 def serve(app, sock, **config):
     server = uvicorn.Server(uvicorn.Config(app, proxy_headers=False, access_log=False,
                                           log_level='warning', **config))
-    thread = threading.Thread(target=server.run, kwargs={'sockets':[sock]}, daemon=True)
+    def run():
+        # ADB can reset a forwarded connection abruptly during disconnect tests.
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as loop:
+            loop.run(server.serve(sockets=[sock]))
+    thread = threading.Thread(target=run, daemon=True)
     thread.start()
     try:
         for _ in range(300):

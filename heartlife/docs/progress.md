@@ -1,5 +1,17 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 云端个人工作台隔离排练
+
+2026-12-22 在独立工作树验证。排练入口使用临时工作台账号、一体版专属的心伴子进程和独立数据库。合成数据及虚拟社区内容只供排练使用。
+
+| 验证 | 命令和结果 |
+| --- | --- |
+| 初始失败 | `python -m unittest test_system_release.SystemPackageTests.test_personal_package_requires_tracked_extension test_personal_cloud.PersonalCloudTests.test_cloud_companion_requires_secure_authenticated_session` 退出 1，尚无两个可选参数。新增并发和云端 AI 用例分别在修复前超时和断言失败，退出 1。 |
+| 回归 | 从心电目录将 tests 加入模块路径，`python -m unittest test_personal_cloud test_platform_studio test_heartlife_studio test_coaching test_course_link test_android_package` 退出 0，33 项通过。外部解读采用测试替身。 |
+| 打包及前端 | 在 tools 内执行 `python -m unittest test_system_release test_cloud_release` 退出 0，18 项中 1 项符号链接测试跳过。根目录 `python tools/run_checks.py --suite web` 退出 0，202 项通过。标准包和可选包分别构建成功。 |
+| 真实进程 | 按[排练说明](../../docs/统一部署.md#可选个人工作台与隔离排练)启动，`python tools/check_rehearsal.py SESSION` 退出 0。日记同账号跨会话可读，第二个账号不可见。归档重复、冲突、撤销与报告权限检查通过。Edge 的桌面和 375 像素视口、模拟器均可打开日记、计划和发现。 |
+| 待验收 | 未执行生产迁移、实机、实采或真实 AI 服务调用。临时心伴不会接管既有公网档案。 |
+
 > 状态枚举：`TODO` / `IN_PROGRESS` / `PASS` / `BLOCKED` / `DEFERRED`
 > 真实性声明：以下所有命令与退出码均为本轮实际执行记录。自动化测试 `PASS` 代表软件契约、权限隔离与多视口浏览器交互通过，不等同于临床有效性验证或真实多用户长期运营实验。
 
