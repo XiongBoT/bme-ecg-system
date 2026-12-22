@@ -4,7 +4,7 @@ const file='../android/phone-store.mjs';
 test('phone report never uses future peaks, labels or clinical data',async()=>{
   const {summary}=await import(file);
   const signal={peaks:[{seen:20},{seen:68,rr:800},{seen:99,rr:400}],frames:[[null,null,null,18],[null,null,null,54]],labels:[[30,'S'],[73,'N']]};
-  assert.deepEqual(summary(signal,2),{rate:75,seconds:.2,usable:.15,quality:75,count:2,classes:{N:0,S:1,V:0}});
+  assert.deepEqual(summary(signal,2),{rate:75,seconds:.2,usable:.15,quality:75,count:2,classes:{N:0,S:1,V:0},intervals:1,pairs:0,changes:0});
   assert.equal(summary(signal,1).rate,null);
 });
 test('phone vault keeps profiles separate and rejects incorrect passwords',async()=>{

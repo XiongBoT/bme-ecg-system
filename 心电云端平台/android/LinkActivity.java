@@ -336,7 +336,7 @@ public final class LinkActivity extends Activity {
                         file="life/"+path.substring(13);
                     else if (life && path.matches("/assets/[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)"))
                         file="life/"+path.substring(8);
-                    else if (!life && path.matches("/studio-assets/(studio[.]css|(personal|plots|studio)[.]js)"))
+                    else if (!life && path.matches("/studio-assets/(studio[.]css|(personal|plots|screening|studio)[.]js)"))
                         file=path.substring(1);
                     else if (!life && path.startsWith("/assets/")) file=WebPolicy.asset(path);
                     if (file!=null && (req.isForMainFrame()||!file.endsWith(".html"))) {

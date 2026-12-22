@@ -32,7 +32,7 @@ class AndroidPackageTests(unittest.TestCase):
             self.assertIn('/assets/link.js',page)
             self.assertNotIn('data-native-app="android"',page)
             self.assertEqual((dest/'web/link.js').read_bytes(),(ROOT/'android/link.js').read_bytes())
-            for name in ('studio.js','studio.css','plots.js','personal.js'):
+            for name in ('studio.js','studio.css','plots.js','personal.js','screening.js'):
                 self.assertEqual((dest/'studio-assets'/name).read_bytes(),(ROOT/'course/web'/name).read_bytes())
 
     def test_combined_mobile_and_desktop_navigation_has_unique_targets(self):

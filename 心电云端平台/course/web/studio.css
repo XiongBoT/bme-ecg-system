@@ -146,3 +146,19 @@ progress::-webkit-progress-value{background:var(--mint)}
   :host #study .report-switch{margin:8px 0}
   :host #study #subtitle{font-size:12px;overflow-wrap:anywhere}
 }
+
+#insights{margin-top:6px}
+#insights>summary{cursor:pointer;font-weight:600;padding:4px 0}
+#insights-text{margin:3px 0}
+#insights-text>span{display:block;margin:0 0 9px}
+#insights-text>span>strong{display:block;margin-bottom:1px}
+#insights-text>span:last-child{padding-top:7px;border-top:1px solid #b8d9d1}
+#personal-result:has(+#insights.online[open])>div{display:none}
+#insights-hint{display:block;font-weight:400;font-size:12px;overflow-wrap:anywhere;line-height:1.5}
+#ask-ai{margin-top:8px}
+#recommendation:empty{display:none}
+#personal-result strong{display:block;margin-bottom:4px;font-size:1.04em}
+#personal-result div+div{margin-top:4px}
+#personal-result details{margin:6px 0 0}
+#personal-result summary{cursor:pointer;font-weight:600}
+#personal-result p{margin:4px 0}

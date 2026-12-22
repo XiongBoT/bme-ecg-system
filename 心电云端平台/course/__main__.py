@@ -56,6 +56,8 @@ def main():
         from .app import create_app
         app = create_app()
     else:
+        from . import insights
+        insights.local_settings = os.name == "nt"
         # Separate the local presentation database from any live deployment.
         data = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'ECG-Workbench-1226'
         app = workbench(data,host)

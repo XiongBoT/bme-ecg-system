@@ -1,3 +1,4 @@
+import {renderScreening} from '/studio-assets/screening.js';
 import {bindPlots} from '/studio-assets/plots.js';
 import {unlock,summary,lifeRequest,dateOf} from './phone-store.mjs';
 
@@ -29,7 +30,6 @@ function select(name){
   const lifePage=['journal','plans','weekly-report'].includes(name);
   $('home').hidden=name!=='home';
   $('life').hidden=!lifePage;
-  $('return').hidden=name!=='weekly-report';
   screen.hidden=lifePage||name==='home';
   screen.replaceChildren();
   for(const b of document.querySelectorAll('[data-tab]')){
@@ -40,7 +40,7 @@ function select(name){
 }
 function detail(title,back=home){
   select('detail');
-  button(screen,'‹ 返回',back,'link');
+  current=back;
   tag(screen,'h1',title);
 }
 function navigate(_,path,date){
@@ -236,11 +236,11 @@ async function showReport(item,clip){
   }
   const src=clip.source,m=summary(clip,ticks);
   current=src?replay:home;
-  button(screen,'‹ 返回',current,'link');
   tag(screen,'h1',catalog.labels[kind]+' · 报告');
   const card=tag(screen,'div','','card');
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');
   tag(card,'small',(src?'公开回放':'模拟测量')+' · '+m.seconds+' 秒'+(ticks<item.planned?' · 提前结束':''));
+  renderScreening(tag(card,'section','','screening'),{...m,source:src?'公开回放':'模拟测量'});
   const grid=tag(card,'div','','grid');
   for(const [label,value] of [['平均心率',(m.rate??'—')+' 次/分'],['有效时长',m.usable.toFixed(1)+' 秒'],['质量通过率',m.quality.toFixed(1)+'%'],['R 峰',m.count+' 个']])
     tag(tag(grid,'div',label),'strong',value);
@@ -249,12 +249,15 @@ async function showReport(item,clip){
   const seek=tag(card,'input');
   seek.type='range';seek.min=Math.min(40,ticks);seek.max=ticks;seek.value=ticks;
   seek.setAttribute('aria-label','浏览波形');seek.oninput=()=>paint(clip,+seek.value);seek.oninput();
-  const insight=tag(card,'details');tag(insight,'summary','本地解读');
-  tag(insight,'p',m.usable<10||m.quality<80||!m.rate?'有效信息有限，请先查看质量色带，再选择稳定片段。':'平均值来自有效心搏间期。拖动波形下方的滑块，可以核对心搏位置和质量色带。');
   if(src){
-    tag(card,'p','逐搏分类 · '+Object.entries(m.classes).map(([k,v])=>k+' '+v).join('　'));
-    tag(card,'small',src.source+' · '+src.record+' · '+src.channel+' · '+src.hz+' → 360 Hz · '+src.license);
-    for(const [a,b] of src.afib)if(a<m.seconds)tag(card,'p','原库 AFIB 标注 '+a+' – '+Math.min(b,m.seconds)+' 秒');
+    const technical=tag(card,'details');
+    tag(technical,'summary','专业分析与来源');
+    tag(technical,'p','逐搏分类 · '+Object.entries(m.classes).map(([k,v])=>k+' '+v).join('　'));
+    if(kind==='mitdb_105'&&ticks===3000){
+      tag(technical,'p','原库标注共 417 搏，其中室性早搏 12 搏。模型仅统计已分类心搏，需逐搏复核。');
+    }
+    tag(technical,'small',src.source+' · '+src.record+' · '+src.channel+' · '+src.hz+' → 360 Hz · '+src.license);
+    for(const [a,b] of src.afib)if(a<m.seconds)tag(technical,'p','原库 AFIB 标注 '+a+' – '+Math.min(b,m.seconds)+' 秒');
   }else{
     button(card,'移入回收站',()=>modify(item,'trash'),'link');
   }
@@ -311,7 +314,6 @@ $('measure').onclick=()=>$('setup').showModal();
 $('cancel').onclick=()=>$('setup').close();
 $('start').onclick=()=>begin($('signal').value,+$('duration').value);
 $('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=replay;
-$('return').onclick=()=>openLife('/journal');
 $('weekly').onclick=()=>openLife('/weekly-report');
 $('lock').onclick=()=>location.reload();
 $('recycle').onclick=trash;

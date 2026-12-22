@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from protocol import FS, HEADER, ROWS, valid
-from .insights import coaching
+from .insights import SCOPE, coaching
 from .public_ecg import PUBLIC, replay_options
 from .analysis import BLOCK, CASES, benchmarks, inputs, process, report, source_path, traces
 
@@ -118,7 +118,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     @app.get('/studio-assets/{name}')
     def assets(name: str):
-        if name not in ('studio.js','plots.js','studio.css','personal.js'):
+        if name not in ('studio.js','plots.js','screening.js','studio.css','personal.js'):
             raise HTTPException(404)
         return FileResponse(WEB/name)
 
@@ -148,14 +148,34 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                     raise HTTPException(422,'无法读取该记录，请选择合成心电') from error
             return cache[kind]
 
+    def require_consent(payload):
+        if (set(payload) != {'consent', 'target', 'scope'} or payload['consent'] is not True
+                or payload['scope'] != SCOPE
+                or not isinstance(payload['target'], str) or not payload['target']):
+            raise HTTPException(403, '需要本次解读授权')
+
+    def replay_report(kind, data, ticks):
+        result = report(data, ticks)
+        if kind in PUBLIC:
+            result = dict(result, insight=coaching(result, 'public', record_id=f'catalog:{owner()}:{kind}:{ticks}'))
+        return result
+
+    @router.post('/summary/{kind}/{ticks}/coaching')
+    def public_coach(kind:str, ticks:int, payload:dict):
+        require_consent(payload)
+        if kind not in PUBLIC:
+            raise HTTPException(403, '仅限公开回放')
+        summary = report(checked(kind, ticks), ticks)
+        return coaching(summary, 'public', True, payload['target'], record_id=f'catalog:{owner()}:{kind}:{ticks}')
+
     @router.get('/case/{kind}/{ticks}')
     def case(kind:str,ticks:int):
         data=checked(kind,ticks)
-        return dict(kind=kind,**traces(data,ticks),**report(data,ticks))
+        return dict(kind=kind,**traces(data,ticks),**replay_report(kind,data,ticks))
 
     @router.get('/summary/{kind}/{ticks}')
     def partial(kind:str,ticks:int):
-        return report(checked(kind,ticks),ticks)
+        return replay_report(kind,checked(kind,ticks),ticks)
 
     def decision(data,ticks,sample):
         if not any(p['r']==sample and p['seen']<=ticks*BLOCK for p in data['peaks']):
@@ -217,6 +237,13 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 last[key]=data
             return last[key],meta
 
+    def guidance(sid, data, meta, summary, target=None):
+        source = meta['source']
+        kind = 'real' if source == 'serial' and data['kind'] == 'real' else (
+            data['kind'] if source == 'demo' and data['kind'] in ('sim', 'flat') else 'replay')
+        return coaching(dict(summary, seconds=len(data['raw'])/FS), kind, target is not None,
+                        target, record_id=sid)
+
     @router.get('/record/{sid}')
     def record(sid:str):
         data,meta=saved(sid)
@@ -241,17 +268,16 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 old=prior['studio']
                 previous=dict(seconds=old['ticks']/10,quality=old['quality'],stamp=prior['started_utc'])
         summary = report(data,ticks)
-        return dict(insight=coaching(summary,data['kind']),previous=previous,interrupted=bool(s and s.get('interrupted')),
+        return dict(insight=guidance(sid,data,meta,summary),previous=previous,interrupted=bool(s and s.get('interrupted')),
                     kind=data['kind'],label=CASES[data['kind']],planned=s['planned'] if s else ticks,
-                    stamp=meta['started_utc'],original=not bool(s),
+                    stamp=meta['started_utc'],original=not bool(s),origin=meta['source'],
                     **traces(data,ticks),**summary)
 
     @router.post('/record/{sid}/coaching')
     def coach(sid:str, payload:dict):
-        if payload != {'consent': True} or payload['consent'] is not True:
-            raise HTTPException(403, '需要本次解读授权')
-        data, _ = saved(sid)
-        return coaching(report(data,len(data['frames'])),data['kind'],True)
+        require_consent(payload)
+        data, meta = saved(sid)
+        return guidance(sid, data, meta, report(data,len(data['frames'])), payload['target'])
 
     @router.get('/record/{sid}/window/{sample}')
     def saved_window(sid:str,sample:int):

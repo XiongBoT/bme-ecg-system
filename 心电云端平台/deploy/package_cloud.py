@@ -49,7 +49,7 @@ def personal_files():
     """Pin the optional workspace to this checkout. No CSV, account DB or local launcher."""
     sources = {
         'course': ('__init__.py','analysis.py','insights.py','public_ecg.py','platform.py','terminal.py','personal.py','exchange.py'),
-        'course/web': ('index.html','personal.js','plots.js','studio.js','studio.css'),
+        'course/web': ('index.html','personal.js','plots.js','screening.js','studio.js','studio.css'),
         '树莓派心电终端': ('contracts.py','signal_analysis.py','rpeak_detector.py','signal_quality.py',
                           'notch_filter.py','preprocessing.py'),
         '树莓派心电终端/cardioedge': ('__init__.py','stream.py','numpy_candidate.py','portable_weights.npz',
