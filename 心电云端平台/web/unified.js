@@ -11,6 +11,41 @@ window.UnifiedHealth = (() => {
   const paths = {journal:'/journal', plans:'/plans', discover:'/community'};
   const secondary = [['/community','社区'],['/knowledge','百科'],['/challenges','挑战']];
   const paired = location.hostname === 'workbench.invalid';
+  const nativeExport=document.documentElement.dataset.lifeExport==='android';
+  let exportPort, exporting=false;
+  if(nativeExport){
+    window.addEventListener('message',event=>{
+      if(event.data!=='ecg-save-profile'||event.ports.length!==1||exportPort)return;
+      exportPort=event.ports[0];
+    });
+    // The shared profile screen still clicks its browser-only blob link after success.
+    document.addEventListener('click',event=>{
+      const a=event.target;
+      if(a instanceof HTMLAnchorElement && a.protocol==='blob:' &&
+          /^heartlife-export-\d{4}-\d\d-\d\d\.json$/.test(a.download))event.preventDefault();
+    },true);
+  }
+  async function saveProfile(response,before){
+    const failure=message=>Response.json({error:{code:'export_failed',message}},{status:409});
+    if(!exportPort||exporting)return failure('暂时无法保存，请稍后重试。');
+    exporting=true;
+    try{
+      const data=await response.clone().json();
+      if(!active()||epoch!==before)return failure('账号已切换。');
+      const json=JSON.stringify(data,null,2);
+      if(new Blob([json]).size>8*1024*1024)return failure('资料较大，请在电脑端导出。');
+      const result=await new Promise(resolve=>{
+        exportPort.onmessage=e=>resolve(e.data);
+        exportPort.postMessage(json);
+      });
+      if(!active()||epoch!==before)return failure('账号已切换。');
+      if(result==='saved')return response;
+      if(result==='cancelled')return failure('已取消导出。');
+    }catch{
+      // Do not expose private data in error messages.
+    }finally{exportPort.onmessage=null;exporting=false}
+    return failure('导出失败，请检查文件位置和可用空间。');
+  }
   let initialized=false, epoch=-1, view, pending, current='', last='', shadow, panel, drawer, status, slide;
   let overview, lastList='', todayRequest=0, previousTop=0, pairTimer;
   const active = () => epoch===state.epoch && state.ready;
@@ -113,6 +148,9 @@ window.UnifiedHealth = (() => {
     by('life-host').hidden=true;
   }
   async function request(url, init={}){
+    if(state.unifiedCloud && typeof url==='string' && url.startsWith('/heartlife/api/v1/')){
+      url=url.slice('/heartlife'.length);
+    }
     if(!active() || typeof url!=='string'||!url.startsWith('/api/v1/')) throw Error('请求已过期');
     const before=epoch;
     const headers=new Headers(init.headers);
@@ -124,6 +162,8 @@ window.UnifiedHealth = (() => {
     const response=await fetch(url,{...init,headers,cache:'no-store'});
     if(!active()||epoch!==before)throw Error('账号已切换');
     if(response.status===401&&!url.endsWith('/auth/workbench'))failure();
+    if(nativeExport&&response.ok&&['/api/v1/me/export','/api/life-ui/me/export'].includes(url))
+      return saveProfile(response,before);
     return response;
   }
   async function mount(path, before){
@@ -194,6 +234,169 @@ window.UnifiedHealth = (() => {
     else records();
     return true;
   }
+  const cloudOrigin='https://62.234.150.104';
+  let closeTransfer=()=>{};
+  // Never share cookies or passwords. Only a user-opened, pinned HTTPS window
+  // can receive data, after both sides confirm the destination account.
+  function migrate(){
+    closeDrawer();
+    closeTransfer();
+    const target=window.open(cloudOrigin+'/?desktop-import=1','_blank');
+    if(!target){notice('请允许打开云端登录窗口后重试');return}
+    transfer(target,cloudOrigin,false);
+  }
+  function transfer(peer,origin,receiving){
+    const session=epoch, user=state.user.id;
+    let stopped=false,approved=false,linked=false,busy=false,timer,profile,dest,receiptKey,sourceProfile;
+    const valid=()=>!stopped&&active()&&session===epoch&&user===state.user?.id;
+    const banner=element('div','sync-banner');
+    const label=element('span','','等待另一端登录并确认…');
+    const cancel=action('停止',()=>closeTransfer());
+    banner.append(label,cancel);
+    shell.querySelector('.day-zone').before(banner);
+    function send(type,body={}){
+      if(valid()&&!peer.closed)peer.postMessage({channel:'ecg-desktop-v1',type,...body},origin);
+    }
+    closeTransfer=()=>{
+      send('stop');stopped=true;
+      clearInterval(timer);window.removeEventListener('message',receive);banner.remove();
+    };
+    function retry(){
+      busy=false;
+      label.textContent='暂时无法同步，联网后自动重试。请保留两个窗口。';
+    }
+    function status(done,blocked){
+      label.textContent=blocked?'有 '+blocked+' 项冲突或无法导入，已保留两端内容。':'已同步 '+done+' 项 · 两个窗口保持打开时自动补传';
+    }
+    async function push(){
+      if(!valid()||busy||!approved||!view)return;
+      busy=true;
+      try{
+        const life=await view.exportLocal();
+        const records=await (await api('/api/studio/desktop-items')).json();
+        if(!valid())return;
+        if(records.owner!==user||life.profile!==view.profile()||sourceProfile&&sourceProfile!==life.profile){
+          closeTransfer();return;
+        }
+        sourceProfile=life.profile;
+        const all=records.items.concat(life.items);
+        const changes=[];
+        receiptKey='desktop-receipts:'+user+':'+sourceProfile+':'+dest+':'+profile;
+        const saved=JSON.parse(localStorage.getItem(receiptKey)||'{}');
+        for(const item of all){
+          const key=item.type+':'+(item.id||item.day);
+          const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(item)));
+          const hash=btoa(String.fromCharCode(...new Uint8Array(bytes)));
+          if(saved[key]?.hash!==hash)changes.push({key,hash,item,base:saved[key]?.revision||null});
+        }
+        if(!valid())return;
+        if(!changes.length){status(Object.keys(saved).length,0);busy=false;return}
+        label.textContent='正在补传 '+changes.length+' 项…';
+        send('batch',{dest,profile,changes});
+      }catch{retry()}
+    }
+    async function receive(e){
+      const msg=e.data;
+      if(!valid()||e.source!==peer||e.origin!==origin||msg?.channel!=='ecg-desktop-v1')return;
+      if(msg.type==='stop'){closeTransfer();return}
+      if(!receiving){
+        if(msg.type==='ready'&&!linked){
+          if(!confirm('将本机「'+state.user.username+'」的模拟测量、已保存日记（含备注）、计划与打卡补传到云端「'+msg.name+'」？请确认是本人账号。保留两个窗口时，新内容也会同步。删除不会同步。')){
+            closeTransfer();return;
+          }
+          dest=msg.dest;profile=msg.profile;approved=linked=true;void push();
+        }else if(msg.type==='done'&&linked&&msg.dest===dest&&profile===msg.profile&&receiptKey){
+          try{
+            const saved=JSON.parse(localStorage.getItem(receiptKey)||'{}');
+            for(const r of msg.receipts)saved[r.key]={hash:r.hash,revision:r.revision};
+            localStorage.setItem(receiptKey,JSON.stringify(saved));
+            status(Object.keys(saved).length,msg.blocked);
+            busy=false;if(msg.failed)retry();
+          }catch{retry()}
+        }
+        return;
+      }
+      if(msg.type!=='batch'||busy||!approved||msg.dest!==user||msg.profile!==view?.profile())return;
+      linked=true;busy=true;
+      const receipts=[];
+      let blocked=0,failed=false;
+      try{
+        for(const row of msg.changes){
+          if(!valid()||view?.profile()!==msg.profile)return;
+          try{
+            let result;
+            if(row.item.type==='ecg'){
+              const {type,...fields}=row.item;
+              result=await (await api('/api/studio/desktop-import',{method:'POST',timeoutMs:60000,
+                headers:{'Content-Type':'application/json'},body:JSON.stringify({...fields,owner:user})})).json();
+            }else result=await view.importLocal(row.item,row.base);
+            if(!result.revision)throw Error('未确认');
+            receipts.push({key:row.key,hash:row.hash,revision:result.revision});
+          }catch(err){
+            if([409,422].includes(err.status)){blocked++;continue}
+            failed=true;break;
+          }
+        }
+        status(receipts.length,blocked);
+        if(failed)retry();
+        if(receipts.length&&valid()){void refresh();void today()}
+      }finally{
+        busy=false;
+        send('done',{receipts,blocked,failed,dest:user,profile:msg.profile});
+      }
+    }
+    function tick(){
+      if(!valid()||peer.closed){closeTransfer();return}
+      if(!view?.profile())return;
+      if(receiving){
+        if(!approved){
+          if(!confirm('允许这次来自电脑本机的补传写入云端「'+state.user.username+'」？仅在你刚刚主动打开补传时确认。')){
+            closeTransfer();return;
+          }
+          approved=true;
+          label.textContent='请返回本机窗口确认补传到 '+state.user.username;
+        }
+        if(!linked)send('ready',{dest:user,name:state.user.username,profile:view.profile()});
+      }else if(approved)void push();
+    }
+    window.addEventListener('message',receive);
+    timer=setInterval(tick,receiving?1800:15000);
+    tick();
+  }
+  function receiveDesktop(){
+    if(!state.unifiedCloud||!window.opener||location.origin!==cloudOrigin||
+       new URLSearchParams(location.search).get('desktop-import')!=='1')return;
+    try{
+      const from=new URL(document.referrer);
+      if(from.protocol==='http:'&&from.hostname==='127.0.0.1'&&from.port)transfer(window.opener,from.origin,true);
+    }catch{/* Missing referrer is not a trusted transfer. */}
+  }
+
+  // A reload in this tab can restore unfinished text while the login is valid.
+  // The session secret stays outside web storage. Account changes invalidate it.
+  async function sessionDraft(day,value,session){
+    const enc=new TextEncoder();
+    const slot='journal:'+state.user.id+':'+day;
+    const secret=state.csrf;
+    if(!secret||epoch!==session||!active())throw Error('登录已切换');
+    const key=await crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',enc.encode(secret)),
+      'AES-GCM',false,['encrypt','decrypt']);
+    if(!active()||epoch!==session)throw Error('登录已切换');
+    const params=iv=>({name:'AES-GCM',iv,additionalData:enc.encode(slot)});
+    if(value===null){sessionStorage.removeItem(slot);return null}
+    if(value===undefined){
+      const text=sessionStorage.getItem(slot);
+      if(!text)return null;
+      const bytes=Uint8Array.from(atob(text),c=>c.charCodeAt(0));
+      const plain=await crypto.subtle.decrypt(params(bytes.slice(0,12)),key,bytes.slice(12));
+      return JSON.parse(new TextDecoder().decode(plain));
+    }
+    const iv=crypto.getRandomValues(new Uint8Array(12));
+    const data=await crypto.subtle.encrypt(params(iv),key,enc.encode(JSON.stringify(value)));
+    if(!active()||epoch!==session)throw Error('登录已切换');
+    sessionStorage.setItem(slot,btoa(String.fromCharCode(...iv,...new Uint8Array(data))));
+    return null;
+  }
   function setup(){
     initialized=true;
     window.healthShell={request,navigate,myWeek:async(week,timezone)=>{
@@ -247,6 +450,14 @@ window.UnifiedHealth = (() => {
     by('heartlife-entry').hidden=true;
     group.replaceChildren(by('heartlife-entry'),action('个人资料与家庭',()=>open('/me')),action('私人周报',()=>open('/weekly-report')),
       action('消息',()=>open('/notifications')),item('设备与绑定','virtual-manage'),item('存储与回收','studio-storage'));
+    if(state.unifiedCloud){
+      const link=element('a','button secondary','关联独立心伴账号');
+      link.href='/heartlife-connect';
+      group.append(link);
+    }
+    if(!paired&&location.hostname==='127.0.0.1'){
+      group.prepend(action('补传到云端',migrate));
+    }
     strip.querySelector('.account-grid').prepend(group);
     drawer.append(close,strip);
     drawer.addEventListener('click',e=>{
@@ -327,6 +538,7 @@ window.UnifiedHealth = (() => {
       const route='/api/studio/journal-draft/'+(paired?'linked':'desktop')+'/'+day;
       const job=writes.then(async()=>{
         if(!active()||epoch!==session)throw Error('登录已切换');
+        if(state.unifiedCloud)return sessionDraft(day,value,session);
         const payload=value===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({draft:value})};
         const data=await (await api(route,payload)).json();
         if(!active()||epoch!==session)throw Error('登录已切换');
@@ -348,11 +560,12 @@ window.UnifiedHealth = (() => {
     by('health-measure-open').textContent='发起测量';
     by('account-heartlife-group').hidden=false;
     mark('records');
-    latest();void today();void connection();
+    latest();void today();void connection();receiveDesktop();
     pairTimer=setInterval(()=>{void connection();if(panel.hidden&&!shell.hidden)void today()},15000);
   }
   function reset(){
     if(!initialized)return;
+    closeTransfer();
     epoch=-1;current=last='';slide=null;lastList='';previousTop=0;clearInterval(pairTimer);overview.reset();
     closeDrawer();
     for(const fold of shell.querySelectorAll('.health-annotations'))fold.open=false;

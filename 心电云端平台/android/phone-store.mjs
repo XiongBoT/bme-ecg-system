@@ -1,5 +1,5 @@
-// Local-only adapter for the existing Journal, Plans and WeeklyReport views.
-// No network fallback, session cookies, personal ECG imports or shared profiles.
+// Local writes never depend on network access. Only the opt-in outbox below
+// can send selected fields to the native account-checked transport.
 const bytes=new TextEncoder();
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
 const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -8,11 +8,37 @@ function base64(buffer){
   for(let i=0;i<a.length;i+=16384)parts.push(String.fromCharCode(...a.subarray(i,i+16384)));
   return btoa(parts.join(''));
 }
+// The WebView can defer flushing localStorage until the app enters the
+// background. Only acknowledge a save after the IndexedDB transaction commits.
+export function profileStorage(){
+  const opened=new Promise((resolve,reject)=>{
+    const request=indexedDB.open('ecg-phone',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('profiles');
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(Error('无法打开本机档案，请检查可用空间'));
+  });
+  async function transaction(mode,operation){
+    const db=await opened;
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('profiles',mode,{durability:'strict'});
+      const request=operation(tx.objectStore('profiles'));
+      tx.oncomplete=()=>resolve(request.result);
+      tx.onabort=()=>reject(tx.error||Error('本机保存未完成'));
+    });
+  }
+  return {
+    async getItem(slot){
+      const value=await transaction('readonly',store=>store.get(slot));
+      return value??localStorage.getItem(slot);
+    },
+    setItem:(slot,value)=>transaction('readwrite',store=>store.put(value,slot))
+  };
+}
 export async function unlock(disk,name,password,create=false){
   if(!name.trim()||password.length<8)throw Error('请输入名称和至少 8 位密码');
   const subtle=crypto.subtle;
   const slot='phone.v1.'+base64(await subtle.digest('SHA-256',bytes.encode(name.trim())));
-  const saved=JSON.parse(disk.getItem(slot)??'null');
+  const saved=JSON.parse((await disk.getItem(slot))??'null');
   if(create&&saved)throw Error('此名称已有档案，请解锁');
   if(!create&&!saved)throw Error('未找到本机档案，请检查名称');
   const salt=saved?binary(saved.salt):random(16);
@@ -20,7 +46,7 @@ export async function unlock(disk,name,password,create=false){
   const key=await subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},
     raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   const params=iv=>({name:'AES-GCM',iv,additionalData:bytes.encode(slot)});
-  let state={plans:[],journals:{},records:[],posts:[]},queue=Promise.resolve();
+  let state={plans:[],journals:{},records:[],posts:[]},queue=Promise.resolve(),changed;
   if(saved){
     const plain=await subtle.decrypt(params(binary(saved.iv)),key,binary(saved.data));
     state=JSON.parse(new TextDecoder().decode(plain));
@@ -31,15 +57,86 @@ export async function unlock(disk,name,password,create=false){
       const result=fn(next);
       const iv=random(12);
       const data=await subtle.encrypt(params(iv),key,bytes.encode(JSON.stringify(next)));
-      disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
+      await disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
       state=next;
+      if(changed)changed();
       return result;
     });
     queue=pending.catch(()=>{});
     return pending;
   };
   if(create)await change(()=>{});
-  return {change,get state(){return state}};
+  return {change,onChange(fn){changed=fn},get state(){return state}};
+}
+
+// The encrypted archive is the outbox. Keep a receipt for the exact version
+// sent, not for a later edit that may have completed while the request ran.
+function documents(state){
+  const entries=[];
+  for(const {id,kind,stamp,ticks,planned,fingerprint,trash} of state.records){
+    if(!trash&&['sim','flat'].includes(kind))
+      entries.push({type:'ecg',id,kind,stamp,ticks,planned,fingerprint});
+  }
+  for(const [day,{sleep_minutes,activity_minutes,mood,symptom_tags,note}] of Object.entries(state.journals))
+    entries.push({type:'journal',day,entry:{sleep_minutes,activity_minutes,mood,symptom_tags,note}});
+  for(const {id,title,template_key,reminder_enabled,reminder_time,active,weekdays,history,checks} of state.plans)
+    entries.push({type:'plan',id,title,template_key,reminder_enabled,reminder_time,active,weekdays,history,checks});
+  return entries;
+}
+export function phoneSync(vault,send){
+  let running,epoch=0;
+  const binding=()=>vault.state.sync;
+  const pending=()=>{
+    const account=binding();
+    if(!account)return [];
+    return documents(vault.state).map(item=>{
+      const key=item.type+':'+(item.id||item.day),receipt=account.receipts[key];
+      return {item,key,body:JSON.stringify(item),receipt};
+    }).filter(row=>row.body!==row.receipt?.body);
+  };
+  const conflicts=()=>pending().filter(row=>row.body===row.receipt?.conflict);
+  async function enable({owner,profile,username}){
+    if(!owner||!profile||!username)throw Error('请先登录云端工作台');
+    ++epoch;
+    await vault.change(s=>{
+      if(s.sync&&(s.sync.owner!==owner||s.sync.profile!==profile))
+        throw Error('此档案已绑定其他账号或生活档案，请切回原账号，或新建本机档案。');
+      s.sync={owner,profile,username,receipts:s.sync?.receipts||{},active:true};
+    });
+  }
+  async function pause(){
+    ++epoch;
+    await vault.change(s=>{if(s.sync)s.sync.active=false});
+  }
+  async function drain(){
+    const account=binding(),start=epoch;
+    if(!account?.active)return;
+    for(const row of pending()){
+      if(epoch!==start||!binding().active)return;
+      const {key,item,body,receipt}=row;
+      if(receipt?.conflict===body)continue;
+      if(!pending().some(r=>r.key===key&&r.body===body))continue;
+      let next;
+      try{
+        const {revision}=await send({owner:account.owner,profile:account.profile,item,base:receipt?.revision??null});
+        if(!revision)throw Error('未收到同步确认');
+        next={body,revision};
+      }catch(e){
+        if(![409,422].includes(e.status))return e.status||503;
+        next={...receipt,conflict:body};
+      }
+      await vault.change(s=>{s.sync.receipts[key]=next});
+    }
+  }
+  function flush(){
+    if(!running)running=drain().finally(()=>{running=null});
+    return running;
+  }
+  return {enable,pause,flush,conflicts,pending:()=>pending().length};
+}
+
+export function formatRate(rate){
+  return Number.isFinite(rate)?rate.toFixed(1)+' 次/分':'—';
 }
 
 function intervalChanges(seen){
@@ -70,6 +167,21 @@ function due(p,day){
   const weekday=new Date(day+'T12:00:00').getDay()||7;
   const schedule=p.history.filter(h=>h.since<=day).pop();
   return !!(schedule?.mask & (1<<(weekday-1)));
+}
+export function streak(plan,today){
+  if(!plan.checks.length||!plan.history.length)return 0;
+  const completed=new Set(plan.checks);
+  const first=plan.history[0].since;
+  const cursor=new Date(today+'T12:00:00');
+  let count=0;
+  for(let day=today;day>=first;day=dateOf(cursor)){
+    if(due(plan,day)){
+      if(completed.has(day))count++;
+      else if(day!==today)break;
+    }
+    cursor.setDate(cursor.getDate()-1);
+  }
+  return count;
 }
 export function weekly(state,start,today){
   const cursor=new Date(start+'T12:00:00'),days=[];
@@ -114,7 +226,7 @@ export function lifeRequest(vault,name,origin=location.origin){
     if(key==='me/notifications'||key==='plan-templates')return reply({items:[]});
     if(key==='me/weekly-report')return reply(weekly(state,params.get('week_start'),today));
     if(key==='me/today')return reply({date:today,items:state.plans.filter(p=>due(p,today))
-      .map(p=>({...p,plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
+      .map(p=>({...p,streak:streak(p,today),plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
     if(section==='journals'){
       if(!id)return reply({items:Object.values(state.journals).filter(e=>e.local_date>=params.get('from')&&e.local_date<=params.get('to'))});
       if(!/^\d{4}-\d\d-\d\d$/.test(id))return reply({},400);
@@ -123,7 +235,7 @@ export function lifeRequest(vault,name,origin=location.origin){
       return reply(state.journals[id]||{recorded:false});
     }
     if(section==='plans'){
-      if(method==='GET')return reply({items:state.plans});
+      if(method==='GET')return reply({items:state.plans.map(p=>({...p,streak:streak(p,today)}))});
       return write(s=>{
         let p=s.plans.find(p=>p.id===id);
         if(!id&&method==='POST'){

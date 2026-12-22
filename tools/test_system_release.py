@@ -18,6 +18,10 @@ from test_cloud_release import api_fixture, context
 class SystemPackageTests(unittest.TestCase):
     git = cloud_tests.PackageTests.git
 
+    def test_personal_package_requires_tracked_extension(self):
+        with self.assertRaisesRegex(system.PackageError, 'personal|个人'):
+            system.build(self.root, self.output, self.sha, personal=True)
+
     def setUp(self):
         cloud_tests.PackageTests.setUp(self)
         for name in (*system.HEARTLIFE_FILES, *system.REQUIRED, 'docs/统一部署.md'):

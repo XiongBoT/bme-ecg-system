@@ -35,6 +35,8 @@ def prepare_assets(destination: Path):
         if name.endswith('.html'):
             html=source.read_text(encoding='utf-8')
             html=html.replace('<html lang="zh-CN">','<html lang="zh-CN" data-native-app="android">')
+            if name=='index.html':
+                html=html.replace('<html ', '<html data-life-export="android" ',1)
             html=re.sub(r'<script src="/assets/pwa.js" defer></script>','',html)
             html=re.sub(r'<link rel="manifest"[^>]*>','',html)
             html=html.replace('</head>','<style>.app-access,#account-install,#login-download,#nav-download{display:none!important}</style></head>')
@@ -142,7 +144,7 @@ def main():
                           '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n'
                           '    <application ')
         manifest.write_text(text,encoding='utf-8')
-        for name in ('PairCamera.java','PairQr.java'):
+        for name in ('PairCamera.java','PairQr.java','PhoneCloud.java'):
             shutil.copyfile(ROOT/name,sources/name)
         shutil.copyfile(ROOT/'LinkActivity.java',sources/'LinkActivity.java')
     (res/'drawable').mkdir(exist_ok=True)

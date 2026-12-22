@@ -27,6 +27,7 @@ const actionBusy = ref(false)
 const error = ref('')
 const summaryError = ref('')
 const notice = ref('')
+const windowEmbedded = !!window.healthShell
 async function loginConsent(allowed:boolean) {
   if(allowed&&!window.confirm('允许使用已关联的工作台账号登录本人的心伴个人空间，含私人日记和周报？解除关联后权限自动失效。'))return
   try{
@@ -124,6 +125,43 @@ async function loadSummary() {
     if (isCurrent(ctx) && seq === summarySequence && !aborted(err)) summaryError.value = errorText(err)
   } finally {
     if (isCurrent(ctx) && seq === summarySequence) summaryLoading.value = false
+  }
+}
+
+const canUnify = computed(() => {
+  if (!auth.publicConfig.workbench_login_enabled || windowEmbedded || auth.isOps ||
+      auth.user?.account?.startsWith('@workbench-') || !link.value?.ecg_url) return false
+  try { return new URL(link.value.ecg_url).origin === location.origin } catch { return false }
+})
+async function unify() {
+  if (!canUnify.value || !auth.user || actionBusy.value || linked.value || link.value?.revocation_pending) return
+  const ctx = context()
+  actionBusy.value = true
+  error.value = notice.value = ''
+  try {
+    const options = { cache:'no-store', credentials:'same-origin', redirect:'error' } as const
+    const response = await fetch('/api/auth/me', options)
+    if (!response.ok) throw Error('请先在同一浏览器登录心电工作台，再回来关联。')
+    const {user,csrf_token} = await response.json()
+    if (!isCurrent(ctx) || !user?.id || !user.username || !csrf_token) return
+    if (!window.confirm('将心伴「'+auth.user.account+'」与心电「'+user.username+'」关联？允许读取本人心电摘要及周报，并允许从该心电账号进入此心伴的私人日记和计划。原工作台生活资料保留，解除后可切回。不会开启测量权限。')) return
+    const codeResponse = await fetch('/api/heartlife/link-code', {
+      ...options, method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf_token},
+      body:JSON.stringify({measurement_allowed:false})
+    })
+    if (!codeResponse.ok || codeResponse.headers.get('X-ECG-User') !== user.id) throw Error('账号或授权已变化，请刷新后重新核对。')
+    const oneTime = await codeResponse.json()
+    if (!isCurrent(ctx) || !oneTime.code) return
+    const result = await apiRequest<EcgLink>('/me/ecg/link',{method:'POST', body:{code:oneTime.code}})
+    if (!isCurrent(ctx)) return
+    link.value = result
+    if (!result.linked || result.ecg_username !== user.username) throw Error('请先核对关联账号，尚未开启统一登录。')
+    await apiRequest('/me/ecg/login-consent',{method:'POST',body:{allowed:true}})
+    if (isCurrent(ctx)) notice.value='已开启统一登录。请重新进入心电工作台查看这份生活档案。'
+  } catch (e) {
+    if (isCurrent(ctx)) error.value=linked.value?'已关联，请核对账号后在「账号与授权」中开启快捷登录。':errorText(e)
+  } finally {
+    if (isCurrent(ctx)) actionBusy.value=false
   }
 }
 
@@ -277,7 +315,8 @@ onBeforeUnmount(() => {
       <WorkbenchAccess v-else-if="!linked && auth.localWorkbench && auth.user?.account?.startsWith('@workbench-')" :independent="link.independent" />
       <section v-else-if="!linked" class="hl-card stack" aria-label="关联本人心电账号">
         <div class="row-wrap"><HeartPulse :size="24" aria-hidden="true" /><h2 class="section-title">关联本人心电账号</h2></div>
-        <p>先在心电平台登录本人账号并生成关联码，再回到这里完成关联。关联码 5 分钟内有效。</p>
+        <button v-if="canUnify" class="btn btn-primary" :disabled="actionBusy" @click="unify">使用已登录的心电账号统一登录</button>
+        <p>也可在心电平台生成关联码，再回到这里完成关联。关联码 5 分钟内有效。</p>
         <a v-if="connectUrl" :href="connectUrl" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">前往获取关联码</a>
         <form class="stack" @submit.prevent="bind">
           <div class="field">
@@ -298,7 +337,7 @@ onBeforeUnmount(() => {
           </div>
           <button type="button" class="btn btn-secondary" :disabled="actionBusy" @click="revokeDialog = true">解除关联</button>
         </div>
-          <div v-if="auth.localWorkbench && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
+          <div v-if="(auth.localWorkbench || auth.publicConfig.workbench_login_enabled) && !windowEmbedded && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
             <button class="btn btn-soft" @click="loginConsent(true)">允许工作台快捷登录</button>
             <button class="btn btn-ghost" @click="loginConsent(false)">关闭快捷登录</button>
           </div>

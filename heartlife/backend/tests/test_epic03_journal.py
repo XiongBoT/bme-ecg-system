@@ -27,6 +27,40 @@ def _register_and_login(
     return body["user"], body["csrf_token"]
 
 
+def test_offline_data_is_scoped_idempotent_and_conflict_safe(client):
+    user,csrf=_register_and_login(client)
+    client.headers['X-CSRF-Token']=csrf
+    day='2026-11-25'
+    def send(item, base=None, uid=user['id']):
+        return client.post('/api/v1/me/offline',json=dict(profile=uid,base=base,item=item))
+    journal=dict(type='journal',day=day,entry=dict(sleep_minutes=411))
+    assert send(journal,uid='another').status_code==403
+    first=send(journal).json()['revision']
+    assert send(journal).json()['revision']==first
+    journal['entry']['sleep_minutes']=450
+    assert send(journal).status_code==409
+    second=send(journal, first).json()['revision']
+    path='/api/v1/me/journals/'+day
+    assert client.get(path).json()['sleep_minutes']==450
+    assert client.put(path,json={'sleep_minutes':501}).is_success
+    assert send(journal,second).status_code==409
+    assert client.get(path).json()['sleep_minutes']==501
+    plan=dict(type='plan',id='fac1f641-2675-4992-88f7-663176305341',title='散步',
+              history=[dict(since=day,mask=127)],checks=[day],weekdays=[1,2,3,4,5,6,7],active=True)
+    rev=send(plan).json()['revision']
+    assert send(plan).json()['revision']==rev
+    assert len(client.get('/api/v1/me/plans').json()['items'])==1
+    assert client.get('/api/v1/me/today').json()['items'][0]['completed']
+    plan['checks']=[]
+    assert send(plan,rev).is_success
+    assert not client.get('/api/v1/me/today').json()['items'][0]['completed']
+    exported=client.get('/api/v1/me/desktop-items').json()
+    assert exported['profile']==user['id']
+    assert [i['type'] for i in exported['items']]==['journal','plan']
+    assert exported['items'][0]['entry']['sleep_minutes']==501
+    assert exported['items'][1]['title']=='散步'
+
+
 def test_t0301_create_read_and_list_journals_desc(client: TestClient):
     """T-0301: Put journal entries, get single date, and list range ordered by local_date DESC."""
     _, csrf = _register_and_login(client, account="j_t0301")

@@ -1,10 +1,17 @@
 """Integrate replay with the existing session, auth, export and trash services."""
 from contextlib import closing
+from collections import OrderedDict
+import os
 import hashlib
 import json
+import secrets
+import time
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
+from datetime import datetime, timezone
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 from .personal import add_personal, active_device, check_deleted
 
 import numpy as np
@@ -21,6 +28,25 @@ WEB = Path(__file__).parent / 'web'
 ORIGIN = '@local-replay'
 
 
+class OfflineRecord(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    owner: str
+    id: UUID
+    kind: Literal['sim','flat']
+    ticks: int = Field(strict=True, ge=1, le=3000)
+    planned: Literal[600,1800,3000]
+    fingerprint: str = Field(pattern='^[0-9a-f]{64}$')
+
+
+class PhoneRecord(OfflineRecord):
+    stamp: int = Field(strict=True, ge=946684800000, le=4102444800000)
+
+
+class DesktopRecord(OfflineRecord):
+    started: datetime
+    interrupted: bool = False
+
+
 def encode_rows(samples, mode):
     fmt = ROWS[2]
     for start in range(0, len(samples), FS*10):
@@ -31,7 +57,7 @@ def encode_rows(samples, mode):
         yield start,stop,bytes(raw)
 
 
-def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *, device=None, stamp=None, started=None, archived=False, interrupted=False):
+def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *, device=None, stamp=None, started=None, archived=False, interrupted=False, phone=False):
     """Within the platform's write lock and transaction, materialize only the played prefix."""
     check_deleted(db,sid)
     kind = data['kind']
@@ -42,6 +68,7 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
     if existing:
         old = json.loads(existing['metadata']).get('studio',{})
         if (existing['owner_id'] != owner or old.get('archived',False)!=archived or
+                old.get('phone',False)!=phone or (archived and json.loads(existing['metadata'])['started_utc']!=started) or
                 old.get('interrupted',False)!=interrupted or old.get('device') != device or (old.get('kind'),old.get('planned'),old.get('ticks'),
                 old.get('fingerprint')) != (kind,plan,ticks,data['fingerprint'])):
             raise HTTPException(409,'保存请求与原记录不一致')
@@ -58,6 +85,8 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
         saved['interrupted']=True
     if archived:
         saved['archived']=True
+    if phone:
+        saved['phone']=True
     meta = dict(source='replay' if real else 'demo',sample_rate_hz=FS,vref_v=data['vref'],
                 started_utc=stamp or started or when,source_status='complete',studio=saved)
     db.execute('''INSERT INTO sessions(id,metadata,created_at,received_at,sample_count,
@@ -67,11 +96,12 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
     if interrupted:
         note='服务中断，已保留确认片段'
     if archived:
-        note='电脑归档 · '+note
+        note=('手机离线同步 · ' if phone else '电脑归档 · ')+note
     db.execute('INSERT INTO session_details(session_id,name,note) VALUES(?,?,?)',
                (sid,CASES[kind]+' · '+str(ticks/10)+' 秒',note+' · 不计入个人趋势'))
     provenance = dict(kind='historical' if real else 'unknown',clock_status='unknown',
                       note='历史模拟记录，日期按模拟时间显示。' if stamp else
+                      '来自手机的离线模拟测量，保留原测量时间。' if phone else
                       '来自电脑的模拟测量，保留原测量时间。' if archived else
                       '合成信号，时间为模拟测量开始时间。' if started else
                       '时间为本机回放保存时间，非原始采集时间。')
@@ -115,9 +145,38 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
     if allow_private_example:
         from .drafts import add_drafts
         add_drafts(app, router, owner)
-    compute = Lock()
-    cache = {}
+    # A cold public replay processes five minutes of samples. Keep it off the
+    # simulator and saved-report paths, and bound the large public trace cache.
+    replay_lock, simulation_lock, report_lock = Lock(), Lock(), Lock()
+    replays, simulations = OrderedDict(), OrderedDict()
     last = {}
+    consent_lock = Lock()
+    consents = OrderedDict()
+
+    def advise(record_id, summary, kind, target=None):
+        uid = owner()
+        cloud = not allow_private_example
+        permitted = not cloud or (bool(uid) and uid == os.getenv('ECG_AI_OWNER_ID'))
+        if target is not None and cloud:
+            if not permitted:
+                raise HTTPException(403, '当前账号未启用在线解读')
+            with consent_lock:
+                item = consents.get(target)
+                if not item or item[:2] != (uid, record_id) or item[2] <= time.monotonic():
+                    raise HTTPException(409, '确认已失效，请重新打开本次报告')
+                target = consents.pop(target)[3]
+        result = coaching(summary, kind, target is not None, target,
+                          record_id=record_id, online=permitted)
+        if cloud and target is not None:
+            result.pop('target', None)
+        elif cloud and result.get('target'):
+            ticket = secrets.token_urlsafe(32)
+            with consent_lock:
+                consents[ticket] = (uid, record_id, time.monotonic()+300, result['target'])
+                if len(consents) > 512:
+                    consents.popitem(last=False)
+            result['target'] = ticket
+        return result
 
     @app.get('/studio-assets/{name}')
     def assets(name: str):
@@ -143,7 +202,9 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
             raise HTTPException(404,'没有可用的记录')
         if not 1<=ticks<=(1800 if kind=='real' else 3000):
             raise HTTPException(422,'片段长度超出范围')
-        with compute:
+        public = kind in PUBLIC
+        cache = replays if public else simulations
+        with replay_lock if public else simulation_lock:
             if kind not in cache:
                 try:
                     # The detector retains full per-sample state. Bound the live set.
@@ -152,6 +213,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                     cache[kind]=process(kind,*inputs(kind))
                 except (ValueError,KeyError,OSError) as error:
                     raise HTTPException(422,'无法读取该记录，请选择合成心电') from error
+            cache.move_to_end(kind)
             return cache[kind]
 
     def require_consent(payload):
@@ -163,7 +225,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
     def replay_report(kind, data, ticks):
         result = report(data, ticks)
         if kind in PUBLIC:
-            result = dict(result, insight=coaching(result, 'public', record_id=f'catalog:{owner()}:{kind}:{ticks}'))
+            result = dict(result, insight=advise(f'catalog:{owner()}:{kind}:{ticks}', result, 'public'))
         return result
 
     @router.post('/summary/{kind}/{ticks}/coaching')
@@ -172,7 +234,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         if kind not in PUBLIC:
             raise HTTPException(403, '仅限公开回放')
         summary = report(checked(kind, ticks), ticks)
-        return coaching(summary, 'public', True, payload['target'], record_id=f'catalog:{owner()}:{kind}:{ticks}')
+        return advise(f'catalog:{owner()}:{kind}:{ticks}', summary, 'public', payload['target'])
 
     @router.get('/case/{kind}/{ticks}')
     def case(kind:str,ticks:int,compact:bool=False):
@@ -201,13 +263,71 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         data=checked(kind,ticks)
         result=report(data,ticks)
         sid='play_'+uid.hex
+        persist(sid,data,planned,result,device=device)
+        return dict(session_id=sid,**result)
+
+    if allow_private_example:
+        @router.get('/desktop-items')
+        def desktop_items():
+            uid = owner()
+            with closing(connect()) as db:
+                rows = db.execute('''SELECT s.id,s.metadata FROM sessions s
+                    LEFT JOIN session_details d ON d.session_id=s.id
+                    WHERE s.owner_id=? AND s.complete=1 AND d.trashed_at IS NULL
+                    AND json_extract(s.metadata,'$.source')='demo'
+                    AND json_extract(s.metadata,'$.studio.example')=0
+                    AND json_extract(s.metadata,'$.studio.kind') IN ('sim','flat')
+                    ORDER BY s.id''', (uid,))
+                items = []
+                for row in rows:
+                    meta = json.loads(row['metadata'])
+                    studio = meta['studio']
+                    if not row['id'].startswith('play_') or studio.get('archived'):
+                        continue
+                    items.append(dict(type='ecg', id=row['id'][5:], started=meta['started_utc'],
+                                      interrupted=studio.get('interrupted', False),
+                                      **{k: studio[k] for k in ('kind','planned','ticks','fingerprint')}))
+                return dict(owner=uid, items=items)
+    else:
+        @router.post('/desktop-import')
+        def desktop_import(item: DesktopRecord):
+            if item.owner != owner():
+                raise HTTPException(403, '请重新确认账号')
+            if item.ticks > item.planned or item.started.tzinfo is None or item.started.year < 2000 or item.started.timestamp() > time.time()+600:
+                raise HTTPException(422, '测量时间无效')
+            data = checked(item.kind, item.ticks)
+            if item.fingerprint != data['fingerprint']:
+                raise HTTPException(409, '模拟信号版本不一致')
+            sid = 'play_'+item.id.hex
+            persist(sid, data, item.planned, report(data,item.ticks),
+                    started=item.started.astimezone(timezone.utc).isoformat(), archived=True,
+                    interrupted=item.interrupted)
+            return dict(revision=sid)
+
+    @router.post('/phone')
+    def phone_record(item:PhoneRecord):
+        if item.owner!=owner():
+            raise HTTPException(403,'请重新确认同步账号')
+        if item.ticks>item.planned or item.stamp>time.time()*1000+300000:
+            raise HTTPException(422,'请检查测量时长和手机时间')
+        data=checked(item.kind,item.ticks)
+        if item.fingerprint!=data['fingerprint']:
+            raise HTTPException(409,'模拟信号版本不一致')
+        # Studio storage, trash and report links use the shared play_<uuid>
+        # namespace. The phone flag in metadata distinguishes the source.
+        sid='play_'+item.id.hex
+        started=datetime.fromtimestamp(item.stamp/1000,timezone.utc).isoformat()
+        persist(sid,data,item.planned,report(data,item.ticks),started=started,archived=True,phone=True)
+        return dict(session_id=sid,revision=sid)
+
+    def persist(sid,data,planned,result,device=None,**options):
         with write_lock,closing(connect()) as db:
             db.execute('BEGIN IMMEDIATE')
             created = []
             try:
                 if device:
                     active_device(db,owner(),device)
-                insert_session(db,chunk_path,now,sid,owner(),data,planned,result,created,device=device)
+                insert_session(db,chunk_path,now,sid,owner(),data,planned,result,created,device=device,**options)
                 db.commit()
             except Exception:
                 db.rollback()
@@ -215,7 +335,6 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 for path in created:
                     path.unlink(missing_ok=True)
                 raise
-        return dict(session_id=sid,**result)
 
     def saved(sid):
         # Recheck ownership/availability on every request, including cache hits.
@@ -236,7 +355,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
             raise HTTPException(409,'该记录未标明实采模式，请使用基础报告')
         kind=s.get('kind','sim' if meta['source']=='demo' else 'real')
         key=(owner(),sid,tuple(c['sha256'] for c in chunks))
-        with compute:
+        with report_lock:
             if key not in last:
                 data=process(kind,np.array([p[4] for p in rows]),meta['vref_v'])
                 last.clear()
@@ -247,8 +366,7 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         source = meta['source']
         kind = 'real' if source == 'serial' and data['kind'] == 'real' else (
             data['kind'] if source == 'demo' and data['kind'] in ('sim', 'flat') else 'replay')
-        return coaching(dict(summary, seconds=len(data['raw'])/FS), kind, target is not None,
-                        target, record_id=sid)
+        return advise(sid, dict(summary, seconds=len(data['raw'])/FS), kind, target)
 
     @router.get('/record/{sid}')
     def record(sid:str,compact:bool=False):

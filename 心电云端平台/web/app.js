@@ -118,7 +118,7 @@ function renderList() {
     const day=typeof ECGExperience!=='undefined'?ECGExperience.localDay(s.first_uploaded_at || s.received_at):'';
     if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=state.localStudio?day:day+' · 上传登记';parent.append(heading);previousDay=day;}
     button.setAttribute('aria-pressed', String(s.session_id===state.selected));
-    const title=document.createElement('span'); title.className='session-title'; title.textContent=s.name || sources[s.source] || '来源未知';
+    const title=document.createElement('span'); title.className='session-title'; title.textContent=s.name || ECGExperience.studioInfo(s)?.source || sources[s.source] || '来源未知';
     const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=s.studio?(s.studio.kind==='real'?'回放':'模拟'):kinds[s.provenance?.kind] || kinds.unknown;
     const sub=document.createElement('span'); sub.className='session-sub'; sub.textContent=(s.studio?'记录 ':'采集 ') + date(s.started_utc);
     const data=document.createElement('span'); data.className='session-data';
@@ -172,7 +172,10 @@ async function refresh() {
 }
 function renderProvenance(s) {
   const p=s.provenance || {};
-  text('provenance-kind',kinds[p.kind] || kinds.unknown);
+  const studio=ECGExperience.studioInfo(s);
+  text('source',studio?.source || sources[s.source] || '来源未知');
+  text('device',studio?.device || s.device_id);
+  text('provenance-kind',studio?.kind || kinds[p.kind] || kinds.unknown);
   $('provenance-kind').className='pill '+(p.kind==='live'?'':'neutral');
   text('capture-time',date(s.started_utc)); $('capture-time').title=s.started_utc || '';
   text('first-upload-label',state.cloud?'云端上传登记':'服务上传登记');
@@ -189,6 +192,7 @@ function renderProvenance(s) {
     message='设备时钟较'+ref+(offset>=0?'快 ':'慢 ')+Math.abs(offset).toLocaleString('zh-CN',{maximumFractionDigits:1})+' 秒；显示原始采集日期，未改写旧记录。';
   }
   if(p.clock_checked_at) message+=' 检查时间：'+date(p.clock_checked_at)+'。';
+  if(studio)message=studio.measurement?'按模拟测量开始时间显示。':'按回放记录时间显示。';
   text('clock-note',message); $('clock-note').classList.toggle('clock-ok',p.clock_status==='ok');
 }
 function renderInputSummary(result) {
@@ -318,14 +322,14 @@ async function loadWave() {
     if(sid!==state.selected || generation!==state.generation) return;
     state.wave=wave; const s=wave.session; $('content').hidden=false; detailFeedback();
     $('content').classList.toggle('studio-summary',!!s.studio);
-    text('record-name',s.name || '采集会话');text('record-note',s.note || '');text('record-id',s.session_id);text('source',sources[s.source] || '来源未知');
+    text('record-name',s.name || '采集会话');text('record-note',s.note || '');text('record-id',s.session_id);
     text('trash-record',s.trashed_at?'恢复记录':'移入回收站');
     $('source').className='pill'+(s.source==='demo'?' warning':'');
     text('samples',count(s.sample_count));text('chunks',count(s.chunk_count)+' 个数据块已保存');
     text('duration',(s.sample_count/360).toFixed(1)+' s');
     text('valid',s.sample_count?(s.valid_count/s.sample_count*100).toFixed(1)+'%':'—');
     if(state.studio)$('study-record').hidden=!!s.trashed_at||s.upload_status!=='complete'||!s.sample_count||s.sample_count>108000||s.source==='unknown';
-    text('device',s.studio&&!s.device_id?.startsWith('SIM-')?'本机回放':s.device_id);renderProvenance(s);renderMeasurement(s);physiologyUI?.updateAvailability();
+    renderProvenance(s);renderMeasurement(s);physiologyUI?.updateAvailability();
     text('source-status',({recording:'采集中',complete:'正常结束',incomplete:'未完整结束',recovered_incomplete:'中断后恢复',failed:'源记录异常',error:'源记录异常'})[s.source_status] || s.source_status);
     text('download',s.upload_status==='complete'?'下载完整 CSV':'下载已接收 CSV');
     text('upload-status',uploadLabel(s));$('upload-status').className='pill'+(uploadLabel(s)==='等待上传'?' warning':'');

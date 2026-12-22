@@ -85,6 +85,32 @@ describe('HeartLife ECG account integration', () => {
     expect(wrapper.get('a[href="https://ecg.example.test/"]').attributes('rel')).toBe('noopener noreferrer')
   })
 
+  it('confirms both identities and joins existing accounts without granting measurement', async () => {
+    useAuthStore().publicConfig.workbench_login_enabled=true
+    const confirm=vi.spyOn(window,'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const requests:string[]=[]
+    vi.spyOn(globalThis,'fetch').mockImplementation(async(input,opts)=>{
+      const path=String(input)
+      if(path==='/api/auth/me')return json({user:{id:'ecg1',username:'owner'},csrf_token:'csrf1'})
+      if(opts?.method==='POST'){
+        requests.push(path)
+        if(path==='/api/heartlife/link-code'){
+          expect(JSON.parse(String(opts.body))).toEqual({measurement_allowed:false})
+          return new Response(JSON.stringify({code:'once'}),{headers:{'X-ECG-User':'ecg1'}})
+        }
+        return json({...linked,ecg_username:'owner'})
+      }
+      return json({...unlinked,ecg_url:location.origin})
+    })
+    const wrapper=await render()
+    const join=button(wrapper,'使用已登录的心电账号统一登录')
+    await join.trigger('click');await flushPromises()
+    expect(confirm.mock.calls[0][0]).toContain('owner')
+    expect(requests).toHaveLength(0)
+    await join.trigger('click');await flushPromises()
+    expect(requests.map(p=>p.split('/').pop())).toEqual(['link-code','link','login-consent'])
+  })
+
   it('requires explicit consent and sends only a code with CSRF, clearing it after binding', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
       if (options?.method === 'POST') return Promise.resolve(json(linked))

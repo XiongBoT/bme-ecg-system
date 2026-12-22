@@ -104,7 +104,7 @@ function drawWatch(){
   $('total').textContent=bridge?.live&&!expert?'剩余 '+clock(Math.ceil((n-tick)/10)):clock(n/10);
   $('progress').value=tick/n;
   $('status').textContent=stateText[s]||'等待信号';
-  $('bpm').textContent=fix(frame[1],0);
+  $('bpm').textContent=fix(frame[1],1);
   $('rr').innerHTML=fix(frame[2],0)+' <i>ms</i>';
   $('count').textContent=frame[4];$('quality').textContent=pct(frame[3]/(k*36));
   $('classified').textContent=measured(data)?frame[5]:'—';

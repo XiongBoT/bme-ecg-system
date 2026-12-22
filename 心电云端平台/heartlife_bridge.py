@@ -340,6 +340,8 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
     @app.post('/api/heartlife/open')
     def open_profile(payload: OpenInput):
         require_local()
+        if getattr(bridge, 'cloud_login', False) and (not payload.login_only or payload.replace_subject is not None):
+            raise HTTPException(403, '独立心伴账号请通过关联码单独授权')
         with closing(connect()) as db:
             who = user(db)
             grant = db.execute('SELECT subject_id,login_allowed,operation_id,token_hash FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
@@ -436,7 +438,7 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
             row = db.execute('SELECT subject_id,expires_at,measurement_allowed,login_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
                              (who['id'], time.time())).fetchone()
             return dict(enabled=bridge.enabled, heartlife_url=bridge.public_url, linked=bool(row),
-                        local_login=bool(getattr(bridge,'local_login',False) and
+                        local_login=bool(not getattr(bridge,'cloud_login',False) and getattr(bridge,'local_login',False) and
                                          (not row or row['login_allowed'] or row['subject_id']==profile(who['id']))),
                         subject_id=row['subject_id'] if row else None, expires_at=row['expires_at'] if row else None,
                         measurement_allowed=bool(row and row['measurement_allowed']))

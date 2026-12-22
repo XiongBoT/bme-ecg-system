@@ -52,6 +52,9 @@ if (!window.healthShell) {
     if (initial) await open(initial)
     return {
       today: () => api.get('/me/today'),
+      exportLocal: () => api.get('/me/desktop-items'),
+      profile: () => auth.user?.id,
+      importLocal: (item, base) => api.post('/me/offline', {profile:auth.user?.id, item, base}),
       open,
       destroy: () => { if (mounted) view.unmount(); setCsrfToken(null) },
     }

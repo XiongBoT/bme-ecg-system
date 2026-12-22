@@ -52,7 +52,7 @@ sealed class DesktopLauncher : Form
         BackColor=Color.White;
         ForeColor=Color.FromArgb(30,58,69);
         state=Line("选择使用方式",18,true);
-        hint=Line("手机联测也能打开电脑工作台。仅在可信网络使用。",56);
+        hint=Line("跨设备用云端。下面两种本机模式保留离线功能。",56);
         local=ActionButton("电脑使用",26,100,142,delegate { Launch(false); },true);
         pair=ActionButton("手机联测",180,100,142,delegate { Launch(true); });
         stop=ActionButton("停止服务",334,100,166,delegate { Stop(false); });
@@ -64,7 +64,7 @@ sealed class DesktopLauncher : Form
         Controls.Add(network);
         network.BringToFront();
         RefreshNetworks();
-        Line("AI 解读",210,true);
+        Line("本机 AI 解读",210,true);
         ai=Line("正在检查本机设置…",248);
         secret.Bounds=new Rectangle(26,291,474,32);
         secret.UseSystemPasswordChar=true;
@@ -73,6 +73,12 @@ sealed class DesktopLauncher : Form
         Controls.Add(secret);
         verify=ActionButton("验证并保存",26,338,142,delegate { Configure("verify"); });
         clear=ActionButton("清除密钥",180,338,142,delegate { Configure("clear"); });
+        ActionButton("云端登录",335,55,165,delegate {
+            try { Process.Start("https://62.234.150.104/"); }
+            catch { hint.Text="请打开 https://62.234.150.104/"; }
+        },true).BringToFront();
+        hint.Width=305;
+        hint.Text="跨设备用云端，本机模式可离线使用。";
         ActionButton("退出",358,338,142,delegate { Close(); });
         Shown += delegate { Configure("status"); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {

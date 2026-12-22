@@ -45,7 +45,7 @@ function showLogin(message='') {
 let companionRevision=0;
 async function refreshCompanion(){
   if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl)return;
-  if(state.localStudio){
+  if(state.localStudio||state.unifiedCloud){
     window.UnifiedHealth?.start();
     return;
   }
@@ -104,7 +104,7 @@ function enterWorkspace(payload) {
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
     const companion=$('companion-start');
-    companion.hidden=state.localStudio||!state.heartlifeUrl;
+    companion.hidden=state.localStudio||state.unifiedCloud||!state.heartlifeUrl;
     if(state.heartlifeUrl){
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';
@@ -399,7 +399,8 @@ async function initialize() {
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
     $('login-pair').hidden=$('pair-phone').hidden;
     if(config.self_register||state.studio)configureStudio(Boolean(config.self_register));
-    state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
+    state.unifiedCloud=Boolean(config.personal_workspace&&config.unified_cloud);
+    state.heartlifeUrl=state.unifiedCloud?location.origin:typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {
       state.token='';sessionStorage.removeItem('ecg-token');
       try {const payload=await (await api('/api/auth/me')).json();if(generation===initializeGeneration&&epoch===state.epoch)enterWorkspace(payload);}
@@ -460,6 +461,18 @@ if(typeof window!=='undefined' && typeof location!=='undefined' && location.host
     if(!$('login-panel').hidden)connectionStatus();
   };
 }
+function studioRequester(current){
+  return async(path,method='GET',payload=null)=>{
+    if(!current())throw Error('登录状态已变更');
+    // The next successful progress poll retries any unconfirmed stop.
+    // A stale network connection must not hold it up like a large waveform.
+    const timeoutMs=method==='GET' && path.startsWith('live/') ? 4000 : 60000;
+    const options={method,timeoutMs};
+    if(payload){options.body=JSON.stringify(payload);options.headers={'Content-Type':'application/json'}}
+    return (await api('/api/studio/'+path,options)).json();
+  };
+}
+
 // Restored sessions must wait for all deferred navigation handlers.
 if(document.readyState==='interactive')document.addEventListener('DOMContentLoaded',initialize,{once:true});
 else initialize();
@@ -484,10 +497,7 @@ async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration,originScroll=window.scrollY;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
-  const request=async(path,method='GET',payload=null)=>{
-    if(!current())throw Error('登录状态已变更');
-    return (await api('/api/studio/'+path,{method,timeoutMs:60000,...(payload?{body:JSON.stringify(payload),headers:{'Content-Type':'application/json'}}:{})})).json();
-  };
+  const request=studioRequester(current);
   try{
     const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
     if(!current())return;

@@ -18,6 +18,9 @@ export interface LocalShell {
   navigate: (tab: string, path: string, date?: string) => void
   mount?: (target: HTMLElement, ticket: string, initial: string) => Promise<{
     today: () => Promise<{items: {title:string,completed:boolean}[]}>
+    exportLocal: () => Promise<unknown>
+    profile: () => string | undefined
+    importLocal: (item: unknown, base: string|null) => Promise<{revision:string}>
     open: (path: string) => Promise<unknown>
     destroy: () => void
   }>

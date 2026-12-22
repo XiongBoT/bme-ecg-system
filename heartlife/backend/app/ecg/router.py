@@ -34,13 +34,15 @@ def get_link(request: Request, user: User = Depends(get_current_user), db: Sessi
 
 
 @router.post("/login-consent")
-def login_consent(payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+def login_consent(request: Request, payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db),
                   settings: Settings = Depends(get_settings), upstream: EcgClient = Depends(get_ecg_client)):
     from app.db.models import EcgLink
     link = db.get(EcgLink, user.id)
-    if (settings.app_env != 'course' or user.roles != 'member' or user.account.startswith('@workbench-')
+    if (not settings.workbench_login_enabled
+            or request.cookies.get(settings.session_cookie_name, '').startswith('wb_')
+            or user.roles != 'member' or user.account.startswith('@workbench-')
             or not link or link.state != 'active' or type(payload.get('allowed')) is not bool):
-        raise AppError(403, 'LOGIN_UNAVAILABLE', '只支持已关联的本机个人账号')
+        raise AppError(403, 'LOGIN_UNAVAILABLE', '请使用已关联的独立心伴账号登录')
     response = upstream._request('POST','/api/heartlife/login-consent',subject=user.id,token=link.grant_token,
                                  json={'allowed':payload['allowed']})
     if response.status_code != 200:
