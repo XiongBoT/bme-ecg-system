@@ -37,6 +37,14 @@ class PersonalCloudTests(unittest.TestCase):
         self.assertEqual(len(wave['points']),131*36)
         self.assertEqual(wave['session']['source'],'demo')
         self.assertEqual(other.get('/api/studio/record/'+sid).json()['ticks'],131)
+        self.assertEqual(other.get('/api/studio/personal').json()['count'],1)
+        self.assertRegex(sid,r'^play_[a-f0-9]{32}$')
+        self.assertEqual(other.post('/api/sessions/'+sid+'/trash').status_code,200)
+        self.assertEqual(other.get('/api/studio/personal').json()['trash'][0]['sid'],sid)
+        self.assertEqual(send().status_code,409)
+        self.assertTrue(other.post('/api/studio/erase/'+sid,params={'confirm':sid}).json()['erased'])
+        self.assertEqual(send().status_code,409)
+        self.assertEqual(c.get('/api/studio/personal').json()['count'],0)
 
     def test_cloud_workbench_no_implicit_grants_and_session_revocation(self):
         os.environ['ECG_CLOUD_WORKBENCH_LOGIN']='1'

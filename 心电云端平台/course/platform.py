@@ -228,7 +228,9 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         data=checked(item.kind,item.ticks)
         if item.fingerprint!=data['fingerprint']:
             raise HTTPException(409,'模拟信号版本不一致')
-        sid='phone_'+item.id.hex
+        # Studio storage, trash and report links use the shared play_<uuid>
+        # namespace. The phone flag in metadata distinguishes the source.
+        sid='play_'+item.id.hex
         started=datetime.fromtimestamp(item.stamp/1000,timezone.utc).isoformat()
         persist(sid,data,item.planned,report(data,item.ticks),started=started,archived=True,phone=True)
         return dict(session_id=sid,revision=sid)
