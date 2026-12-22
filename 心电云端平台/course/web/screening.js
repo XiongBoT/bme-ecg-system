@@ -15,8 +15,8 @@ export function screening({source,rate,usable,quality,intervals,pairs,changes,cl
   if(pairs>=5)basis.push('可比较的 '+pairs+' 对相邻间隔中，'+changes+' 对相差超过 50 毫秒。波动本身不能确定心律失常。');
   let result,action;
   if(sim){
-    result='模拟信号仅作演示，未进行异位心搏分类。';
-    action='模拟测量无法判断个人健康状况。';
+    result='模拟信号只用于体验测量流程，无法判断个人健康状况。';
+    action='可展开查看波形，也可以换一种信号再试一次。';
   }else{
     const {N,S,V}=classes,total=N+S+V;
     const marks=[];
@@ -41,7 +41,9 @@ export function renderScreening(container,values){
   };
   const details=item('details','');
   details.append(item('summary','判断依据与局限'),item('p',basis));
-  container.replaceChildren(item('strong',title),item('div',summary),item('div',action),details);
+  const next=item('div','');
+  next.append(item('b','下一步'),document.createTextNode(action));
+  container.replaceChildren(item('strong',title),item('div',summary),next,details);
 }
 
 // The confirmation must describe every outgoing field, even with a newer server.

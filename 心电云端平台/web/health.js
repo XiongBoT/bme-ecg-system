@@ -4,7 +4,28 @@ var HealthAssistant=(()=>{
   const settingsKey='ecg-health-preferences-v1', accountKey='ecg-health-account-v1';
   let prefs=core.preferences(), period='month', trend=null, revision=0, pendingCredentials=null;
   let tasks=[], taskBusy=false, startBusy=false, pendingRequest=null, autoReport=null, support=false, timer=null, lastRefresh=0;
-  let deviceRevision=0, devices=[];
+  let deviceRevision=0, devices=[], quickBusy=false;
+  function updateShortcut(){
+    const button=$('quick-sim');
+    if(button)button.textContent='开始模拟 · '+prefs.duration/60+' 分钟';
+  }
+  async function quickStart(code){
+    if(!state.ready || !state.personal || !support || startBusy || quickBusy)return;
+    if(!code || pendingRequest)return openMeasurement(code);
+    const epoch=state.epoch;
+    quickBusy=true;
+    $('quick-sim').disabled=true;
+    try{
+      const payload=await(await api('/api/devices')).json();
+      if(!current(epoch)||$('measurement-dialog').open||!$('live-resume').hidden||!$('studio-root').hidden)return;
+      if(!core.canQuickStart(payload.devices||[],code))return await openMeasurement(code);
+      await submitMeasurement({device_id:code,duration_s:prefs.duration,request_key:crypto.randomUUID(),simulation:'sim'},true);
+    }catch{
+      if(current(epoch))await openMeasurement(code);
+    }finally{
+      if(current(epoch)){quickBusy=false;$('quick-sim').disabled=false;}
+    }
+  }
   try{prefs=core.preferences(JSON.parse(localStorage.getItem(settingsKey)||'{}'));}catch(_){}
   const setText=(id,value)=>{$(id).textContent=value;};
   const save=(key,value)=>{try{if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,JSON.stringify(value));return true;}catch(_){return false;}};
@@ -30,12 +51,12 @@ var HealthAssistant=(()=>{
   }
   function consumeCredentials(){const value=pendingCredentials;pendingCredentials=null;return value;}
   function forget(){save(accountKey,null);pendingCredentials=null;$('username').value='';$('password').value='';$('remember-account').checked=false;$('remember-password').checked=false;if(native)location.href='ecg-credentials://clear';setText('preferences-feedback',native?'已请求清除此手机保存的账号密码。':'已清除记住的账号；浏览器保存的密码请在浏览器密码管理器删除。');}
-  function clear(){revision++;deviceRevision++;devices=[];trend=null;tasks=[];taskBusy=false;startBusy=false;pendingRequest=null;autoReport=null;support=false;pendingCredentials=null;clearInterval(timer);timer=null;$('health-chart').replaceChildren();$('trend-table-body').replaceChildren();$('measurement-tasks').replaceChildren();$('measurement-device').replaceChildren();measurementControls();for(const id of ['trend-total','trend-duration'])setText(id,'—');}
+  function clear(){quickBusy=false;if($('quick-sim'))$('quick-sim').disabled=false;revision++;deviceRevision++;devices=[];trend=null;tasks=[];taskBusy=false;startBusy=false;pendingRequest=null;autoReport=null;support=false;pendingCredentials=null;clearInterval(timer);timer=null;$('health-chart').replaceChildren();$('trend-table-body').replaceChildren();$('measurement-tasks').replaceChildren();$('measurement-device').replaceChildren();measurementControls();for(const id of ['trend-total','trend-duration'])setText(id,'—');}
   async function ready(){
     const epoch=state.epoch;
     try{const response=await fetch('/health',{cache:'no-store'});if(!response.ok)throw new Error('服务状态未读取成功');const health=await response.json();if(!current(epoch))return;support=health.health_assistant_version>=1;}
     catch(_){if(!current(epoch))return;support=false;}
-    measurementControls();clearInterval(timer);
+    measurementControls();updateShortcut();clearInterval(timer);
     setText('health-capability',typeof state!=='undefined' && state.studio?'手机和电脑可同步查看测量进度与报告。模拟与实采分别统计。':support?'选择时长，连接设备，完成一次有记录的测量。':'新版趋势与手机发起测量需要更新云端和采集终端。历史记录仍可查看。');
     if(support)loadTasks();
     timer=setInterval(()=>{if(!current(epoch)||document.hidden)return;if(state.studio||$('measurement-dialog').open)loadTasks();if(Date.now()-lastRefresh>prefs.refreshSeconds*1000){lastRefresh=Date.now();if($('trends-dialog').open)loadTrends();}},3000);
@@ -111,15 +132,25 @@ var HealthAssistant=(()=>{
   async function startMeasurement(event){
     event.preventDefault();if(startBusy||!support)return;const selected=devices.find(d=>d.device_id===$('measurement-device').value);
     if(!$('measurement-confirm').checked||(!pendingRequest&&(!selected||!core.readiness(selected).ready))){setText('measurement-feedback','请先选择可用设备并确认测量准备。');return;}
-    const epoch=state.epoch;startBusy=true;$('measurement-start').disabled=true;
-    pendingRequest=pendingRequest||{device_id:$('measurement-device').value,duration_s:Number($('measurement-duration').value),request_key:crypto.randomUUID(),...(selected?.simulated?{simulation:$('sim-source').value}:{})};measurementControls();
+    return submitMeasurement(pendingRequest||{device_id:$('measurement-device').value,duration_s:Number($('measurement-duration').value),request_key:crypto.randomUUID(),...(selected?.simulated?{simulation:$('sim-source').value}:{})});
+  }
+  async function submitMeasurement(request,quick=false){
+    if(startBusy)return;
+    const epoch=state.epoch;
+    startBusy=true;pendingRequest=request;measurementControls();
     try{const task=await jsonRequest('/api/measurements','POST',{...pendingRequest});if(!current(epoch))return;autoReport=task.id;const kind=pendingRequest.simulation;pendingRequest=null;
       if(kind&&state.personal){
         $('measurement-dialog').close();autoReport=null;
         state.personal.monitor({...task,simulation:kind});
       }
       setText('measurement-feedback','请求已确认。请查看下方终端状态；计时由终端执行。');await loadTasks();}
-    catch(e){if(current(epoch)){const rejected=[400,403,404,409,422].includes(e.status);if(rejected)pendingRequest=null;setText('measurement-feedback',rejected?'请求未接受：'+e.message+'。请检查设备并刷新后重试。':'发起测量未确认：'+e.message+'。请确认原请求；重试保持原设备、时长和请求编号。');}}
+    catch(e){if(current(epoch)){const rejected=[400,403,404,409,422].includes(e.status);if(rejected)pendingRequest=null;
+      if(quick){
+        $('sim-source').value='sim';
+        await openMeasurement(request.device_id);
+        if(!current(epoch))return;
+      }
+      setText('measurement-feedback',rejected?'请求未接受：'+e.message+'。请检查设备并刷新后重试。':'发起测量未确认：'+e.message+'。请确认原请求；重试保持原设备、时长和请求编号。');}}
     finally{if(current(epoch)){startBusy=false;measurementControls();}}
   }
   async function loadTasks(){
@@ -163,11 +194,11 @@ var HealthAssistant=(()=>{
   $('measurement-form').onsubmit=startMeasurement;$('measurement-reload').onclick=loadDevices;
   $('measurement-dialog').addEventListener('close',()=>{deviceRevision++;});
   $('measurement-device').onchange=()=>{if(!pendingRequest)$('measurement-confirm').checked=false;measurementControls();const selected=devices.find(d=>d.device_id===$('measurement-device').value);if(selected&&!pendingRequest)setText('measurement-feedback',core.readiness(selected).hint);};
-  $('preferences-form').onsubmit=event=>{event.preventDefault();prefs=core.preferences({textSize:$('preference-text').value,contrast:$('preference-contrast').value,refreshSeconds:$('preference-refresh').value,duration:$('preference-duration').value});apply();setText('preferences-feedback',save(settingsKey,prefs)?'设置已保存。':'设置已应用，但此设备不允许保存，下次打开将恢复默认。');};
+  $('preferences-form').onsubmit=event=>{event.preventDefault();prefs=core.preferences({textSize:$('preference-text').value,contrast:$('preference-contrast').value,refreshSeconds:$('preference-refresh').value,duration:$('preference-duration').value});apply();updateShortcut();setText('preferences-feedback',save(settingsKey,prefs)?'设置已保存。':'设置已应用，但此设备不允许保存，下次打开将恢复默认。');};
   $('forget-login').onclick=forget;
   $('remember-password').onchange=()=>{if($('remember-password').checked)$('remember-account').checked=true;};
   $('remember-account').onchange=()=>{if(!$('remember-account').checked){$('remember-password').checked=false;save(accountKey,null);if(native)location.href='ecg-credentials://clear';}};
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.ready&&support){loadTasks();if($('measurement-dialog').open)loadDevices();}});
   apply();if(!$('login-panel').hidden)loginShown();if(state.ready)ready();
-  return {clear,ready,openMeasurement,loginShown,loginSuccess,restoreLogin,consumeCredentials,forget,openPreferences};
+  return {clear,ready,openMeasurement,quickStart,updateShortcut,loadTasks,loginShown,loginSuccess,restoreLogin,consumeCredentials,forget,openPreferences};
 })();

@@ -193,6 +193,7 @@ public final class LinkActivity extends Activity {
         });
     }
 
+    private int failedChecks;
     private void ping(boolean manual){
         if(!foreground || activeClient==null || checking)return;
         timer.removeCallbacks(check);
@@ -208,10 +209,11 @@ public final class LinkActivity extends Activity {
                 needsPair=EXPIRED.equals(problem);
                 label.setText(needsPair?"需重新配对":interrupted?"正在重连…":"电脑已连接");
                 label.setTextColor(interrupted?Color.rgb(149,76,14):Color.rgb(8,110,99));
+                failedChecks=problem==null ? 0 : Math.min(4,failedChecks+1);
                 if(foreground){
                     if(recovered)web.evaluateJavascript("window.ecgLinkRestored?.()",null);
                     if(manual || recovered)Toast.makeText(this,problem==null?"电脑已连接":problem,Toast.LENGTH_SHORT).show();
-                    if(!needsPair)timer.postDelayed(check,interrupted?4000:12000);
+                    if(!needsPair)timer.postDelayed(check,interrupted?1000L*failedChecks:12000L);
                 }
             });
         });
@@ -387,7 +389,7 @@ public final class LinkActivity extends Activity {
             } catch(Exception e) {
                 out.put("status",0);
                 runOnUiThread(()->{
-                    if(foreground && channel==sender && !checking && !needsPair && !interrupted){
+                    if(foreground && channel==sender && !needsPair && !interrupted){
                         interrupted=true;
                         label.setText("正在重连…");
                         ping(false);

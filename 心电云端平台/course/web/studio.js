@@ -187,6 +187,9 @@ function reportMode(review){
 $('summary-mode').onclick=()=>reportMode(false);
 $('review-mode').onclick=$('inspect-snippet').onclick=()=>reportMode(true);
 
+$('overview').ontoggle=()=>{
+  if($('overview').open && summary && page==='study')overview();
+};
 function overview(){
   const frames=data.frames.slice(0,limit);
   const n=sampleCount(),size=Math.min(n,1800);
@@ -212,6 +215,8 @@ function overview(){
 
 function openReport(){
   display('study');limit=summary.ticks;
+  $('overview').open=false;
+  if(bridge && (viewing || bridge.live))$('nav').hidden=true;
   for(const el of $('study').children)el.hidden=false;
   $('print').hidden=!!bridge?.paired;
   if(bridge?.journal){
@@ -236,7 +241,7 @@ function openReport(){
   }
   const s=summary,rr=s.stats,beats=s.peaks,real=measured(data),ct=s.counts;
   if(src)$('subtitle').textContent+=' · '+sourceLabel(src)+' · '+src.license;
-  $('summary').innerHTML=item('平均心率',fix(rr.mean_rate_bpm),'bpm',`平滑范围 ${fix(s.low,0)} – ${fix(s.high,0)} bpm`)+
+  $('summary').innerHTML=item('平均心率',fix(rr.mean_rate_bpm),'次/分',`范围 ${fix(s.low,0)} – ${fix(s.high,0)} 次/分`)+
     item('质量通过率',pct(s.quality),'',`通过 ${fix(s.quality*sampleCount()/360)} 秒 · 含预热限制`)+
     item('检出 R 峰',beats.length,'个',`有效 RR 间期 ${rr.intervals} 个`)+
     item('完成模型分类',real?ct.N+ct.S+ct.V:'—',real?'搏':'',real?`N ${ct.N}　S ${ct.S}　V ${ct.V}`:'合成数据不分类');
@@ -247,6 +252,7 @@ function openReport(){
   const report=summary,review=src?report.insight:data.insight;
   const endpoint=src?'summary/'+data.kind+'/'+report.ticks:recordId?'record/'+recordId:null;
   if(insight){
+    ask.hidden=true;
     ask.disabled=false;
     ask.onclick=null;
     const requestLabel='获取 AI 健康建议';
@@ -259,6 +265,7 @@ function openReport(){
         const body=$('insights-text');
         body.replaceChildren();
         insight.classList.toggle('online',result.mode==='AI 辅助解读');
+        if(result.mode==='AI 辅助解读')insight.open=true;
         for(const paragraph of result.text.split('\n\n')){
           const line=document.createElement('span');
           const split=paragraph.indexOf('　');
@@ -294,7 +301,7 @@ function openReport(){
   $('recommendation').textContent=data.interrupted?'服务中断后仅保留已确认的片段。需要完整记录时，请重新发起测量。':
     flat&&!real?'可切换到“合成心电”再测一次，对照平直干扰对可用时长的影响。':
     rr.mean_rate_bpm==null?(data.original?'可重新测量并保持电极接触稳定。':'可选择更长的片段，等待信号稳定后再查看。'):
-    data.insight?'':'可在下方查看信号质量分布，切换到专业分析查看单个心搏。';
+    '';
   if(src){
     const spans=src.afib.map(([a,b])=>a+'–'+b+' 秒').join('、');
     $('recommendation').textContent=spans?'原库人工标注的房颤区间（相对本段起点）为 '+spans+'。N / S / V 是模型逐搏分类，不能用于判断房颤。':
@@ -304,7 +311,11 @@ function openReport(){
   const source=src?'公开回放':!real?'模拟测量':data.origin==='serial'?'本人实采':'历史回放';
   renderScreening(section,{source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
     intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)});
-  if(src)section.querySelector('details').append('公开回放不计入个人趋势及周报。');
+  if(src){
+    section.querySelector('details').append('公开回放不计入个人趋势及周报。');
+    const note=$('recommendation');
+    $('review-content').prepend(note);
+  }else $('comparison').after($('recommendation'));
   const missing=Object.entries(beats.reduce((acc,p)=>{if(p.reason)acc[p.reason]=(acc[p.reason]||0)+1;return acc},{}))
     .map(([reason,count])=>reason+' '+count+' 搏').join('，');
   $('classes').innerHTML=real?`<b>心搏关联</b>　${s.matched} 搏已匹配 · ${beats.length-s.matched} 搏无对应分类 · 模型主动拒绝 ${s.rejected} 搏。分类需要连续上下文和后续心搏，${missing||"记录首尾可能无输出"}。两条路径按 ±50 ms 一对一关联。`:'合成信号不参与模型分类。';
@@ -449,6 +460,17 @@ $('play').onclick=play;
 $('example').onclick=()=>task(()=>{savedId=null;summary=data;playingId=crypto.randomUUID();saved=false;preview=true;stamp='';openReport()});
 $('save').onclick=()=>task(saveReport);
 $('back').onclick=$('again').onclick=()=>viewing?bridge.exit(savedId):task(()=>go('watch'));
+let restoreFold=false;
+window.addEventListener('beforeprint',()=>{
+  if(page!=='study'||$('overview').hidden||$('overview').open)return;
+  restoreFold=true;
+  $('overview').open=true;
+  overview();
+},{signal:life.signal});
+window.addEventListener('afterprint',()=>{
+  if(restoreFold)$('overview').open=false;
+  restoreFold=false;
+},{signal:life.signal});
 $('print').onclick=()=>window.print();
 $('full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{notice('请使用 F11 切换全屏。')}};
 document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'},{signal:life.signal});
@@ -532,7 +554,6 @@ async function monitorMeasurement(taskInfo){
         if(!alive())return;
         finished=true;running=false;viewing=true;saved=true;
         data=summary=record;stamp=new Date(record.stamp).toLocaleString('zh-CN',{hour12:false});
-        $('nav').hidden=false;$('nav').querySelector('[data-page="watch"]').hidden=true;
         openReport();return;
       }
       if(['failed','expired'].includes(info.status)){

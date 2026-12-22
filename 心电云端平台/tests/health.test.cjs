@@ -13,3 +13,15 @@ test('duration series uses minutes and actual records not page lengths',()=>{
   assert.deepEqual(core.series([{duration_s:120,records:7}],'records'),[7]);
 });
 test('local date formatting does not use UTC day conversion',()=>assert.equal(core.day(new Date(2024,1,29,23,59)),'2024-02-29'));
+
+test('quick start defaults to a minute and only uses the bound, ready simulator',()=>{
+  assert.equal(core.preferences().duration,60);
+  assert.equal(core.preferences({duration:180}).duration,180);
+  const device={device_id:'demo',active:true,connection:'online',state:'standby',remote_ready:true,simulated:true};
+  assert.ok(core.canQuickStart([device],'demo'));
+  for(const change of [{simulated:false},{device_id:'other'},{state:'recording'},{remote_ready:false},{active:false}]){
+    assert.equal(core.canQuickStart([{...device,...change}],'demo'),false);
+  }
+  assert.equal(core.canQuickStart([device,{...device,simulated:false}],'demo'),false);
+  assert.equal(core.canQuickStart([],null),false);
+});

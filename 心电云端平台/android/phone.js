@@ -25,6 +25,7 @@ function problem(){ $('notice').textContent='操作未完成，请检查本机�
 window.addEventListener('unhandledrejection',problem);
 function select(name){
   drawer.close();
+  $('more').open=false;
   version++;tab=name;current=null;
   $('notice').textContent='';
   const lifePage=['journal','plans','weekly-report'].includes(name);
@@ -94,12 +95,7 @@ function list(dst,items,trash=false){
   if(!items.length){
     tag(dst,'p',trash?'回收站为空':'暂无记录');
     if(!trash&&!$('reset').hidden)return;
-    if(!trash&&dst===$('records')){
-      const card=tag(dst,'div','','card');
-      tag(card,'h3','从一段公开心电开始');
-      tag(card,'p','可以先查看公开波形和报告，或发起模拟测量，体验提前结束和保存记录。');
-      button(card,'查看首分钟报告',()=>showReport({kind:'afdb',ticks:600}),'link');
-    }
+
   }
   for(const item of items){
     const b=button(dst,catalog.labels[item.kind]+' · '+item.ticks/10+' 秒',()=>trash?restore(item):showReport(item),'card');
@@ -241,14 +237,23 @@ async function showReport(item,clip){
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');
   tag(card,'small',(src?'公开回放':'模拟测量')+' · '+m.seconds+' 秒'+(ticks<item.planned?' · 提前结束':''));
   renderScreening(tag(card,'section','','screening'),{...m,source:src?'公开回放':'模拟测量'});
-  const grid=tag(card,'div','','grid');
-  for(const [label,value] of [['平均心率',(m.rate??'—')+' 次/分'],['有效时长',m.usable.toFixed(1)+' 秒'],['质量通过率',m.quality.toFixed(1)+'%'],['R 峰',m.count+' 个']])
+  if(Number.isFinite(m.rate))tag(card,'p','平均心率 '+Math.round(m.rate)+' 次/分','report-rate');
+  const info=tag(card,'details','','signal-details');
+  tag(info,'summary','查看波形与信号质量');
+  const grid=tag(info,'div','','grid');
+  for(const [label,value] of [['有效时长',m.usable.toFixed(1)+' 秒'],['质量通过率',m.quality.toFixed(1)+'%']])
     tag(tag(grid,'div',label),'strong',value);
-  canvas(card);
-  drawTrack('track',clip.frames.slice(0,ticks),ticks);
-  const seek=tag(card,'input');
+  tag(info,'small','检出 R 峰 '+m.count+' 个');
+  canvas(info);
+  const seek=tag(info,'input');
   seek.type='range';seek.min=Math.min(40,ticks);seek.max=ticks;seek.value=ticks;
-  seek.setAttribute('aria-label','浏览波形');seek.oninput=()=>paint(clip,+seek.value);seek.oninput();
+  seek.setAttribute('aria-label','浏览波形');seek.oninput=()=>paint(clip,+seek.value);
+  info.ontoggle=()=>{
+    if(info.open&&id===version){
+      drawTrack('track',clip.frames.slice(0,ticks),ticks);
+      seek.oninput();
+    }
+  };
   if(src){
     const technical=tag(card,'details');
     tag(technical,'summary','专业分析与来源');
@@ -310,7 +315,9 @@ function discover(){
 }
 $('avatar').onclick=$('mine').onclick=menu;
 drawer.querySelector('button').onclick=()=>drawer.close();
-$('measure').onclick=()=>$('setup').showModal();
+$('measure').onclick=()=>begin('sim',600);
+$('options').onclick=()=>$('setup').showModal();
+document.addEventListener('click',e=>{if(!$('more').contains(e.target))$('more').open=false});
 $('cancel').onclick=()=>$('setup').close();
 $('start').onclick=()=>begin($('signal').value,+$('duration').value);
 $('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=replay;
@@ -336,7 +343,11 @@ window.phoneBusy=()=>!!run||mounting||tab==='live';
 window.ecgLinkedBack=()=>{
   const dialog=document.querySelector('dialog[open]')||shadow.querySelector('dialog[open]');
   if(dialog){dialog.close();return true}
-  const close=shadow.querySelector('.hl-dialog-close');
+  if($('more').open){$('more').open=false;return true}
+  const expanded=screen.querySelector('details[open]')||(!$('life').hidden&&shadow.querySelector('details[open]'));
+  if(expanded){expanded.open=false;return true}
+  if(tab==='home'&&!$('reset').hidden){home();return true}
+  const close=!$('life').hidden&&shadow.querySelector('.hl-dialog-close');
   if(close){close.click();return true}
   if(run||mounting||tab==='live')return 'busy';
   if(!vault||tab==='home')return false;

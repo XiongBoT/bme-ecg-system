@@ -315,3 +315,15 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | PASS · 成品 | 运行 work/127-build.py 与 work/127-apk.py android（构建参数同 1.1.12，复用已核验的 1.1.13 运行环境和单机 JSON）均退出 0。PACK=1 下运行 `node work/127-phone.cjs`、`node work/127-case.cjs` 验证单机、浏览器模拟联测与电脑端，检查原库对照仅在本地专业分析、取消不发请求、确认显示四段解读与独立就医提醒。work/127-deliver.py 检查归档完整、源码与资源一致性以及私有文件标记。交付目录核对 SHA256SUMS，运行 `runtime/python.exe -B -X utf8 -m course --check`。 |
 
 临时脚本和响应只在本机 work 目录。未在新版本实连模拟或实采数据，未覆盖安装至实体手机或系统模拟器。未验证临床有效性或公网部署。
+
+## 2026-12-22 · 1.1.15（18）日常使用与手机返回
+
+| 范围 | 验证记录 |
+|---|---|
+| Red → Green | 心电云端平台运行 `node --test tests/health.test.cjs`，初次退出 1（原默认 180 秒）。心伴前端运行 `node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1 tests/quick-plan.spec.ts`，初次退出 1（未实现 dailyChoices）。修改后完整套件均通过。保留用户已有时长，模拟快捷入口核对唯一、已绑定且就绪的设备。 |
+| PASS · 心伴 | 在 heartlife/frontend 执行 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 与 `node node_modules/vite/bin/vite.js build` 均退出 0。Node 26 首次完整 Vitest 运行因测试环境缺少 localStorage 退出 1，设置 `NODE_OPTIONS=--no-experimental-webstorage` 后执行上述 Vitest 命令去掉文件名，退出 0（最终 63 项）。追加日记测试覆盖恢复草稿、另一端修改后的选择和新会话隔离，`vue-tsc -b --noEmit` 退出 0。 |
+| PASS · 平台 | 在心电云端平台运行 `node --test --test-isolation=none "tests/*.test.cjs"`，首次因旧时长假设、返回测试桩和空列表文案退出 1，修正后退出 0（210 项）。Python 3.12 运行 `python -B -X utf8 -m unittest discover -s tests -p test_coaching.py -v`，分别指定 coaching、platform_studio、course、android_package、personal_cloud、auth 套件，退出 0（共 45 项）。 |
+| PASS · 成品 | 本机 work 目录使用 129-build.py 校验并复用 1.1.14 的 Windows 运行环境，替换变更的应用文件、全部心伴构建资源与说明。129-apk.py 复用已校验的单机 JSON。首次使用 Python 3.9 构建失败，切换 3.12。发现一份临时 APK 使用了公网签名，改用联测签名重建后确认和 1.1.14 证书一致。129-deliver.py 检查归档及包内隐私标记，`runtime/python.exe -B -X utf8 -m course --check` 退出 0。 |
+| PASS · 交互 | 使用成品资源、临时档案及回环服务，设 PACK=1、NODE_PATH 指向心伴前端 node_modules，执行 `node work/129-phone.cjs`、`node work/129-flow.cjs`、`node work/129-case.cjs` 各退出 0。覆盖单机时长与提前结束、日记、打卡、周报、恢复记录、320 像素小屏、双端同步、断线输入保留、跨端草稿冲突、报告直达和专业分析返回。多个测试服务、模拟器和打包并行时，公开 105 回放有一次 JSON 编码内存不足，关闭额外测试进程后单独重跑通过。模型回复沿用上版 105 已获授权的文本，未再次调用外部 API。 |
+| PASS · Android 15 | 只读测试 AVD ECG_API35，ADB 覆盖安装 1.1.14 → 1.1.15（18）。本机 emu129single.py 验证单机创建、测量、返回保护与保存。更新最终 APK 后用 emu129pc.py 和 emu129link.py 验证手动配对及登录。首次在采到信号前立即结束，显示“已取消，尚未采集”，没有报告。emu129retry.py 等待有效采样后提前结束，报告和返回通过。emu129recover.py 验证飞行模式恢复与列表入口，退出 0。 |
+| 未验证 | 本版未在实体手机上安装，未测试实体相机、真实硬件采集、临床有效性和公网部署。日记草稿只在当前登录的内存中暂存。 |

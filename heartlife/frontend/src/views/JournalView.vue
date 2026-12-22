@@ -1,8 +1,13 @@
+<script lang="ts">
+// One store per embedded session. Drafts never enter browser storage or another account.
+const sessionDrafts = new WeakMap<object, Map<string, {base:string, text:string}>>()
+</script>
+
 <script setup lang="ts">
 import { completeHabit } from '../utils/quickPlan'
 import { dayFromLink } from '../utils/ecgEntry'
 import { useRoute } from 'vue-router'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import {
   CalendarCheck,
   Check,
@@ -77,6 +82,45 @@ const errorMessage = ref('')
 const statusMessage = ref('')
 
 let latestLoadSeq = 0
+let loadedDay = ''
+let baseline = ''
+const drafts = sessionDrafts.get(auth) ?? new Map<string, {base:string, text:string}>()
+if (embedded) sessionDrafts.set(auth, drafts)
+const conflict = ref(false)
+const loaded = ref(false)
+function snapshot() {
+  return JSON.stringify([sleepInput.value, activityInput.value, moodInput.value,
+    selectedTags.value, customTagInput.value, noteInput.value])
+}
+function stash() {
+  if (!embedded || !loadedDay || conflict.value) return
+  const text = snapshot()
+  if (baseline === text) drafts.delete(loadedDay)
+  else drafts.set(loadedDay, {base:baseline, text})
+}
+function restoreDraft() {
+  const draft = drafts.get(loadedDay)
+  if (!draft) return
+  const [sleep, activity, mood, tags, custom, note] = JSON.parse(draft.text)
+  sleepInput.value = sleep
+  activityInput.value = activity
+  moodInput.value = mood
+  selectedTags.value = tags
+  customTagInput.value = custom
+  noteInput.value = note
+  extrasOpen.value = !!(tags.length || custom || note)
+  conflict.value = false
+  statusMessage.value = '已恢复本次登录的草稿，点保存后生效'
+}
+function discardDraft() {
+  drafts.delete(loadedDay)
+  conflict.value = false
+}
+onBeforeUnmount(() => {
+  stash()
+  latestLoadSeq++
+  loadedDay = ''
+})
 
 function entryDate(e: JournalEntry): string {
   return e.date || e.local_date || ''
@@ -151,6 +195,9 @@ function applyEntryToForm(entry: JournalEntry | null) {
 }
 
 async function loadMonthAndDate(targetDate: string) {
+  loadedDay = ''
+  loaded.value = false
+  conflict.value = false
   const seq = ++latestLoadSeq
   loading.value = true
   errorMessage.value = ''
@@ -187,6 +234,14 @@ async function loadMonthAndDate(targetDate: string) {
         }
       }
     }
+    loadedDay = targetDate
+    customTagInput.value = ''
+    baseline = snapshot()
+    loaded.value = true
+    const draft = drafts.get(targetDate)
+    if (draft?.text === baseline) discardDraft()
+    else if (draft?.base === baseline) restoreDraft()
+    else if (draft) conflict.value = true
   } catch (err) {
     if (seq !== latestLoadSeq) return
     errorMessage.value = err instanceof ApiClientError ? err.message : '暂时无法加载记录，请重试'
@@ -224,7 +279,7 @@ function toggleMood(val: MoodValue) {
 }
 
 async function handleSave() {
-  if (loading.value || saving.value || !selectedDate.value) return
+  if (!loaded.value || conflict.value || loading.value || saving.value || !selectedDate.value) return
   errorMessage.value = ''
   statusMessage.value = ''
 
@@ -248,14 +303,20 @@ async function handleSave() {
       symptom_tags: selectedTags.value,
       note: noteInput.value.trim() === '' ? null : noteInput.value.trim(),
     }
-    const saved = await api.put<JournalEntry>(`/me/journals/${selectedDate.value}`, payload)
+    const day = selectedDate.value
+    const submitted = snapshot()
+    const saved = await api.put<JournalEntry>(`/me/journals/${day}`, payload)
+    if (drafts.get(day)?.text === submitted) drafts.delete(day)
+    if (loadedDay !== day) return
+    discardDraft()
     applyEntryToForm(saved || { ...payload, local_date: selectedDate.value, recorded: true })
+    baseline = snapshot()
     statusMessage.value = '已保存当日生活健康记录'
     if(selectedDate.value===todayStr.value) {
       try{await completeHabit('quick-journal',selectedDate.value)}
-      catch{statusMessage.value+='，计划打卡请在首页确认'}
+      catch{statusMessage.value+='，计划打卡请在计划页确认'}
     }
-    await loadMonthAndDate(selectedDate.value)
+    if (loadedDay === day) await loadMonthAndDate(day)
   } catch (err) {
     // Preserve all user form inputs on failure
     errorMessage.value =
@@ -274,7 +335,10 @@ async function confirmDelete() {
   errorMessage.value = ''
   statusMessage.value = ''
   try {
-    await api.delete(`/me/journals/${selectedDate.value}`)
+    const day = selectedDate.value
+    await api.delete(`/me/journals/${day}`)
+    drafts.delete(day)
+    if (loadedDay !== day) return
     deleteConfirmOpen.value = false
     applyEntryToForm(null)
     statusMessage.value = '已删除当日记录，该日期已恢复为尚未记录'
@@ -287,6 +351,9 @@ async function confirmDelete() {
 }
 
 watch(selectedDate, (nextDate) => {
+  stash()
+  loadedDay = ''
+  customTagInput.value = ''
   statusMessage.value = ''
   deleteConfirmOpen.value = false
   applyEntryToForm(null)
@@ -408,8 +475,16 @@ onMounted(() => {
     </section>
 
     <!-- Structured Single-Page Journal Form -->
+    <button v-if="!loading && !loaded" type="button" class="btn btn-soft" @click="loadMonthAndDate(selectedDate)">重新加载日记</button>
+    <div v-if="conflict" class="hl-card stack-sm" role="alert">
+      <p>这天的记录已更新。下方是最新内容，恢复草稿后仍需手动保存。</p>
+      <div class="row-wrap">
+        <button type="button" class="btn btn-soft" @click="restoreDraft">恢复草稿</button>
+        <button type="button" class="btn btn-ghost" @click="discardDraft">保留最新记录</button>
+      </div>
+    </div>
     <form @submit.prevent="handleSave">
-      <fieldset class="hl-card stack journal-fields" :disabled="loading || saving || !selectedDate">
+      <fieldset class="hl-card stack journal-fields" :disabled="loading || saving || !selectedDate || !loaded || conflict">
       <div class="row-between">
         <h2 class="section-title tabular">{{ selectedDate }} 记录内容</h2>
         <HlBadge :variant="currentRecorded ? 'brand' : 'neutral'">
@@ -437,7 +512,11 @@ onMounted(() => {
             :value="sleepInput"
             @input="sleepInput = ($event.target as HTMLInputElement).value"
           />
-          <div v-if="!embedded" class="row-wrap" aria-label="常用睡眠时长快捷填入">
+          <div v-if="embedded" class="row-wrap" aria-label="睡眠快捷填入">
+            <button v-for="h in [6,7,8]" :key="h" type="button" class="btn btn-sm btn-soft"
+              @click="sleepInput=String(h*60)">{{ h }}小时</button>
+          </div>
+          <div v-else class="row-wrap" aria-label="常用睡眠时长快捷填入">
             <button
               v-for="chip in SLEEP_QUICK_CHIPS"
               :key="chip.value"
@@ -478,7 +557,11 @@ onMounted(() => {
             :value="activityInput"
             @input="activityInput = ($event.target as HTMLInputElement).value"
           />
-          <div v-if="!embedded" class="row-wrap" aria-label="常用活动时长快捷填入">
+          <div v-if="embedded" class="row-wrap" aria-label="活动快捷填入">
+            <button v-for="m in [15,30,60]" :key="m" type="button" class="btn btn-sm btn-soft"
+              @click="activityInput=String(m)">{{ m }}分</button>
+          </div>
+          <div v-else class="row-wrap" aria-label="常用活动时长快捷填入">
             <button
               v-for="chip in ACTIVITY_QUICK_CHIPS"
               :key="chip.value"

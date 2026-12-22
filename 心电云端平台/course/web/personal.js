@@ -8,16 +8,28 @@ export function personal({$,api,openStudio,reloadList,current}){
     seen=task.id;
     openStudio(null,task);
   };
+  function showActions(){
+    const quick=$('quick-sim'), normal=$('health-measure-open');
+    normal.hidden=!!active;
+    if(!quick)return;
+    const code=data?.device?.code||'';
+    quick.hidden=!!active||!code;
+    quick.dataset.device=code;
+    normal.classList.toggle('primary',!code);
+    normal.classList.toggle('secondary',!!code);
+    normal.textContent=code?'设置':'发起测量';
+    normal.setAttribute('aria-label',code?'测量设置，选择设备、时长或信号':'发起测量');
+  }
   function sync(tasks){
     if(!current())return;
     const next=tasks.find(t=>t.simulation&&['queued','accepted','recording','uploading'].includes(t.status));
     if(active&&!next)refresh();
     active=next;
     $('live-resume').hidden=!active;
-    $('health-measure-open').hidden=!!active;
+    showActions();
     $('device-measure').textContent=active?'查看同步波形':'发起测量';
     if(active)$('live-resume').textContent='查看同步波形 · '+active.duration_s/60+' 分钟';
-    if(active&&new URLSearchParams(location.search).get('from')!=='heartlife'&&active.id!==seen&&window.innerWidth>=900&&!document.hidden&&!document.querySelector('dialog[open]')&&
+    if(active&&new URLSearchParams(location.search).get('from')!=='heartlife'&&active.id!==seen&&(!window.UnifiedHealth?.active()||$('workspace-shell').dataset.section==='records')&&window.innerWidth>=900&&!document.hidden&&!document.querySelector('dialog[open]')&&
        !$('workspace-shell').hidden&&!document.querySelector('input:focus,textarea:focus,select:focus'))monitor(active);
   }
   listen('live-resume',()=>monitor(active));
@@ -92,7 +104,7 @@ export function personal({$,api,openStudio,reloadList,current}){
       $('virtual-state').textContent=data.device?(data.device.pending?'10 条合成记录待认领':'已绑定 · 自动保存'):'无需硬件，绑定后可模拟测量、认领历史记录和查看趋势。';
       $('virtual-manage').textContent=data.device?'设备管理':'绑定模拟设备';
       $('device-binding').textContent=data.device?'管理模拟设备':'绑定模拟设备';
-      $('health-measure-open').hidden=!!active;
+      showActions();
       $('studio-storage').textContent='存储 · '+fmt(data.total);
       if(dialog.open)actions();
     }catch(e){

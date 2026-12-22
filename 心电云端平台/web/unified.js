@@ -215,8 +215,16 @@ window.UnifiedHealth = (() => {
     const tools=shell.querySelector('.more-tools>div');
     tools.prepend(by('open-studio'),by('virtual-manage'),by('trash-shortcut'));
     by('studio-storage').hidden=true;
-    by('health-measure-open').after(by('live-resume'));
-    by('health-trends-open').after(shell.querySelector('.more-tools'));
+    const quick=action('',()=>window.HealthAssistant.quickStart(quick.dataset.device),'button primary');
+    quick.id='quick-sim';quick.hidden=true;
+    by('health-measure-open').before(quick,by('live-resume'));
+    window.HealthAssistant.updateShortcut();
+    by('health-trends-open').textContent='查看趋势';
+    const more=shell.querySelector('.more-tools');
+    by('health-trends-open').after(more);
+    tools.prepend(by('health-trends-open'));
+    tools.addEventListener('click',e=>{if(e.target.closest('button'))more.open=false});
+    document.addEventListener('click',e=>{if(!more.contains(e.target))more.open=false});
     by('filters-toggle').textContent='筛选';
     const clear=action('清除筛选',()=>by('reset-filters').click());
     clear.id='health-clear';clear.hidden=true;
@@ -273,6 +281,9 @@ window.UnifiedHealth = (() => {
     by('study-record').textContent='测量报告与解读';
     by('preview-report').textContent='打印预览';
     by('health-home-title').textContent='心电测量';
+    by('quick-sim').hidden=true;
+    by('quick-sim').dataset.device='';
+    by('health-measure-open').textContent='发起测量';
     by('account-heartlife-group').hidden=false;
     mark('records');
   }

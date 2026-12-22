@@ -452,7 +452,11 @@ $('password-form').onsubmit=async event=>{
 if(typeof window!=='undefined' && typeof location!=='undefined' && location.hostname==='workbench.invalid'){
   window.ecgLinkRestored=()=>{
     if(awaitingComputer)return void initialize();
-    if(state.ready)return void refresh();
+    if(state.ready){
+      void refresh();
+      void window.HealthAssistant?.loadTasks();
+      return;
+    }
     if(!$('login-panel').hidden)connectionStatus();
   };
 }
