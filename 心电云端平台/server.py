@@ -966,6 +966,9 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
 
     if cloud_workspace:
         from course.platform import add_studio
+        if os.getenv('ECG_CLOUD_WORKBENCH_LOGIN') == '1':
+            from course.companion import install_cloud_workbench
+            install_cloud_workbench(app)
         add_studio(app, connect, identity.get, lock, chunk_path, find_session, read_rows, now,
                    allow_private_example=False)
     elif studio:

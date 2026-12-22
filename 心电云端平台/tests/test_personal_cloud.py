@@ -13,6 +13,30 @@ from server import create_app
 
 
 class PersonalCloudTests(unittest.TestCase):
+    def test_cloud_workbench_no_implicit_grants_and_session_revocation(self):
+        os.environ['ECG_CLOUD_WORKBENCH_LOGIN']='1'
+        with self.assertRaises(RuntimeError):
+            create_app(self.data)
+        key=uuid4().hex
+        os.environ.update(ECG_HEARTLIFE_URL='https://cloud.example/heartlife/',
+                          ECG_HEARTLIFE_CLIENT_SECRET=key)
+        with patch('course.companion.install_assets'):
+            app=create_app(self.data)
+        c=self.login(app)
+        self.assertTrue(c.get('/api/auth/config').json()['unified_cloud'])
+        self.assertEqual(c.post('/api/heartlife/open',json={}).status_code,403)
+        self.assertFalse(c.get('/api/heartlife/link').json()['linked'])
+        ticket=c.post('/api/heartlife/open',json={'login_only':True}).raise_for_status().json()
+        path='/api/heartlife/workbench-session'
+        self.assertEqual(c.post(path,json=ticket).status_code,401)
+        c.headers['X-HeartLife-Key']=key
+        profile=c.post(path,json=ticket).raise_for_status().json()
+        self.assertTrue(profile['profile_only'])
+        self.assertIsNone(profile['code'])
+        self.assertEqual(c.post(path,json=ticket).status_code,401)
+        c.post('/api/auth/logout').raise_for_status()
+        self.assertEqual(c.post(path,json={'lease':profile['lease']}).status_code,401)
+
     def test_cloud_ai_is_opt_in_and_consent_is_single_use(self):
         with patch.dict(os.environ,ECG_AI_CHAT_URL='https://example.test/chat/completions',
                         ECG_AI_MODEL='mock',ECG_AI_KEY='fixture',ECG_CLOUD_AI_ENABLED='0'), \

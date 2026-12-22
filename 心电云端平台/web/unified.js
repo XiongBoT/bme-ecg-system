@@ -208,6 +208,11 @@ window.UnifiedHealth = (() => {
     by('heartlife-entry').hidden=true;
     group.replaceChildren(by('heartlife-entry'),action('个人资料与家庭',()=>open('/me')),action('私人周报',()=>open('/weekly-report')),
       action('消息',()=>open('/notifications')),item('设备与绑定','virtual-manage'),item('存储与回收','studio-storage'));
+    if(state.unifiedCloud){
+      const link=element('a','button secondary','关联独立心伴账号');
+      link.href='/heartlife-connect';
+      group.append(link);
+    }
     strip.querySelector('.account-grid').prepend(group);
     drawer.append(close,strip);
     drawer.addEventListener('click',e=>{

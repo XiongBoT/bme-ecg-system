@@ -54,8 +54,8 @@ class EcgClient:
             raise AppError(502, "ECG_INVALID_RESPONSE", "心电服务返回内容异常") from exc
 
     def workbench_session(self, **payload) -> dict:
-        if self.settings.app_env != 'course':
-            raise AppError(403, 'LOCAL_ONLY', '仅本机工作台可用')
+        if not self.settings.workbench_login_enabled:
+            raise AppError(403, 'LOCAL_ONLY', '工作台快捷登录未开启')
         response = self._request('POST', '/api/heartlife/workbench-session', json=payload)
         if response.status_code != 200:
             raise AppError(401, 'SESSION_EXPIRED', '请从工作台重新进入心伴')

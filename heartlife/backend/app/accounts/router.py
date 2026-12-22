@@ -95,6 +95,8 @@ def enter_workbench(payload: dict, request: Request, response: Response,
 
     upstream = EcgClient(settings)
     info = upstream.workbench_session(ticket=payload.get('ticket'))
+    if settings.app_env != 'course' and info.get('code'):
+        raise AppError(403, 'LOGIN_UNAVAILABLE', '快捷登录不能修改原有关联')
     uid = info['profile']
     # This reserved account namespace cannot be registered with a password.
     name = '@workbench-' + uid

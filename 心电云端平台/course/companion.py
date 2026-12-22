@@ -78,6 +78,34 @@ def install_phone_routes(app, port, *, cloud=False):
                           methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
 
 
+def install_assets(app, root):
+    assets = root/'frontend'/'dist'/'assets'
+    html = (assets.parent/'index.html').read_text(encoding='utf8')
+    files = {Path(name).suffix: name for name in re.findall(
+        r'(?:src|href)="/(?:heartlife/)?assets/(index-[A-Za-z0-9_-]+\.(?:css|js))"', html)}
+
+    @app.get('/life-assets/{name}', include_in_schema=False)
+    def lifestyle_asset(name: str):
+        if name not in ('app.js', 'app.css') or Path(name).suffix not in files:
+            raise HTTPException(404)
+        return FileResponse(assets/files[Path(name).suffix],
+                            media_type='text/css' if name.endswith('css') else 'application/javascript')
+
+
+def install_cloud_workbench(app):
+    bridge = app.state.heartlife
+    if not bridge.enabled or not bridge.public_url.endswith('/heartlife'):
+        raise RuntimeError('云端工作台需要完整的 HTTPS 心伴集成配置')
+    install_assets(app, Path(__file__).resolve().parents[2]/'heartlife')
+    port = int(os.environ.get('ECG_HEARTLIFE_PORT', '8010'))
+    if not 1024 <= port <= 65535:
+        raise RuntimeError('心伴回环端口无效')
+    install_phone_routes(app, port, cloud=True)
+    bridge.local_login = True
+    bridge.cloud_login = True
+    app.state.unified_cloud = True
+
+
 @contextmanager
 def companion(app, port, *, cloud=False):
     if cloud and (os.getenv('ECG_PERSONAL_WORKSPACE') != '1' or os.getenv('ECG_DEPLOYMENT') != 'cloud'
@@ -98,18 +126,7 @@ def companion(app, port, *, cloud=False):
             if not line.isdecimal() or not 1024 <= int(line) <= 65535:
                 raise RuntimeError('心伴启动失败，请检查运行环境与本机数据目录')
             install_phone_routes(app, int(line), cloud=cloud)
-            assets = root/'frontend'/'dist'/'assets'
-            html = (assets.parent/'index.html').read_text(encoding='utf8')
-            files = {Path(name).suffix: name for name in re.findall(
-                r'(?:src|href)="/(?:heartlife/)?assets/(index-[A-Za-z0-9_-]+\.(?:css|js))"', html)}
-
-            @app.get('/life-assets/{name}', include_in_schema=False)
-            def lifestyle_asset(name: str):
-                if name not in ('app.js', 'app.css') or Path(name).suffix not in files:
-                    raise HTTPException(404)
-                return FileResponse(assets/files[Path(name).suffix],
-                                    media_type='text/css' if name.endswith('css') else 'application/javascript')
-
+            install_assets(app, root)
             bridge = app.state.heartlife
             bridge.url = '/heartlife/' if cloud else 'http://localhost:'+line
             bridge.secret = secret

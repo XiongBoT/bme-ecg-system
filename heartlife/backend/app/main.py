@@ -100,6 +100,7 @@ def create_app(
             "ecg_external_url": s.ecg_external_url,
             "ecg_integration_enabled": s.is_ecg_integration_enabled,
             "demo_mode": s.demo_mode,
+            **({"workbench_login_enabled": True} if s.workbench_login_enabled else {}),
         }
 
     app.include_router(system_router)

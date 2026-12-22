@@ -27,6 +27,7 @@ const actionBusy = ref(false)
 const error = ref('')
 const summaryError = ref('')
 const notice = ref('')
+const windowEmbedded = !!window.healthShell
 async function loginConsent(allowed:boolean) {
   if(allowed&&!window.confirm('允许使用已关联的工作台账号登录本人的心伴个人空间，含私人日记和周报？解除关联后权限自动失效。'))return
   try{
@@ -298,7 +299,7 @@ onBeforeUnmount(() => {
           </div>
           <button type="button" class="btn btn-secondary" :disabled="actionBusy" @click="revokeDialog = true">解除关联</button>
         </div>
-          <div v-if="auth.localWorkbench && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
+          <div v-if="(auth.localWorkbench || auth.publicConfig.workbench_login_enabled) && !windowEmbedded && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
             <button class="btn btn-soft" @click="loginConsent(true)">允许工作台快捷登录</button>
             <button class="btn btn-ghost" @click="loginConsent(false)">关闭快捷登录</button>
           </div>
