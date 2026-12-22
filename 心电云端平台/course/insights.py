@@ -99,7 +99,9 @@ def coaching(info, kind, consent=False, target=None):
     config = configuration()
     metrics = dict(source=source, seconds=seconds, usable_seconds=usable,
                    quality_percent=round(quality*100), mean_bpm=round(rate))
-    extra = dict(provider=None, hint='可在电脑端运行“配置AI解读.cmd”启用在线解读。')
+    hint = ('云端未启用在线解读，当前使用本地规则。' if os.getenv('ECG_DEPLOYMENT') == 'cloud'
+            else '可在电脑端运行“配置AI解读.cmd”启用在线解读。')
+    extra = dict(provider=None, hint=hint)
     if config:
         url, model, _ = config
         binding = hashlib.sha256(json.dumps([url, model, metrics]).encode()).hexdigest()

@@ -45,7 +45,7 @@ function showLogin(message='') {
 let companionRevision=0;
 async function refreshCompanion(){
   if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl)return;
-  if(state.localStudio){
+  if(state.localStudio||state.unifiedCloud){
     window.UnifiedHealth?.start();
     return;
   }
@@ -104,7 +104,7 @@ function enterWorkspace(payload) {
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
     const companion=$('companion-start');
-    companion.hidden=state.localStudio||!state.heartlifeUrl;
+    companion.hidden=state.localStudio||state.unifiedCloud||!state.heartlifeUrl;
     if(state.heartlifeUrl){
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';
@@ -399,7 +399,8 @@ async function initialize() {
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
     $('login-pair').hidden=$('pair-phone').hidden;
     if(config.self_register||state.studio)configureStudio(Boolean(config.self_register));
-    state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
+    state.unifiedCloud=Boolean(config.personal_workspace&&config.unified_cloud);
+    state.heartlifeUrl=state.unifiedCloud?location.origin:typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {
       state.token='';sessionStorage.removeItem('ecg-token');
       try {const payload=await (await api('/api/auth/me')).json();if(generation===initializeGeneration&&epoch===state.epoch)enterWorkspace(payload);}

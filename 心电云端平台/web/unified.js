@@ -72,6 +72,9 @@ window.UnifiedHealth = (() => {
     by('life-host').hidden=true;
   }
   async function request(url, init={}){
+    if(state.unifiedCloud && typeof url==='string' && url.startsWith('/heartlife/api/v1/')){
+      url=url.slice('/heartlife'.length);
+    }
     if(!active() || typeof url!=='string'||!url.startsWith('/api/v1/')) throw Error('请求已过期');
     const before=epoch;
     const headers=new Headers(init.headers);

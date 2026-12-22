@@ -13,6 +13,21 @@ from server import create_app
 
 
 class PersonalCloudTests(unittest.TestCase):
+    def test_cloud_companion_requires_secure_authenticated_session(self):
+        from course.companion import install_phone_routes
+        app=create_app(self.data)
+        install_phone_routes(app, 12345, cloud=True)
+        self.assertNotIn('/api/v1/{path}', {r.path for r in app.routes if hasattr(r,'path')})
+        with TestClient(app,base_url='https://cloud.example') as c:
+            self.assertEqual(c.get('/api/life-ui/me').status_code,401)
+            csrf=c.post('/api/auth/login',json=self.creds).json()['csrf_token']
+            self.assertEqual(c.get('/api/life-ui/me').status_code,403)
+            c.headers['X-CSRF-Token']=csrf
+            self.assertEqual(c.post('/api/life-ui/auth/login',json={}).status_code,403)
+            self.assertEqual(c.get('/api/v1/me').status_code,404)
+            c.base_url='http://cloud.example'
+            self.assertIn(c.get('/api/life-ui/me').status_code,(401,403))
+
     def setUp(self):
         folder=tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
