@@ -34,14 +34,15 @@ function notice(value) { text('notice', value); $('notice').hidden = !value; }
 function connectionStatus(problem=null) {
   const banner=$('connection-banner');if(!banner)return;
   banner.hidden=!problem;
+  $('connection-retry').hidden=problem?.kind==='paired'&&problem.transportDown;
   text('connection-title',problem?.title || '服务已连接');text('connection-message',problem?.message || '');
   text('service',problem?'● '+problem.title:'● 服务已连接');
   $('service').classList.toggle('off',!!problem);
 }
 function connectionProblem(error,status=0){
   if(typeof location!=='undefined' && location.hostname==='workbench.invalid' && status!==401){
-    return {kind:'paired',title:status>=500?'电脑服务暂不可用':'正在重新连接电脑',
-      message:'请保持电脑联测窗口开启，确认手机与电脑在同一网络。若已重启服务，请在连接管理中断开并重新扫码。'};
+    return {kind:'paired',transportDown:!status,title:status>=500?'电脑服务暂不可用':'电脑连接中断',
+      message:'查看顶部「连接管理」。若电脑服务已重启，请断开后重新扫码。'};
   }
   return ECGConnection.describeFailure(error,status,typeof navigator==='undefined'||navigator.onLine!==false);
 }
@@ -103,8 +104,11 @@ function renderList() {
   const parent = $('sessions'); parent.replaceChildren(); text('session-count', state.total);
   if (!state.sessions.length) {
     const p=document.createElement('p'); p.className='empty-hint';
-    const filtered = Object.entries(state.filters).some(([k,v]) => v && !(k === 'trashed' && v === 'false'));
-    p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' : state.studio?'绑定模拟设备后发起测量，或选择波形回放。结果自动归入当前账号。':'还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
+    const filtered = Object.entries(state.filters).some(([k,v]) => v && k !== 'trashed');
+    p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' :
+      state.filters.trashed === 'true' ? '回收站为空。移入这里的记录可在清理前恢复。' :
+      state.studio ? '还没有测量记录。点「发起测量」开始，结束后报告会保存在这里。' :
+      '还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
     parent.append(p); return;
   }
   let previousDay='';
@@ -151,7 +155,7 @@ async function refresh() {
   } catch(error) {
     if(epoch!==state.epoch || listEpoch!==state.listEpoch) return;
     text('service','● 连接中断'); $('service').classList.add('off');
-    notice(error.message + '。已显示的数据保留，请检查服务或访问设置。');
+    notice(error.connection?.kind==='paired'?'':error.message + '。已显示的数据保留，请检查服务或访问设置。');
     experience('listFailed');
   } finally {if(state.busy===busy) state.busy=false;}
 }

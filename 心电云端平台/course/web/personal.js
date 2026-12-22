@@ -95,7 +95,14 @@ export function personal({$,api,openStudio,reloadList,current}){
       $('health-measure-open').hidden=!!active;
       $('studio-storage').textContent='存储 · '+fmt(data.total);
       if(dialog.open)actions();
-    }catch(e){if(current()&&ticket===revision){feedback.textContent=e.message;$('virtual-state').textContent=e.message;$('personal-strip').hidden=false;}}
+    }catch(e){
+      if(!current()||ticket!==revision)return;
+      if(e.connection?.kind==='paired'){
+        if(dialog.open)feedback.textContent='设备状态暂未更新。';
+        return;
+      }
+      feedback.textContent=e.message;$('virtual-state').textContent=e.message;$('personal-strip').hidden=false;
+    }
   }
   async function mutate(path,message){
     if(busy)return;

@@ -32,6 +32,42 @@ function harness() {
     loadMobile(){vm.runInContext(fs.readFileSync(path.join(root,'mobile.js'),'utf8'),context);},
     loadExperience(){vm.runInContext(fs.readFileSync(path.join(root,'experience.js'),'utf8'),context);}};
 }
+test('local help starts at the title and explains self-registration instead of managed enrollment',()=>{
+  const h=harness();h.loadMobile();h.loadExperience();h.state.localStudio=true;
+  h.element('help-dialog').scrollTop=120;
+  h.element('my-help').click();
+  assert.equal(h.element('help-dialog').scrollTop,0);
+  assert.equal(h.element('help-local').hidden,false);
+  assert.equal(h.element('help-managed').hidden,true);
+  assert.match(fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8'),/id="help-local"[^>]*>[^]*?注册并登录/);
+  h.state.localStudio=false;h.element('my-help').click();
+  assert.equal(h.element('help-local').hidden,true);
+  assert.equal(h.element('help-managed').hidden,false);
+});
+test('paired connection failures keep one explanation and defer reconnection state to Android',async()=>{
+  const h=harness();h.context.location.hostname='workbench.invalid';
+  h.state.ready=true;
+  h.context.fetch=async()=>{throw new Error('offline')};
+  await h.context.refresh();
+  assert.equal(h.element('connection-banner').hidden,false);
+  assert.doesNotMatch(h.element('connection-title').textContent,/正在重新连接/);
+  assert.match(h.element('connection-message').textContent,/连接管理/);
+  assert.equal(h.element('notice').hidden,true);
+  assert.equal(h.element('connection-retry').hidden,true);
+  h.context.connectionStatus(h.context.connectionProblem(null,503));
+  assert.equal(h.element('connection-retry').hidden,false);
+});
+test('local empty history distinguishes trash from first measurement without assuming a missing device',()=>{
+  const h=harness();
+  Object.assign(h.state,{studio:true,filters:{},sessions:[],total:0});
+  const hint=()=>{h.context.renderList();return h.element('sessions').children[0].textContent};
+  assert.match(hint(),/发起测量/);
+  assert.doesNotMatch(hint(),/绑定模拟设备后/);
+  h.state.filters={trashed:'true'};
+  assert.match(hint(),/回收站/);
+  h.state.filters.q='name';
+  assert.match(hint(),/筛选/);
+});
 test('merged health workspace preserves task and admin navigation with account permissions',()=>{
   const h=harness();h.context.refresh=()=>{};h.context.location.search='?record=linked-record';
   h.context.enterWorkspace({user:{id:'admin',is_admin:true}});

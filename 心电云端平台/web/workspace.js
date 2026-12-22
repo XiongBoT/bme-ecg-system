@@ -555,7 +555,9 @@ function configureStudio(registration){
   $('login-help').hidden=true;
   if(state.localStudio)$('login-download').hidden=true;
   $('local-register').hidden=false;
-  text('signup-note','首次使用请填写账号和密码，再点击注册并登录。账号限 3–32 位，使用字母或数字开头，可含横线和下划线，密码至少 5 位。'+(state.localStudio?'本机账号与云端账号分开保存。':'实物设备由管理员授权。'));
+  text('signup-note',state.localStudio?
+    '账号 3–32 位，以字母或数字开头，可含横线和下划线。密码至少 5 位。本机与云端账号独立。':
+    '首次使用请填写账号和密码，再点击注册并登录。账号限 3–32 位，使用字母或数字开头，可含横线和下划线，密码至少 5 位。实物设备由管理员授权。');
   $('local-register').onclick=async()=>{
     if(!$('login-form').reportValidity())return;
     const epoch=state.epoch;

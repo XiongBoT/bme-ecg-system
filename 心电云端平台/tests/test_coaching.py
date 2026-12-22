@@ -31,6 +31,9 @@ class CoachingTests(unittest.TestCase):
         info = dict(ticks=600, quality=.98, stats=dict(mean_rate_bpm=72))
         with patch('course.insights.configuration', return_value=(*PRESET, 'private-token')), patch('course.insights.HTTPSConnection') as client:
             local = coaching(info, 'sim')
+            self.assertNotIn('平均心率', local['text'])
+            self.assertNotIn('秒', local['text'])
+            self.assertIn('不提供诊断', local['text'])
             self.assertEqual(local['provider'], 'api.deepseek.com')
             self.assertEqual(local['model'], 'deepseek-flash')
             self.assertNotIn('private-token', json.dumps(local))

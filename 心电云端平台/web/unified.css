@@ -222,3 +222,22 @@
   :host .hl-shell .hl-profile-hero h1{overflow-wrap:anywhere}
   :host .hl-shell .hl-profile-hero .row-wrap .btn{padding-inline:8px}
 }
+
+/* Keep both account actions above the fold in the compact workbench. */
+@media (max-width:720px) {
+  body.local-studio #login-panel{padding:14px;min-height:100svh}
+  body.local-studio #login-form{padding:20px;border-radius:18px;display:flex;flex-direction:column}
+  body.local-studio #login-form .brandmark{float:none;width:36px;height:36px;margin:0 0 8px;border-radius:11px}
+  body.local-studio #login-form .eyebrow{display:none}
+  body.local-studio #login-form h1{font-size:22px;line-height:1.35;margin:0 0 4px}
+  body.local-studio #login-form #account-source{margin:0 0 3px;line-height:1.55}
+  body.local-studio #login-form>label{margin:12px 0 5px}
+  body.local-studio #login-form :is(#username,#password,.button){min-height:44px;padding:9px 12px}
+  body.local-studio #login-error:empty{display:none}
+  body.local-studio #login-form #login-submit{margin:16px 0 0}
+  body.local-studio #login-form #signup-note{order:1;text-align:left;line-height:1.55;margin:12px 0 0}
+}
+@media (max-width:720px) and (max-height:540px) {
+  body.local-studio #login-form .brandmark{display:none}
+  body.local-studio #login-form{padding:14px 18px}
+}
