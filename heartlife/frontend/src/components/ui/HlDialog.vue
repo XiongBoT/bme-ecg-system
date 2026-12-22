@@ -28,7 +28,7 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-const isTestEnv = import.meta.env.MODE === 'test'
+const isTestEnv = import.meta.env.MODE === 'test' || !!window.healthShell
 
 function handleOpenChange(val: boolean) {
   emit('update:open', val)

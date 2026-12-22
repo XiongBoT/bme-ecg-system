@@ -33,6 +33,8 @@ OPERATION = re.compile(r'^[a-f0-9]{32}$')
 TOKEN = re.compile(r'^[A-Za-z0-9_-]{32,128}$')
 MACHINE_ROUTES = frozenset({
     ('POST', '/api/heartlife/exchange'),
+    ('POST', '/api/heartlife/workbench-session'),
+    ('POST', '/api/heartlife/login-consent'),
     ('GET', '/api/heartlife/summary'),
     ('GET', '/api/heartlife/devices'),
     ('GET', '/api/heartlife/measurements'),
@@ -81,6 +83,11 @@ class ExchangeInput(BaseModel):
 class CodeInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     measurement_allowed: StrictBool = False
+
+
+class OpenInput(CodeInput):
+    login_only: StrictBool = False
+    replace_subject: str | None = Field(default=None, min_length=1, max_length=96)
 
 
 def envelope(grant, **data):
@@ -221,6 +228,10 @@ class HeartLifeBridge:
             CREATE TABLE IF NOT EXISTS heartlife_exchange_attempts(
                 bucket TEXT PRIMARY KEY, started_at REAL NOT NULL, attempts INTEGER NOT NULL);
             ''')
+            if 'replaces_hash' not in {row['name'] for row in db.execute('PRAGMA table_info(heartlife_codes)')}:
+                db.execute('ALTER TABLE heartlife_codes ADD COLUMN replaces_hash TEXT')
+            if 'login_allowed' not in {row['name'] for row in db.execute('PRAGMA table_info(heartlife_grants)')}:
+                db.execute('ALTER TABLE heartlife_grants ADD COLUMN login_allowed INTEGER NOT NULL DEFAULT 0')
             if 'operation_id' not in {row['name'] for row in db.execute('PRAGMA table_info(heartlife_grants)')}:
                 db.execute("ALTER TABLE heartlife_grants ADD COLUMN operation_id TEXT NOT NULL DEFAULT ''")
             for table in ('heartlife_codes', 'heartlife_grants'):
@@ -298,13 +309,135 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
             raise HTTPException(401, '账号已停用')
         return row
 
+    # Only the local launcher enables this exchange. Browser tickets are
+    # single-use. The lease stays server-side and follows the issuing session.
+    import threading
+    handoffs = {}
+    leases = {}
+    guard = threading.Lock()
+
+    def profile(owner):
+        return digest('workbench-profile:' + owner)[:32]
+
+    def require_local():
+        if not getattr(bridge, 'local_login', False):
+            raise HTTPException(403, '仅本机一体版支持此入口')
+        bridge.require_enabled()
+
+    @app.post('/api/heartlife/login-consent')
+    def login_consent(request: Request, payload: dict):
+        require_local()
+        allowed = payload.get('allowed')
+        if type(allowed) is not bool:
+            raise HTTPException(422)
+        with closing(connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            grant = bridge.require_grant(request,db)
+            db.execute('UPDATE heartlife_grants SET login_allowed=? WHERE token_hash=?',
+                       (int(allowed),grant['token_hash']))
+        return {'allowed':allowed}
+
+    @app.post('/api/heartlife/open')
+    def open_profile(payload: OpenInput):
+        require_local()
+        with closing(connect()) as db:
+            who = user(db)
+            grant = db.execute('SELECT subject_id,login_allowed,operation_id,token_hash FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
+                               (who['id'], time.time())).fetchone()
+            own = profile(who['id'])
+            independent = bool(grant and not grant['login_allowed'] and grant['subject_id'] != own)
+            if payload.replace_subject is not None:
+                if payload.login_only or not independent or grant['subject_id'] != payload.replace_subject:
+                    raise HTTPException(409, '授权状态已变化，请重新查看')
+                # Keep the previous grant active until the intended profile redeems
+                # the ticket. A failed or abandoned handoff must not disconnect it.
+                code = secrets.token_urlsafe(24)
+                now = time.time()
+                with db:
+                    db.execute('DELETE FROM heartlife_codes WHERE owner_id=?', (who['id'],))
+                    db.execute('''INSERT INTO heartlife_codes(code_hash,owner_id,created_at,expires_at,
+                        measurement_allowed,replaces_hash) VALUES(?,?,?,?,?,?)''',
+                        (digest(code), who['id'], now, now+CODE_TTL, int(payload.measurement_allowed), grant['token_hash']))
+            elif independent and not payload.login_only:
+                raise HTTPException(409, '请在我的页面确认切换心电授权')
+        # Login never creates a summary grant or displaces an independent link.
+        profile_only = payload.login_only and (not grant or independent)
+        if payload.replace_subject is None:
+            code = None if grant or profile_only else make_code(payload)['code']
+        if code:
+            grant = None
+        subject = own if profile_only or not grant else grant['subject_id']
+        raw = secrets.token_urlsafe(32)
+        with guard:
+            now = time.time()
+            for store in (handoffs, leases):
+                for key in [key for key, row in store.items() if row[0] <= now]:
+                    del store[key]
+            handoffs[digest(raw)] = (now + 45, who['id'], identity.get()['csrf_token'], code,
+                                     subject, grant['operation_id'] if grant else None, profile_only)
+        return {'ticket':raw}
+
+    @app.post('/api/heartlife/workbench-session')
+    def profile_session(request: Request, payload: dict):
+        require_local()
+        bridge.require_client(request)
+        ticket = payload.get('ticket')
+        value = ticket or payload.get('lease')
+        if not isinstance(value, str) or not TOKEN.fullmatch(value):
+            raise HTTPException(401)
+        with guard:
+            item = handoffs.pop(digest(value), None) if ticket else leases.get(digest(value))
+        if not item or item[0] <= time.time():
+            raise HTTPException(401)
+        _, owner, csrf, code, subject, operation, profile_only = item
+        with closing(connect()) as db:
+            row = db.execute("""SELECT u.username,s.expires FROM users u JOIN browser_sessions s ON s.user_id=u.id
+                WHERE u.id=? AND u.active=1 AND s.csrf=? AND s.expires>?""", (owner,csrf,time.time())).fetchone()
+            if not row:
+                raise HTTPException(401)
+            if profile_only:
+                current = db.execute("SELECT subject_id,operation_id,login_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?",
+                                     (owner,time.time())).fetchone()
+                if (subject != profile(owner) or (current and (current['login_allowed'] or current['subject_id'] == subject))
+                        or (current['operation_id'] if current else None) != operation):
+                    raise HTTPException(401)
+            elif code is None and not db.execute("""SELECT 1 FROM heartlife_grants
+                    WHERE owner_id=? AND subject_id=? AND expires_at>? AND (login_allowed=1 OR subject_id=?)
+                    AND (? IS NULL OR operation_id=?)""",
+                    (owner,subject,time.time(),profile(owner),operation,operation)).fetchone():
+                raise HTTPException(401)
+        if not ticket:
+            return {'profile':subject, 'profile_only':profile_only, 'independent':bool(profile_only and operation)}
+        lease = secrets.token_urlsafe(32)
+        with guard:
+            leases[digest(lease)] = (row['expires'], owner, csrf, None, subject, operation, profile_only)
+        return dict(profile=subject, profile_only=profile_only, existing=subject!=profile(owner), operation=operation, nickname=row['username'], code=code, lease=lease)
+
+    @app.get('/api/studio/my-week')
+    def personal_week(week_start: date, timezone: str = Query(min_length=1, max_length=64)):
+        """The local account reads its own records. No grant or profile ID is accepted."""
+        require_local()
+        with closing(connect()) as db:
+            db.execute('BEGIN')
+            owner = user(db)['id']
+            try:
+                today = datetime.now(ZoneInfo(timezone)).date()
+            except (ValueError, ZoneInfoNotFoundError):
+                raise HTTPException(422, '时区无效')
+            if week_start.weekday() or week_start > today:
+                raise HTTPException(422, '请选择本周或以往周一')
+            return weekly_summary(db, owner, week_start.isoformat(), timezone,
+                                  min(7, (today - week_start).days + 1))
+
     @app.get('/api/heartlife/link')
     def link_status():
         with closing(connect()) as db:
             who = user(db)
-            row = db.execute('SELECT subject_id,expires_at,measurement_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
+            row = db.execute('SELECT subject_id,expires_at,measurement_allowed,login_allowed FROM heartlife_grants WHERE owner_id=? AND expires_at>?',
                              (who['id'], time.time())).fetchone()
             return dict(enabled=bridge.enabled, heartlife_url=bridge.public_url, linked=bool(row),
+                        local_login=bool(getattr(bridge,'local_login',False) and
+                                         (not row or row['login_allowed'] or row['subject_id']==profile(who['id']))),
                         subject_id=row['subject_id'] if row else None, expires_at=row['expires_at'] if row else None,
                         measurement_allowed=bool(row and row['measurement_allowed']))
 
@@ -340,12 +473,24 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
         with closing(connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             now = time.time()
-            row = db.execute('''SELECT c.owner_id,c.measurement_allowed,u.username FROM heartlife_codes c
+            row = db.execute('''SELECT c.owner_id,c.measurement_allowed,c.replaces_hash,u.username FROM heartlife_codes c
                 JOIN users u ON u.id=c.owner_id WHERE code_hash=? AND expires_at>? AND u.active=1''',
                              (digest(payload.code), now)).fetchone()
             if row is None:
                 raise HTTPException(401, '绑定码无效、已使用或已过期，请重新生成')
             db.execute('DELETE FROM heartlife_grants WHERE expires_at<=?', (now,))
+            replacement = {}
+            if row['replaces_hash']:
+                require_local()
+                previous = db.execute('SELECT operation_id FROM heartlife_grants WHERE owner_id=? AND token_hash=?',
+                                      (row['owner_id'], row['replaces_hash'])).fetchone()
+                if not previous:
+                    raise HTTPException(409, '授权已变化')
+                replacement['replaced_operation'] = previous['operation_id']
+                if payload.subject_id != profile(row['owner_id']) or db.execute(
+                        'DELETE FROM heartlife_grants WHERE owner_id=? AND token_hash=? AND login_allowed=0',
+                        (row['owner_id'], row['replaces_hash'])).rowcount != 1:
+                    raise HTTPException(409, '授权状态已变化，请重新查看')
             if db.execute('SELECT 1 FROM heartlife_grants WHERE owner_id=? OR subject_id=?',
                           (row['owner_id'], payload.subject_id)).fetchone():
                 raise HTTPException(409, '账号已有心伴关联，请先解除旧关联')
@@ -355,7 +500,7 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
                         payload.operation_id, row['measurement_allowed']))
             db.execute('DELETE FROM heartlife_codes WHERE code_hash=?', (digest(payload.code),))
         return dict(grant_token=raw, ecg_user_id=row['owner_id'], ecg_username=row['username'], expires_at=now+GRANT_TTL,
-                    measurement_allowed=bool(row['measurement_allowed']))
+                    measurement_allowed=bool(row['measurement_allowed']), **replacement)
 
     @app.get('/api/heartlife/summary')
     def summary(request: Request, period: Literal['day', 'month', 'year'],

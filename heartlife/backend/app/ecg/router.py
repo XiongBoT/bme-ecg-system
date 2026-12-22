@@ -24,9 +24,28 @@ router = APIRouter(prefix="/me/ecg", tags=["ecg"], dependencies=[Depends(no_stor
 
 
 @router.get("/link")
-def get_link(user: User = Depends(get_current_user), db: Session = Depends(get_db),
+def get_link(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db),
              settings: Settings = Depends(get_settings), clock: Clock = Depends(get_clock)) -> dict:
+    if getattr(request.state, 'profile_only', False):
+        return dict(enabled=settings.is_ecg_integration_enabled, linked=False, independent=request.state.independent,
+                    ecg_url=settings.ecg_external_url, ecg_username=None, expires_at=None,
+                    revocation_pending=False, measurement_allowed=False)
     return service.link_status(db, user.id, settings, clock)
+
+
+@router.post("/login-consent")
+def login_consent(payload: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                  settings: Settings = Depends(get_settings), upstream: EcgClient = Depends(get_ecg_client)):
+    from app.db.models import EcgLink
+    link = db.get(EcgLink, user.id)
+    if (settings.app_env != 'course' or user.roles != 'member' or user.account.startswith('@workbench-')
+            or not link or link.state != 'active' or type(payload.get('allowed')) is not bool):
+        raise AppError(403, 'LOGIN_UNAVAILABLE', '只支持已关联的本机个人账号')
+    response = upstream._request('POST','/api/heartlife/login-consent',subject=user.id,token=link.grant_token,
+                                 json={'allowed':payload['allowed']})
+    if response.status_code != 200:
+        raise AppError(403, 'LOGIN_UNAVAILABLE', '授权状态已变化，请刷新')
+    return {'allowed':payload['allowed']}
 
 
 @router.post("/link")
@@ -34,6 +53,8 @@ def create_link(payload: LinkRequest, user: User = Depends(get_current_user),
                 db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
                 clock: Clock = Depends(get_clock), upstream: EcgClient = Depends(get_ecg_client),
                 limiter: LoginRateLimiter = Depends(get_rate_limiter)) -> dict:
+    if user.account.startswith('@workbench-'):
+        raise AppError(403, 'LOCAL_ONLY', '请从工作台授权本人心电账号')
     key = "ecg-link:" + user.id
     if not limiter.check_allowed(key, clock):
         raise AppError(429, "ECG_RATE_LIMITED", "绑定尝试较多，请稍后再试")

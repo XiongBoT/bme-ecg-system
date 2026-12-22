@@ -380,51 +380,7 @@ def seed_demo_data(settings: Settings, *, classroom: bool = False) -> dict[str, 
                     )
                 )
 
-        # Synthetic P1 Behavioral Challenges
-        challenges_spec = [
-            (
-                "sleep-7d",
-                "7 日规律睡眠记录",
-                "连续或累计 7 天在健康日记中记录本人睡眠时长，培养作息觉察。",
-                "journal_sleep",
-                7,
-                "规律作息记录者",
-            ),
-            (
-                "knowledge-7d",
-                "7 日心脏健康科普共读",
-                "累计 7 天阅读已审核健康百科文章，温和积累科学常识。",
-                "read_article",
-                7,
-                "理性健康学习者",
-            ),
-            (
-                "habit-7d",
-                "7 日自定微习惯打卡",
-                "按个人节奏累计 7 天完成任意一项自定健康计划打卡。",
-                "plan_checkin",
-                7,
-                "微习惯践行者",
-            ),
-        ]
-        for slug, title, desc, rtype, tdays, badge in challenges_spec:
-            ch = db.scalar(select(Challenge).where(Challenge.slug == slug))
-            if ch is None:
-                db.add(
-                    Challenge(
-                        slug=slug,
-                        title=title,
-                        description=desc,
-                        rule_type=rtype,
-                        target_days=tdays,
-                        start_date=today - timedelta(days=14),
-                        end_date=today + timedelta(days=60),
-                        badge_title=badge,
-                        active=True,
-                        is_demo=True,
-                        created_at=now,
-                    )
-                )
+        seed_challenges(db, today, now)
 
         db.commit()
 
@@ -434,3 +390,51 @@ def seed_demo_data(settings: Settings, *, classroom: bool = False) -> dict[str, 
             "posts": len(db.scalars(select(Post)).all()),
             "challenges": len(db.scalars(select(Challenge)).all()),
         }
+
+
+def seed_challenges(db, today, now):
+    # Synthetic P1 Behavioral Challenges
+    challenges_spec = [
+        (
+            "sleep-7d",
+            "7 日规律睡眠记录",
+            "连续或累计 7 天在健康日记中记录本人睡眠时长，培养作息觉察。",
+            "journal_sleep",
+            7,
+            "规律作息记录者",
+        ),
+        (
+            "knowledge-7d",
+            "7 日心脏健康科普共读",
+            "累计 7 天阅读健康百科文章，温和积累科学常识。",
+            "read_article",
+            7,
+            "理性健康学习者",
+        ),
+        (
+            "habit-7d",
+            "7 日自定微习惯打卡",
+            "按个人节奏累计 7 天完成任意一项自定健康计划打卡。",
+            "plan_checkin",
+            7,
+            "微习惯践行者",
+        ),
+    ]
+    for slug, title, desc, rtype, tdays, badge in challenges_spec:
+        ch = db.scalar(select(Challenge).where(Challenge.slug == slug))
+        if ch is None:
+            db.add(
+                Challenge(
+                    slug=slug,
+                    title=title,
+                    description=desc,
+                    rule_type=rtype,
+                    target_days=tdays,
+                    start_date=today - timedelta(days=14),
+                    end_date=today + timedelta(days=60),
+                    badge_title=badge,
+                    active=True,
+                    is_demo=True,
+                    created_at=now,
+                )
+            )

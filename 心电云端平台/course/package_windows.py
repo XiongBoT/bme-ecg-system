@@ -1,4 +1,4 @@
-"""Assemble an isolated, synthetic-only course demo from the active Windows environment."""
+"""Assemble an isolated, course demo with optional verified PhysioNet excerpts from the active Windows environment."""
 import argparse
 from pathlib import Path
 import re
@@ -69,7 +69,38 @@ def include_companion(out, env, tracked):
                     "assert PasswordHasher().hash('test'); import httpx"],cwd=out,check=True)
 
 
-def build(out, heartlife_env=None):
+def copy_public_ecg(out):
+    if __package__:
+        from .public_ecg import PUBLIC
+    else:
+        from public_ecg import PUBLIC
+    data = out / 'work' / 'physionet_sources'
+    data.mkdir(parents=True, exist_ok=False)
+    files = {}
+    for clip in PUBLIC.values():
+        path = data / (clip.record + '.dat')
+        path.write_bytes(clip.read())
+        files[path] = clip
+    shutil.copyfile(ROOT/'docs/公开心电来源.md', out/'公开心电来源.md')
+    return files
+
+
+def check_distribution(out, public_files):
+    runtime = out / 'runtime'
+    for path, clip in public_files.items():
+        if path.is_symlink():
+            raise ValueError('公开片段不能为链接')
+        clip.check(path.read_bytes())
+    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
+    permitted = {runtime/'Lib/codex-rejected-cas.pem', out/'heartlife/lib/certifi/cacert.pem', *public_files}
+    for path in out.rglob('*'):
+        if path.is_file() and path not in permitted and (
+                path.suffix.lower() in restricted or path.name.lower().startswith('.env')
+                or path.name.lower().endswith(('-wal','-shm','-journal'))):
+            raise ValueError('发现不应分发的文件，请检查打包目录')
+
+
+def build(out, heartlife_env=None, public_ecg=False):
     if sys.platform != 'win32' or sys.prefix == sys.base_prefix:
         raise RuntimeError('使用已安装课程依赖的 Windows 虚拟环境运行')
     out.mkdir(parents=True, exist_ok=False)
@@ -152,26 +183,26 @@ def build(out, heartlife_env=None):
         include_companion(out, heartlife_env, tracked)
         launchers = [('启动心电健康助手','--heartlife'),('启动手机联测','--share --heartlife'),
                      ('仅心电工作台',''),('离线备用','--offline')]
-        intro = ('心伴联测版 · 先完整解压到本地文件夹。\n'
-                 '推荐双击“启动心电健康助手.cmd”。手机一起看波形时改用“启动手机联测.cmd”，不要同时运行两个入口。\n'
-                 '① 电脑登录工作台并绑定模拟设备。点“连接心伴”，勾选摘要授权和测量授权，生成并复制一次性绑定码。\n'
-                 '② 点“打开心伴”，单独注册或登录心伴账号（密码至少 8 位，昵称选填）。粘贴绑定码，确认本人关联。\n'
-                 '③ 在心伴的“我的心电记录”选择模拟终端、平直干扰实验、1 分钟，点“开始测量”。\n'
-                 '④ 点“查看波形或提前结束”，约 30 秒结束。报告上点“返回心伴”，查看质量摘要、写当天日记。保存后点“当天心电记录”，可从“我的周报”核对生活记录和实采统计。\n'
-                 '⑤ 配对手机登录同一个电脑工作台账号，点“心伴日记与测量”，再登录同一心伴账号。安卓首页的心伴入口连接公网服务，不能读取本机日记。\n'
-                 '关闭命令窗口后重新启动请从新页面进入，旧网址会失效。心伴日记存放在 %LOCALAPPDATA%\\HeartLife-1226。请使用独立账号。\n\n')
+        intro = ('一体版 · 心电、日记、计划、发现、我的共用一次登录。\n'
+                 '心电页直接查看模拟记录。点“更多”可管理设备、打开回收站或回放公开数据。\n'
+                 '点头像或从左侧向右滑打开个人菜单。私人周报只统计本人的实采心电。\n'
+                 '从测量报告点“当天日记”记录生活，点“当天心电记录”查看对应日期的记录。\n\n')
     for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',
             encoding='ascii',newline='\r\n')
+    public_files = copy_public_ecg(out) if public_ecg else {}
+    if public_files:
+        intro = ('公开回放请双击“离线备用.cmd”，或登录后点“更多 → 波形回放”。在数据来源中切换数据库。'
+                 '本包包含二十四段公开心电，来源与许可见“公开心电来源.md”。不写入个人记录。\n\n' + intro)
     (out/'使用说明.txt').write_text(intro +
         '心电健康助手　|　电脑与手机共用一个工作台\n\n'
         '完整解压 Windows 压缩包。以下启动方式选一种即可。运行期间请保留命令窗口，退出时按 Ctrl+C。\n'
         '仅在电脑使用时，双击“启动心电健康助手.cmd”。\n'
         '手机和电脑联测时，只运行“启动手机联测.cmd”。手机和电脑连接同一可信网络。若有多个地址，选择手机所在网段。\n'
-        '手机安装配套 ecg-linked.apk，用本地扫码工具复制电脑二维码的全部文字，在心电助手联测中粘贴，点“连电脑”，核对地址和指纹。\n'
+        '手机安装配套 ecg-linked.apk，点“扫码连接电脑”，核对地址和指纹再确认。无相机权限时可用“手动配对”。\n'
         '切回电脑工作台，先在一端用用户名和密码注册，另一端登录同一账号。联测账号与公网账号分开。二维码仅本次启动有效，请勿分享或投屏。\n'
-        '若无法连接，请检查同网段、网络隔离和 Windows 专用网络的应用访问权限。也可在电脑普通与隐私窗口分别登录演示。\n'
+        '短时断网恢复后自动检查连接，也可在“连接管理”中重连，保留当前页面。若无法连接，请检查同网段、网络隔离和 Windows 专用网络的应用访问权限。也可在电脑普通与隐私窗口分别登录演示。\n'
         '绑定模拟设备，可选择认领 10 条模拟记录。点“发起测量”，选中模拟终端，选择 1、3 或 5 分钟，确认并开始。另一端点“查看同步波形”。\n'
         '任一端可提前结束。请等待记录保存后再关闭服务。联测依赖电脑服务运行，重启后需重新配对。\n'
         '先看个人摘要中的可用时长、信号状态和波形片段。切到专业分析，可定位心搏、查看滤波各阶段。我的记录支持复看和导出。\n'
@@ -180,7 +211,7 @@ def build(out, heartlife_env=None):
         '云端启用后，可在云端工作台的“云端归档”中生成一次性连接码，5 分钟内粘贴到电脑工作台的“云端归档”，核对接收账号并确认。请勿投屏连接码。\n'
         '默认仅归档新模拟测量，历史测量需主动勾选。断网会自动重试，服务重启或登录过期后需重新授权。同一接收账号重连后会继续待传记录。两端的删除互不影响。\n'
         '若服务意外退出，重新启动后只保留上次确认的片段。手机暂时断网时电脑继续计时，可重新进入测量查看。\n'
-        '模拟记录不进入个人实采趋势或心电周报。合成信号不做心搏分类，本包不能用于诊断。真实案例、账号和设备密钥均未打包。离线备用不共享账号。\n'
+        '模拟记录不进入个人实采趋势或心电周报。合成信号不做心搏分类，本包不能用于诊断。私人记录、账号和设备密钥均未打包。离线备用不共享账号。\n'
         '本机数据库位于 %LOCALAPPDATA%\\ECG-Workbench-1226。请勿在共享电脑上保留私人记录。\n',
         encoding='utf-8-sig')
     subprocess.run([runtime/'python.exe','-B','-X','utf8','-m','course','--check'],cwd=out,check=True)
@@ -189,11 +220,7 @@ def build(out, heartlife_env=None):
                     "ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); "
                     "d=tempfile.TemporaryDirectory(); p=Pair('127.0.0.1',12345,d.name); "
                     "assert '<svg' in qr_svg(p.code); d.cleanup()"],cwd=out,check=True)
-    restricted = {'.pem','.db','.sqlite','.sqlite3','.pfx','.p12','.jks','.keystore','.key','.csv','.env','.dat','.hea','.atr','.log'}
-    if any((p.suffix.lower() in restricted or p.name.lower().startswith('.env')
-            or p.name.lower().endswith(('-wal','-shm','-journal'))) and p!=runtime/'Lib'/distrust.name and p!=out/'heartlife/lib/certifi/cacert.pem'
-           for p in out.rglob('*') if p.is_file()):
-        raise ValueError('发现不应分发的文件，请检查打包目录')
+    check_distribution(out, public_files)
     if Path(str(out)+'.zip').exists(): raise FileExistsError(out)
     print(shutil.make_archive(str(out),'zip',root_dir=out))
 
@@ -202,5 +229,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('destination',type=Path)
     parser.add_argument('--heartlife-env',type=Path,help='心伴专用 Python 3.12 虚拟环境')
+    parser.add_argument('--public-ecg', action='store_true', help='仅附带 SHA-256 固定的二十四段 PhysioNet 公开心电')
     args=parser.parse_args()
-    build(args.destination.resolve(),args.heartlife_env)
+    build(args.destination.resolve(),args.heartlife_env,args.public_ecg)

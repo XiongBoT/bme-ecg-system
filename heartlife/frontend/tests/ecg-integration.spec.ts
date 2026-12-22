@@ -57,6 +57,26 @@ describe('HeartLife ECG account integration', () => {
   })
   afterEach(() => { wrappers.splice(0).forEach((w) => w.unmount()); vi.restoreAllMocks() })
 
+  it('marks only the returned report in a multiple-record day', async () => {
+    const old = location.href
+    const sid = 'play_' + 'b'.repeat(32)
+    history.replaceState(null, '', '/ecg?demo=1#summary-' + sid)
+    try {
+      const data = summary()
+      data.demo_available = true
+      data.demo_records = ['play_' + 'a'.repeat(32), sid].map(session_id => ({
+        session_id, started_utc: '2026-11-26T08:00:00Z', duration_s: 30, quality: 0.85,
+        simulation: 'flat', interrupted: false, hr_mean: null,
+      }))
+      vi.spyOn(globalThis, 'fetch').mockImplementation(input => Promise.resolve(json(String(input).includes('/summary') ? data : linked)))
+      const wrapper = await render()
+      expect(wrapper.findAll('.ecg-returned')).toHaveLength(1)
+      expect(wrapper.get('.ecg-returned').attributes('id')).toBe('summary-' + sid)
+    } finally {
+      history.replaceState(null, '', old)
+    }
+  })
+
   it('keeps the independent ECG entry when integration is disabled', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(json({ ...unlinked, enabled: false }))
     const wrapper = await render()

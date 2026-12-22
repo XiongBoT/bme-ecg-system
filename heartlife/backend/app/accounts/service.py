@@ -106,9 +106,12 @@ def authenticate_and_create_session(
         raise AppError(401, "INVALID_CREDENTIALS", "账号或密码错误")
 
     rate_limiter.reset(rl_key)
+    return issue_session(db, user, settings, clock)
 
+
+def issue_session(db: Session, user: User, settings: Settings, clock: Clock, *, workbench=False) -> tuple[User, str, str]:
     now = clock.now()
-    raw_session = generate_token(32)
+    raw_session = ('wb_' if workbench else '') + generate_token(32)
     csrf_token = generate_token(24)
     sess = UserSession(
         id_hash=hash_token(raw_session),

@@ -59,6 +59,10 @@ final class LinkClient {
         Reply(int status,String body,String user) {this.status=status;this.body=body;this.user=user;}
     }
 
+    int probe() throws Exception {
+        return send("/health","GET","","").status;
+    }
+
     Reply send(String path,String method,String body,String csrf) throws Exception {
         URI uri=new URI(path);
         if (uri.isAbsolute() || uri.getRawAuthority()!=null || uri.getFragment()!=null
@@ -68,8 +72,9 @@ final class LinkClient {
         HttpsURLConnection conn=(HttpsURLConnection)new URL("https://"+address+path).openConnection(Proxy.NO_PROXY);
         try {
             conn.setSSLSocketFactory(sockets);
-            conn.setConnectTimeout(6500);
-            conn.setReadTimeout(60000);
+            boolean checking=path.equals("/health");
+            conn.setConnectTimeout(checking?3000:5000);
+            conn.setReadTimeout(checking?4000:60000);
             conn.setUseCaches(false);
             conn.setInstanceFollowRedirects(false);
             conn.setRequestMethod(method);
@@ -91,7 +96,7 @@ final class LinkClient {
             String value=conn.getHeaderField("Set-Cookie");
             if (path.equals("/api/auth/login") && status==200 && value!=null) cookie=value.split(";",2)[0];
             if (path.equals("/api/auth/logout")) cookie=null;
-            if (path.equals("/api/v1/auth/login") && status==200 && value!=null && value.startsWith("hl_session="))
+            if ((path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/workbench")) && status==200 && value!=null && value.startsWith("hl_session="))
                 companionCookie=value.split(";",2)[0];
             if (path.equals("/api/v1/auth/logout")) companionCookie=null;
             ByteArrayOutputStream data=new ByteArrayOutputStream();

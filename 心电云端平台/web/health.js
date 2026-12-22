@@ -79,7 +79,7 @@ var HealthAssistant=(()=>{
       $('sim-source-label').hidden=!simulated;
       $('sim-source').disabled=locked;
       setText('measurement-confirm-label',simulated?'确认使用合成信号，结果不计入实采统计。':'我已在设备旁，电极已贴好，本次记录归入我的账号。');
-      setText('measure-instructions',simulated?'服务端计时。登录同一账号即可同步波形，任一端均可提前结束。':'贴好电极，确认采集终端已连接。测量时保持静止。');
+      setText('measure-instructions',simulated?'手机和电脑同步显示，任一端均可提前结束。':'贴好电极，确认采集终端已连接。测量时保持静止。');
     }
     $('measurement-start').disabled=startBusy||!support||(!pendingRequest&&(!selected||!core.readiness(selected).ready));
     $('measurement-start').textContent=pendingRequest?'确认原测量请求':'开始测量';

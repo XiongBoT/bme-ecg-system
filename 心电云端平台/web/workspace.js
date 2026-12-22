@@ -1,5 +1,6 @@
 'use strict';
 function clearAccount() {
+  window.UnifiedHealth?.reset();
   if(state.studio){closeStudio();state.personal?.destroy();state.personal=null;$('personal-strip').hidden=true}
   if(typeof AccountApplications!=='undefined')AccountApplications.clear();
   if(typeof HealthAssistant!=='undefined')HealthAssistant.clear();
@@ -13,6 +14,7 @@ function clearAccount() {
   state.ready=false; state.user=null; state.csrf=''; state.sessions=[]; state.selected=null;
   $('nav-tasks').hidden=$('account-admin-group').hidden=$('account-work-group').hidden=$('account-security-group').hidden=true;
   $('account-heartlife-group').hidden=true;$('heartlife-entry').removeAttribute('href');
+  $('heartlife-entry').onclick=$('companion-start').onclick=null;
   text('nav-username','');text('account-role','');
   state.wave=null; state.analysis=null; state.analyzing=null; state.views.clear(); state.page=0;
   state.busy=false; state.total=0; state.filters={}; state.analysisKey=''; state.tableKey=''; state.listKey='';
@@ -30,6 +32,7 @@ function clearAccount() {
   $('input-summary').hidden=true; $('beats-panel').hidden=true; $('marker-legend').hidden=true;
   $('skip-reasons').replaceChildren(); $('chart').width=$('chart').width;
   $('record-form').reset(); $('new-user-form').reset(); $('password-form').reset(); renderDevice(null); notice('');
+  $('trash-shortcut').textContent='回收站';
   $('filters').reset(); experience('clear'); for(const dialog of document.querySelectorAll('dialog[open]')) dialog.close();
   draw();
 }
@@ -41,17 +44,42 @@ function showLogin(message='') {
 }
 let companionRevision=0;
 async function refreshCompanion(){
-  if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl||document.hidden)return;
+  if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl)return;
+  if(state.localStudio){
+    window.UnifiedHealth?.start();
+    return;
+  }
+  if(document.hidden)return;
   const epoch=state.epoch,revision=++companionRevision;
   try{
     const link=await (await api('/api/heartlife/link')).json();
     if(epoch!==state.epoch||revision!==companionRevision||!state.ready)return;
     const entry=$('companion-start');
     entry.href=link.linked?state.heartlifeUrl.replace(/\/$/,'')+'/ecg':'/heartlife-connect';
-    entry.textContent=link.linked?'心伴日记与测量':'连接心伴';
+    entry.textContent=link.local_login?'我的心伴':link.linked?'心伴日记与测量':'连接心伴';
+    entry.onclick=link.local_login?async event=>{
+      event.preventDefault();
+      if(!link.linked){
+        const panel=$('join-companion');
+        $('join-allow').checked=false;
+        panel.showModal();
+        return;
+      }
+      await openCompanion(false);
+    }:null;
   }catch{ /* The authorization page remains usable while offline. */ }
 }
 
+async function openCompanion(allow){
+  const epoch=state.epoch;
+  try{
+    const result=await (await api('/api/heartlife/open',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(allow===undefined?{login_only:true}:{measurement_allowed:allow})})).json();
+    if(epoch!==state.epoch||!state.ready)return;
+    location.assign(state.heartlifeUrl.replace(/\/$/,'')+'/#workspace='+result.ticket);
+  }catch(e){notice(e.message)}
+}
+$('join-profile').onclick=()=>{$('join-companion').close();void openCompanion($('join-allow').checked)};
 function enterWorkspace(payload) {
   clearAccount(); state.user=payload?.user || null; state.csrf=payload?.csrf_token || ''; state.ready=true;
   $('login-panel').hidden=true; $('workspace-shell').hidden=false; $('password').value='';
@@ -76,11 +104,17 @@ function enterWorkspace(payload) {
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
     const companion=$('companion-start');
-    companion.hidden=!state.heartlifeUrl;
+    companion.hidden=state.localStudio||!state.heartlifeUrl;
     if(state.heartlifeUrl){
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';
       void refreshCompanion();
+      if(state.localStudio && !window.UnifiedHealth && new URLSearchParams(location.search).get('companion')==='authorize'){
+        history.replaceState(null,'',location.pathname);
+        $('join-allow').checked=false;
+        $('join-owner').textContent=state.user.username;
+        $('join-companion').showModal();
+      }
     }
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;
@@ -98,7 +132,7 @@ function enterWorkspace(payload) {
     $('health-measure-open').textContent='发起测量';
     $('open-studio').textContent='波形回放';
     $('open-studio').className='button secondary';
-    $('health-home-title').textContent=state.localStudio?'电脑工作台':'云端工作台';
+    $('health-home-title').textContent=state.localStudio?'心电测量':'云端工作台';
     $('health-trends-open').textContent='查看趋势';
     $('empty').querySelector('h2').textContent='从第一次测量开始';
     $('empty').querySelector('p').textContent='绑定模拟设备或选择已授权的采集终端。在任一端发起测量，结束后均可复看报告。';
@@ -125,7 +159,7 @@ async function openHeartLifeTarget(){
     const task=await (await api('/api/studio/live/'+mid)).json();
     if(epoch!==state.epoch || !state.ready)return;
     if(task.status==='completed')return openStudio(task.session_id,null,back.href);
-    return openStudio(null,{id:mid,simulation:task.kind,duration_s:task.planned/10},back.href);
+    return openStudio(null,{id:mid,device_id:task.device,simulation:task.kind,duration_s:task.planned/10},back.href);
   }catch(e){if(epoch===state.epoch)notice('无法查看该任务，请核对登录账号。')}
 }
 function renderDevice(d) {
@@ -161,6 +195,12 @@ $('logout').onclick=async()=>{
   catch(e) {notice('退出未完成：'+e.message);}
 };
 function reloadList() {state.listEpoch++; state.busy=false; state.generation++; state.analysisGeneration++; refresh();}
+$('trash-shortcut').onclick=()=>{
+  const next=$('trash-filter').value!=='true';
+  $('filters').reset();
+  $('trash-filter').value=String(next);
+  $('filters').requestSubmit();
+};
 $('filters').onsubmit=event=>{
   event.preventDefault(); const params={trashed:$('trash-filter').value};
   text('filter-error',''); $('filter-error').hidden=true;
@@ -172,11 +212,13 @@ $('filters').onsubmit=event=>{
   if($('filter-device').value) params.device_id=$('filter-device').value;
   if($('date-from').value) params.started_from=new Date($('date-from').value+'T00:00:00').toISOString();
   if($('date-to').value) {const d=new Date($('date-to').value+'T00:00:00');d.setDate(d.getDate()+1);params.started_before=d.toISOString();}
+  $('trash-shortcut').textContent=params.trashed==='true'?'返回我的记录':'回收站';
   state.filters=params; state.page=0;
   if (typeof MobileUI !== 'undefined') MobileUI.filtersChanged();
   reloadList();
 };
 $('reset-filters').onclick=()=>{
+  $('trash-shortcut').textContent='回收站';
   $('filters').reset();state.filters={};state.page=0; text('filter-error','');$('filter-error').hidden=true;
   if (typeof MobileUI !== 'undefined') MobileUI.filtersChanged();
   reloadList();
@@ -340,8 +382,9 @@ $('new-user-form').onsubmit=async event=>{
   await adminMutation(()=>jsonRequest('/api/admin/users','POST',{username,password}),
     result=>'已创建普通账号 '+result.username+'。请通过可信渠道交付初始密码；设备采集权限请在设备管理中设置。',clearNewUser,'new-user-error');
 };
-let initializeGeneration=0;
+let initializeGeneration=0, awaitingComputer=false;
 async function initialize() {
+  awaitingComputer=false;
   const generation=++initializeGeneration,epoch=state.epoch;
   $('login-submit').disabled=true;
   try {
@@ -349,7 +392,8 @@ async function initialize() {
     state.localStudio=Boolean(config.studio);
     state.studio=state.localStudio||Boolean(config.personal_workspace);
     if(state.studio){
-      text('account-source',state.localStudio?'电脑工作台 · 登录这台电脑上的账号。手机联测使用同一账号。':'云端工作台 · 使用原项目账号登录。');
+      text('account-source',state.localStudio?'测量心电，记录生活，管理每日计划。':'云端工作台 · 使用原项目账号登录。');
+      if(state.localStudio)text('login-submit','登录');
       $('cloud-entry').hidden=!state.localStudio||location.hostname!=='127.0.0.1';
     }
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
@@ -363,7 +407,8 @@ async function initialize() {
     } else enterWorkspace();
   } catch(e) {
     if(generation!==initializeGeneration||epoch!==state.epoch)return;
-    showLogin('服务暂时无法连接，请点击上方“重新连接”。');$('login-submit').disabled=true;
+    awaitingComputer=location.hostname==='workbench.invalid';
+    showLogin(awaitingComputer?'正在等待电脑响应，网络恢复后会自动重试。':'服务暂时无法连接，请点击上方“重新连接”。');$('login-submit').disabled=true;
     connectionStatus(e.connection || connectionProblem(e));
   }
 }
@@ -403,7 +448,18 @@ $('password-form').onsubmit=async event=>{
   } catch(e) {if(epoch===state.epoch && generation===passwordGeneration)text('password-error',e.message);}
   finally {if(epoch===state.epoch && generation===passwordGeneration)$('password-submit').disabled=false;}
 };
-initialize();setInterval(()=>{if(!document.hidden)refresh();},3000);
+// A transport recovery may arrive while a user is typing on the login screen.
+if(typeof window!=='undefined' && typeof location!=='undefined' && location.hostname==='workbench.invalid'){
+  window.ecgLinkRestored=()=>{
+    if(awaitingComputer)return void initialize();
+    if(state.ready)return void refresh();
+    if(!$('login-panel').hidden)connectionStatus();
+  };
+}
+// Restored sessions must wait for all deferred navigation handlers.
+if(document.readyState==='interactive')document.addEventListener('DOMContentLoaded',initialize,{once:true});
+else initialize();
+setInterval(()=>{if(!document.hidden)refresh();},3000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){refresh();void refreshCompanion();}});
 window.addEventListener('focus',refreshCompanion);
 
@@ -424,9 +480,9 @@ async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
-  const request=async(path,method='GET')=>{
+  const request=async(path,method='GET',payload=null)=>{
     if(!current())throw Error('登录状态已变更');
-    return (await api('/api/studio/'+path,{method,timeoutMs:60000})).json();
+    return (await api('/api/studio/'+path,{method,timeoutMs:60000,...(payload?{body:JSON.stringify(payload),headers:{'Content-Type':'application/json'}}:{})})).json();
   };
   try{
     const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
@@ -443,7 +499,13 @@ async function openStudio(record=null,live=null,returnUrl=null){
     if(!current())return;
     const exit=sid=>{
       if(!current())return;
-      if(returnUrl){location.assign(returnUrl);return}
+      if(returnUrl){
+        const target=new URL(returnUrl);
+        if(/^play_[a-f0-9]{32}$/.test(sid))target.hash='summary-'+sid;
+        if(location.hostname==='workbench.invalid')location.replace(target.href);
+        else location.assign(target.href);
+        return;
+      }
       closeStudio();
       $('workspace-shell').hidden=false;
       if(sid && !record){
@@ -460,7 +522,8 @@ async function openStudio(record=null,live=null,returnUrl=null){
       if(!current())throw Error('登录状态已改变');
       return (await api('/api/measurements/'+mid+'/stop',{method:'POST'})).json();
     };
-    studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid'});
+    studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid',
+      journal:window.UnifiedHealth?.active() ? (sid,stamp)=>{exit(sid);window.UnifiedHealth.journal(stamp)} : null});
     if(returnUrl)root.getElementById('closeStudio').textContent='返回心伴';
     window.scrollTo(0,0);
   }catch(e){
@@ -470,6 +533,10 @@ async function openStudio(record=null,live=null,returnUrl=null){
     }
   }
 }
+document.addEventListener('click',e=>{
+  const menu=document.querySelector('.more-tools[open]');
+  if(menu&&!e.target.closest('summary'))menu.open=false;
+});
 function configureStudio(registration){
   if(state.studio){
     document.body.classList.add('local-studio');

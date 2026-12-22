@@ -43,6 +43,7 @@ const desktopNavItems = computed<NavItem[]>(() => {
   if (auth.isOps) {
     base.push({ label: '运营', to: '/ops', icon: ShieldCheck, matchPrefix: '/ops' })
   }
+  if(auth.localWorkbench) base.splice(1,0,{label:'心电',to:'/ecg',icon:HeartPulse,matchPrefix:'/ecg'})
   return base
 })
 
@@ -54,6 +55,12 @@ const mobileNavItems: NavItem[] = [
   { label: '我的', to: '/me', icon: UserRound, matchPrefix: '/me' },
 ]
 
+const localNav:NavItem[]=[
+  mobileNavItems[0],{label:'心电',to:'/ecg',icon:HeartPulse,matchPrefix:'/ecg'},
+  {label:'日记',to:'/journal',icon:NotebookPen,matchPrefix:'/journal'},
+  mobileNavItems[1],mobileNavItems[4],
+]
+
 function isNavActive(item: NavItem): boolean {
   if (item.to === '/') {
     return route.path === '/'
@@ -63,7 +70,7 @@ function isNavActive(item: NavItem): boolean {
 </script>
 
 <template>
-  <div class="hl-shell">
+  <div class="hl-shell" :class="{ 'local-shell': auth.localWorkbench }">
     <header class="hl-topbar no-print">
       <div class="hl-topbar-inner">
         <!-- Brand Left -->
@@ -159,7 +166,7 @@ function isNavActive(item: NavItem): boolean {
     <!-- Mobile Fixed 5-Item Bottom Navigation (<= 1023px / <= 767px) -->
     <nav class="hl-mobile-nav no-print" aria-label="底部主导航">
       <RouterLink
-        v-for="item in mobileNavItems"
+        v-for="item in (auth.localWorkbench ? localNav : mobileNavItems)"
         :key="item.to"
         :to="item.to"
         class="hl-mobile-nav-item"
@@ -488,5 +495,12 @@ function isNavActive(item: NavItem): boolean {
   .hl-font-btn span {
     display: none;
   }
+}
+@media (min-width:1100px){
+  .local-shell{padding-left:154px}
+  .local-shell .hl-desktop-nav{position:fixed;inset:0 auto 0 0;display:flex;flex-flow:column nowrap;align-items:stretch;justify-content:flex-start;padding:26px 12px;width:154px;gap:8px;overflow:auto;background:var(--hl-surface);border-right:1px solid var(--hl-border)}
+  .local-shell .hl-desktop-nav .hl-nav-link{justify-content:flex-start;gap:12px;padding:12px 16px;border-radius:12px}
+  .local-shell .hl-nav-link-active{background:var(--hl-surface-soft)}
+  .local-shell .hl-topbar-inner{display:flex;justify-content:space-between}
 }
 </style>

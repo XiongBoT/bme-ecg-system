@@ -10,9 +10,13 @@ let viewing=!!savedId;
 if(bridge){
   if(bridge.live){
     $('watch').querySelector('h1').textContent='模拟测量';
-    $('watch').querySelector('small').textContent='同步测量 · '+bridge.live.device_id;
+    $('watch').querySelector('small').textContent=bridge.live.device_id?'同步测量 · '+bridge.live.device_id:'同步测量';
   }
   $('localLabel').hidden=true;
+  if(bridge.paired){
+    $('closeStudio').textContent='‹ 返回';
+    $('full').hidden=true;
+  }
   $('closeStudio').hidden=false;
   $('closeStudio').onclick=()=>bridge.exit(savedId);
   $('nav').querySelector('[data-page="history"]').hidden=true;
@@ -23,8 +27,13 @@ if(bridge){
     $('save').hidden=true;
   }
 }
+const publicKinds=new Set();
 let data,summary,cases,planned=1800,mode='real',running=false,busy=false,startTime,playingId,
     page='watch',tick=0,point=0,active=-1,limit=0,preview=true,saved=false,stamp='',expert=true;
+const measured=d=>d.kind==='real'||Boolean(d.public_source);
+function sourceLabel(src){
+  return `PhysioNet · ${src.database} ${src.record} · ${src.channel} · ${src.hz} → 360 Hz · 原记录起点 +${src.offset} 秒`;
+}
 const sampleCount=()=>Math.min(limit*36,data.raw.length);
 const pct=v=>fix(v*100,1)+'%';
 const item=(label,value,unit='',note='')=>`<div class="tile">${label}<strong>${value} <i>${unit}</i></strong><small>${note}</small></div>`;
@@ -47,7 +56,7 @@ function lock(on){
   $('nav').querySelectorAll('button').forEach(b=>b.disabled=running||on||(b.dataset.page==='study'&&!summary));
   $('example').disabled=running||on||!data;
   $('play').disabled=on||viewing;
-  $('play').textContent=on?'正在处理…':running?'结束并保存':data?(bridge?.device?'▶  开始模拟测量':'▶  开始回放'):'重试载入';
+  $('play').textContent=on?'正在处理…':running?(data?.public_source?'结束并查看报告':'结束并保存'):data?(bridge?.device?'▶  开始模拟测量':'▶  开始回放'):'重试载入';
   $('play').classList.toggle('stop',running);
 }
 async function task(fn){
@@ -69,13 +78,14 @@ async function loadCase(){
   data=summary=null;preview=true;saved=false;stamp='';
   lock(true);
   $('origin').textContent=cases[mode];
-  $('caseHint').textContent=mode==='real'?'原记录 3 分钟 · 不循环拼接':mode==='flat'?'合成信号 · 20–25 秒模拟平直':'合成信号 · 心率随时间变化';
+  $('caseHint').textContent=publicKinds.has(mode)?'公开数据库回放 · 不写入个人记录':mode==='real'?'原记录 3 分钟 · 不循环拼接':mode==='flat'?'合成信号 · 20–25 秒模拟平直':'合成信号 · 心率随时间变化';
   $('advice').textContent='正在计算波形和心搏，请稍候…';
   $('status').textContent='准备中';$('badge').textContent='正在载入';
   for(const id of ['bpm','rr','count','quality','classified','clock'])$(id).textContent='—';
   for(const id of ['raw','clean','spark','track'])surface(id);
   $('trackHint').textContent='正在准备波形与检测结果…';$('progress').value=0;$('total').textContent=clock(planned/10);
   data=await api(`case/${mode}/${planned}`);
+  if(data.public_source)$('caseHint').textContent=sourceLabel(data.public_source)+' · 不计入个人记录';
   summary=data;tick=Math.min(data.ticks,150);playingId=crypto.randomUUID();
   drawWatch();
 }
@@ -94,11 +104,14 @@ function drawWatch(){
   $('bpm').textContent=fix(frame[1],0);
   $('rr').innerHTML=fix(frame[2],0)+' <i>ms</i>';
   $('count').textContent=frame[4];$('quality').textContent=pct(frame[3]/(k*36));
-  $('classified').textContent=data.kind==='real'?frame[5]:'—';
+  $('classified').textContent=measured(data)?frame[5]:'—';
   $('advice').textContent=s==='flat'?'信号平直，已暂停心率显示。恢复后将重新积累心搏。':
     s==='recovering'?'干扰结束，等待连续稳定的信号。':s!=='good'?'正在检查信号质量，尚不能显示心率。':
-    data.kind!=='real'?'合成信号仅显示波形与心率，不参与心搏分类。':
+    !measured(data)?'合成信号仅显示波形与心率，不参与心搏分类。':
     frame[5]?'已启用 CardioEdgeAI 逐搏分类。结果仅供研究。':'正积累相邻心搏和分类所需的上下文。';
+  if(data.public_source?.afib.some(([a,b])=>a<=tick/10&&tick/10<b)){
+    $('advice').textContent='原库人工标注 · 当前为房颤区间。模型仅输出逐搏分类。';
+  }
   $('trackHint').textContent=preview?'预览前 15 秒 · 点击开始后从头回放':`质量通过 ${fix(frame[3]/360)} 秒 · 已播放 ${fix(tick/10)} 秒`;
   drawTrack('track',data.frames,tick);spark(data.frames,tick);
 }
@@ -114,6 +127,10 @@ function animate(now){
 async function saveReport(){
   $('save').disabled=true;
   try{
+    if(data.public_source){
+      summary=limit===data.ticks?data:await api(`summary/${data.kind}/${limit}`);
+      return;
+    }
     summary=await api(`save/${playingId}/${data.kind}/${limit}/${planned}`,'POST');
     savedId=summary.session_id||null;
     saved=true;stamp=new Date().toLocaleString();$('save').textContent='已保存';
@@ -121,9 +138,9 @@ async function saveReport(){
     if(!summary){
       display('study');
       for(const el of $('study').children)el.hidden=!el.classList.contains('heading');
-      $('subtitle').textContent='已播放 '+fix(limit/10)+' 秒，保存失败。请保留此页面并重试。';
+      $('subtitle').textContent='已播放 '+fix(limit/10)+' 秒，'+(data.public_source?'报告载入失败。':'保存失败。')+'请保留此页面并重试。';
       $('print').hidden=true;
-      $('save').textContent='重试保存';
+      $('save').textContent=data.public_source?'重试报告':'重试保存';
       $('save').hidden=false;
       $('save').onclick=()=>task(async()=>{await saveReport();openReport()});
     }
@@ -196,15 +213,28 @@ function openReport(){
   display('study');limit=summary.ticks;
   for(const el of $('study').children)el.hidden=false;
   $('print').hidden=!!bridge?.paired;
-  $('report-heading').textContent=data.original?'本人心电记录':data.kind==='real'?'历史回放报告':'模拟测量报告';
-  $('report-source').textContent=data.original?'个人记录':data.kind==='real'?'历史回放':'合成信号';
+  if(bridge?.journal){
+    const diary=$('report-journal') || document.createElement('button');
+    diary.id='report-journal';
+    diary.textContent='当天日记';
+    diary.hidden=!savedId;
+    diary.onclick=()=>bridge.journal(savedId,data.stamp);
+    $('print').after(diary);
+  }
+  const src=summary.public_source;
+  $('summary-mode').textContent=src?'回放摘要':'个人摘要';
+  $('save').hidden=viewing||Boolean(bridge?.live)||Boolean(src);
+  $('back').hidden=viewing||Boolean(bridge?.live);
+  $('report-heading').textContent=src?'公开心电回放报告':data.original?'本人心电记录':data.kind==='real'?'历史回放报告':'模拟测量报告';
+  $('report-source').textContent=src?'公开回放':data.original?'个人记录':data.kind==='real'?'历史回放':'合成信号';
   $('save').onclick=()=>task(saveReport);
   $('save').textContent=saved?'已保存':bridge?'保存到我的记录':'保存到回放记录';$('save').disabled=saved;
   $('subtitle').textContent=`${data.label||cases[data.kind]} · ${fix(limit/10)} 秒 / 计划 ${planned/10} 秒 · ${data.interrupted?'中断恢复':limit<planned?'提前结束':preview?'全段分析':'已完成'} ${stamp?' · '+stamp:''}`;
   if(data.original){
     $('subtitle').textContent='本人记录 · '+fix(data.raw.length/360,2)+' 秒 · '+stamp;
   }
-  const s=summary,rr=s.stats,beats=s.peaks,real=data.kind==='real',ct=s.counts;
+  const s=summary,rr=s.stats,beats=s.peaks,real=measured(data),ct=s.counts;
+  if(src)$('subtitle').textContent+=' · '+sourceLabel(src)+' · '+src.license;
   $('summary').innerHTML=item('平均心率',fix(rr.mean_rate_bpm),'bpm',`平滑范围 ${fix(s.low,0)} – ${fix(s.high,0)} bpm`)+
     item('质量通过率',pct(s.quality),'',`通过 ${fix(s.quality*sampleCount()/360)} 秒 · 含预热限制`)+
     item('检出 R 峰',beats.length,'个',`有效 RR 间期 ${rr.intervals} 个`)+
@@ -212,6 +242,28 @@ function openReport(){
   const seconds=sampleCount()/360,usable=s.quality*seconds;
   const flat=data.frames.slice(0,limit).some(f=>f[0]==='flat');
   const prior=data.previous;
+  const insight=$('insights'),ask=$('ask-ai'),recordId=savedId;
+  if(insight){
+    insight.hidden=!data.insight;
+    insight.open=false;
+    if(data.insight){
+      const show=result=>{
+        $('insights-mode').textContent=result.mode;
+        $('insights-text').textContent=result.text;
+        ask.hidden=!result.provider||!recordId;
+      };
+      show(data.insight);
+      ask.onclick=async()=>{
+        if(!confirm('本次将来源类别、总时长、有效时长、质量比例和平均心率发送至 '+data.insight.provider+'。不发送账号、日记或波形。是否同意？'))return;
+        ask.disabled=true;
+        try{
+          const result=await bridge.request('record/'+recordId+'/coaching','POST',{consent:true});
+          if(savedId===recordId&&!life.signal.aborted)show(result);
+        }catch{notice('暂时无法在线解读，已保留本地结果。')}
+        finally{ask.disabled=false}
+      };
+    }
+  }
   $('comparison').hidden=!prior;
   $('comparison').textContent=prior?'上次同类模拟测量（'+new Date(prior.stamp).toLocaleString()+'）持续 '+
     fix(prior.seconds)+' 秒，质量通过率为 '+pct(prior.quality)+'，本次为 '+pct(s.quality)+'。两次仅比较信号质量。':'';
@@ -219,7 +271,12 @@ function openReport(){
     flat&&!real?'可切换到“合成心电”再测一次，对照平直干扰对可用时长的影响。':
     rr.mean_rate_bpm==null?(data.original?'可重新测量并保持电极接触稳定。':'可选择更长的片段，等待信号稳定后再查看。'):
     '可在下方查看信号质量分布，切换到专业分析查看单个心搏。';
-  $('personal-result').textContent=(data.interrupted?'已恢复部分记录。':limit<planned?'提前结束。':'')+
+  if(src){
+    const spans=src.afib.map(([a,b])=>a+'–'+b+' 秒').join('、');
+    $('recommendation').textContent=spans?'原库人工标注的房颤区间（相对本段起点）为 '+spans+'。N / S / V 是模型逐搏分类，不能用于判断房颤。':
+      '库名说明数据来源。逐搏分类仅用于复核本段波形。';
+  }
+  $('personal-result').textContent=(src?'公开回放不计入个人趋势及周报。':'')+(data.interrupted?'已恢复部分记录。':limit<planned?'提前结束。':'')+
     '本段共 '+fix(seconds)+' 秒，可用于统计的信号有 '+fix(usable)+' 秒。'+
     (rr.mean_rate_bpm==null?'能用的连续心搏不足，暂不显示平均心率。':('平均心率 '+fix(rr.mean_rate_bpm)+' 次/分。'))+
     (flat?'检测到平直信号，已跳过受影响的区间。':'')+
@@ -289,7 +346,7 @@ function inspect(){
     `<div class="big">${m.label} 类</div><p>模型输出分数 · 非诊断概率</p>`+
     ['N','S','V'].map(l=>pair(l,fix(m.scores[l],3))).join('')+
     `<p>模型定位 ${fix(m.r/360,3)} s · 信号等待 ${fix(m.latency,0)} ms</p>`:
-    `<p>${data.kind==='real'?(beat.reason||'未匹配到分类输出'):'合成数据不分类。'}</p>`);
+    `<p>${measured(data)?(beat.reason||'未匹配到分类输出'):'合成数据不分类。'}</p>`);
 }
 function selectPoint(n,snap){
   point=clamp(Math.round(n),0,sampleCount()-1);
@@ -368,8 +425,14 @@ $('back').onclick=$('again').onclick=()=>viewing?bridge.exit(savedId):task(()=>g
 $('print').onclick=()=>window.print();
 $('full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{notice('请使用 F11 切换全屏。')}};
 document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'},{signal:life.signal});
-$('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
+$('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':bridge?.paired?'22vh':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
 $('expert').textContent='切换简洁视图';
+if(bridge?.paired && window.matchMedia('(max-width: 720px)').matches){
+  expert=false;
+  $('rawPanel').hidden=true;
+  $('clean').style.height='22vh';
+  $('expert').textContent='专业视图';
+}
 $('scale').onchange=$('showR').onchange=drawWatch;
 $('stage').onchange=inspect;
 $('seek').oninput=e=>selectPoint(+e.target.value,false);
@@ -390,6 +453,7 @@ async function monitorMeasurement(taskInfo){
   const {id,simulation,duration_s}=taskInfo;
   const alive=()=>!life.signal.aborted;
   planned=duration_s*10;mode=simulation;preview=false;
+  $('total').textContent=clock(duration_s);
   $('watch').querySelector('.setup label').hidden=true;
   $('duration').hidden=$('example').hidden=$('nav').hidden=true;
   $('save').hidden=$('back').hidden=true;
@@ -480,8 +544,12 @@ else task(async()=>{
   if(bridge?.bench)return bench();
   const options=await api('options');
   cases=options.cases;
+  for(const key of options.public_cases||[])publicKinds.add(key);
   $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-  if(!options.real){$('kind').value='sim';notice('当前账号暂无实采记录，已选择合成心电。')}
+  if(!options.real)$('kind').value='sim';
+  if(!bridge&&publicKinds.has('afdb')){
+    $('kind').value='afdb';planned=600;
+  }
   await loadCase();
 });
 return ()=>{running=false;clearTimeout(deadlineTimer);life.abort()};

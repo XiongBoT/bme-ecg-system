@@ -139,7 +139,7 @@ describe('UI-04 Encyclopedia & Weekly Report Redesign Suite', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('健康百科')
-    expect(wrapper.text()).toContain('经课程内容审核的权威健康科普')
+    expect(wrapper.text()).not.toContain('权威健康科普')
     expect(wrapper.find('.grid-3').exists()).toBe(true)
 
     const cards = wrapper.findAll('article.hl-article-card')
@@ -328,7 +328,7 @@ describe('UI-04 Encyclopedia & Weekly Report Redesign Suite', () => {
         category: '运动与习惯',
         author_byline: 'HeartLife 科普组',
         revision: 1,
-        body: '散步前先做三分钟热身活动。',
+        body: '选择平坦步道循序渐进\n\n散步前先做三分钟热身活动。',
         scope_note: '仅供健康生活参考，不作为医疗诊断依据。',
         review_record: {
           reviewer: '李老师',
@@ -359,7 +359,8 @@ describe('UI-04 Encyclopedia & Weekly Report Redesign Suite', () => {
     expect(instances[0].lang).toBe('zh-CN')
     expect(instances[0].rate).toBe(0.95)
     expect(instances[0].text).toContain('温和散步指南')
-    expect(instances[0].text).toContain('选择平坦步道循序渐进')
+    expect(instances[0].text.split('选择平坦步道循序渐进')).toHaveLength(2)
+    expect(wrapper.text().split('选择平坦步道循序渐进')).toHaveLength(2)
     expect(instances[0].text).toContain('散步前先做三分钟热身活动。')
     expect(ttsBtn!.attributes('aria-pressed')).toBe('true')
     expect(ttsBtn!.text()).toContain('停止朗读')

@@ -44,6 +44,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         run_migrations(cfg.database_url)
+        if cfg.app_env == 'course':
+            from app.course_catalog import populate
+            with session_factory() as db:
+                populate(db)
         yield
         engine.dispose()
 
@@ -63,6 +67,7 @@ def create_app(
         window_seconds=cfg.login_rate_limit_window_seconds,
     )
     app.state.llm_provider = None
+    app.state.workbench_leases = {}
 
     app.add_middleware(
         CORSMiddleware,

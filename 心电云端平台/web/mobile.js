@@ -14,6 +14,7 @@ var MobileUI = (() => {
 
   function paint() {
     shell.dataset.mobileView = current;
+    if (shell.dataset.section && shell.dataset.section!=='records') return;
     for (const name of buttons) {
       for (const id of ['nav-' + name, desktopButtons[name]]) {
         const button = $(id);

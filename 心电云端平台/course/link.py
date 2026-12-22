@@ -58,6 +58,7 @@ class Pair:
         from cryptography.hazmat.primitives import hashes, serialization as ser
         from cryptography.hazmat.primitives.asymmetric import ec
         self.host, self.port = host, port
+        self.last_seen = None
         self.token = secrets.token_urlsafe(32)
         now = datetime.now(timezone.utc)
         key = ec.generate_private_key(ec.SECP256R1())
@@ -83,7 +84,17 @@ class Pair:
                 and (request.url.path.startswith('/api/') or request.url.path=='/health')
                 and hmac.compare_digest(request.headers.get('x-ecg-pair','').encode(),self.token.encode()))
 
+    def touch(self):
+        self.last_seen = time.monotonic()
+
+    def status(self):
+        seen = self.last_seen
+        if seen is None:
+            return 'waiting'
+        return 'online' if time.monotonic()-seen < 30 else 'idle'
+
     def page(self):
+        nonce = secrets.token_urlsafe(18)
         try:
             svg = qr_svg(self.code)
         except (ImportError, OSError):
@@ -101,15 +112,49 @@ ol{{padding-left:1.5em}}li+li{{margin-top:8px}}
 textarea{{width:100%;resize:vertical}}summary{{padding:10px 0;cursor:pointer}}svg{{display:block;width:100%;max-width:420px;margin:auto}}
 a{{display:inline-block;padding:10px 18px;color:white;background:#006c64;border-radius:10px;text-decoration:none}}
 .note{{font-size:14px;color:#405958}}@media(max-width:700px){{main{{grid-template-columns:minmax(0,1fr);gap:14px}}}}
+button{{font:inherit;color:#006c64;background:#eef8f6;padding:8px 14px;border:1px solid #c2dcd6;border-radius:10px;cursor:pointer}}
+#light{{display:inline-block;background:#fff4d7;color:#765000;border-radius:12px;padding:4px 12px;font-size:14px}}
+#light[data-state=online]{{background:#def7ec;color:#056545}}
+#controls{{text-align:center}}#mask{{padding:60px 12px;background:#f3f9f7;border-radius:14px}}
 </style><main><section><b>心电健康助手 · 手机联测</b><h1>连接这台电脑</h1>
-<ol><li>手机和电脑连入同一可信网络。用手机本地扫码工具扫描本页二维码，复制完整的配对文本。</li>
-<li>打开「心电助手联测」，在「电脑工作台」点「从剪贴板粘贴并核对」，也可手动粘贴后点「连电脑」。</li>
-<li>核对地址和指纹，完全相同再点「一致，连接」。两端登录同一工作台账号。</li></ol>
+<span id="light" role="status">等待手机连接</span>
+<ol><li>手机与电脑连接同一可信 Wi-Fi 或热点。</li>
+<li>打开「心电助手联测」，点「扫码连接电脑」，对准右侧二维码。</li>
+<li>核对地址和指纹，点「一致，连接」。两端用相同的工作台账号登录。</li></ol>
 <p class="address">电脑地址　<b>{self.host}:{self.port}</b><br>证书指纹　<b>{self.fingerprint}</b></p>
-<p class="note">请勿分享配对码或投屏此页。重启后需重新配对。使用结束后在命令窗口按 Ctrl+C。</p>
-<a href="/" rel="noreferrer">进入电脑工作台</a></section><section aria-label="扫码配对">{svg}
-<details><summary>无法扫码时复制配对文本</summary><textarea readonly rows="5" aria-label="配对文本">{self.code}</textarea></details>
-</section></main></html>""",headers={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+<a href="/" rel="noreferrer">进入电脑工作台</a>
+<p class="note">连接后自动隐藏二维码。请勿投屏配对码，保持命令窗口开启。重启服务后需重新扫码。</p>
+<details><summary>手机连接不上？</summary>检查电脑是否选择了正确的网络地址。访客 Wi-Fi 可能隔离设备，可换用同一可信热点并重启联测。检查手机系统时间与本地网络权限。</details>
+</section><section aria-label="扫码配对"><div id="secret">{svg}
+<details id="manual"><summary>无法扫码时使用配对文本</summary>用手机本地扫码工具复制完整内容，选择「手动配对 → 从剪贴板粘贴并核对」。<textarea readonly rows="4" aria-label="配对文本">{self.code}</textarea></details></div>
+<p id="mask" hidden>配对码已隐藏。需要再次连接时，可重新显示。</p>
+<p id="controls"><button id="toggle" type="button">隐藏配对码</button></p></section></main>
+<script nonce="{nonce}">
+const by=id=>document.getElementById(id);
+let previous='';
+function hide(hidden){{
+  by('secret').hidden=hidden;
+  by('mask').hidden=!hidden;
+  by('manual').open=false;
+  by('toggle').textContent=hidden?'显示配对码':'隐藏配对码';
+}}
+by('toggle').onclick=()=>hide(!by('secret').hidden);
+async function update(){{
+  try{{
+    const resp=await fetch('/pair/status',{{cache:'no-store',signal:AbortSignal.timeout(4000)}});
+    if(!resp.ok)throw Error();
+    const {{state}}=await resp.json();
+    by('light').textContent=state==='online'?'手机已连接 · 近 30 秒有通信':state==='idle'?'暂未收到手机信号，请打开联测应用':'等待手机连接';
+    by('light').dataset.state=state;
+    if(state==='online'&&previous!=='online')hide(true);
+    previous=state;
+  }}catch{{
+    by('light').textContent='无法访问本机服务，请检查命令窗口';
+    by('light').dataset.state='error';
+  }}finally{{setTimeout(update,2500)}}
+}}
+update();
+</script></html>""",headers={'Content-Security-Policy':f"default-src 'none'; connect-src 'self'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; frame-ancestors 'none'",
                                     'Referrer-Policy':'no-referrer','X-Frame-Options':'DENY'})
 
 

@@ -27,7 +27,7 @@ function harness() {
   vm.runInContext(fs.readFileSync(path.join(root,'physiology.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(root,'app.js'),'utf8'),context);
   const source=fs.readFileSync(path.join(root,'workspace.js'),'utf8');
-  vm.runInContext(source.slice(0,source.indexOf('initialize();setInterval')),context);
+  vm.runInContext(source.slice(0,source.indexOf('// Restored sessions')),context);
   return {context,element,media,document,state:vm.runInContext('state',context),
     loadMobile(){vm.runInContext(fs.readFileSync(path.join(root,'mobile.js'),'utf8'),context);},
     loadExperience(){vm.runInContext(fs.readFileSync(path.join(root,'experience.js'),'utf8'),context);}};
@@ -58,6 +58,19 @@ test('companion entry follows binding and revocation and ignores stale responses
   await h.context.refreshCompanion();
   assert.equal(entry.href,'/heartlife-connect');
   assert.equal(entry.textContent,'连接心伴');
+});
+
+test('local sessions initialize one shell without a redirect or implicit grant',async()=>{
+  const h=harness(), calls=[];
+  Object.assign(h.state,{studio:true,localStudio:true,heartlifeUrl:'http://localhost:4567/',ready:true,user:{id:'alice'}});
+  h.context.closeStudio=()=>{};
+  h.context.window.UnifiedHealth={start:()=>calls.push('start'),reset:()=>calls.push('reset')};
+  h.context.location.assign=()=>assert.fail('unexpected navigation');
+  h.context.api=()=>assert.fail('opening the workspace must not create a grant');
+  await h.context.refreshCompanion();
+  h.context.clearAccount();
+  await h.context.refreshCompanion();
+  assert.deepEqual(calls,['start','reset']);
 });
 
 test('switching account clears text, device status, forms and pagination before fetch',()=>{
@@ -536,4 +549,19 @@ test('pull during automatic refresh does not duplicate requests or leave a relea
   const h=harness();h.loadMobile();h.loadExperience();h.state.ready=true;h.state.busy={};let calls=0;h.context.refresh=()=>calls++;
   await h.context.UserExperience.refreshManually();assert.equal(calls,0);assert.match(h.element('pull-feedback').textContent,/同步/);
   h.context.UserExperience.listUpdated();assert.equal(h.element('pull-feedback').textContent,'');
+});
+
+test('a live task opened from HeartLife carries the paired device and planned duration',async()=>{
+  const h=harness();
+  const id='1'.repeat(32);
+  Object.assign(h.state,{ready:true,heartlifeUrl:'https://heartlife.invalid/'});
+  h.context.URL=URL;
+  h.context.location.search='?from=heartlife&live='+id;
+  h.context.api=async()=>({json:async()=>({device:'SIM-A',kind:'flat',planned:600,status:'recording'})});
+  let live;
+  h.context.openStudio=(_record,task)=>{live=task};
+  await h.context.openHeartLifeTarget();
+  assert.equal(live.id,id);
+  assert.equal(live.device_id,'SIM-A');
+  assert.equal(live.duration_s,60);
 });

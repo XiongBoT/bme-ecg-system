@@ -123,3 +123,113 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 1. **T-0508（科普来源人工核验）**：11 篇内置科普已整理公开权威来源链接并标记「课程内容审核（演示核验）」，正式对外发布前须由课程成员逐条点击外链核对原文并签字（清单见 `docs/knowledge-sources-review.md`）。
 2. **T-0909（真实外部大模型 30 题离线人工评测）**：当前未授权调用外部商用 LLM API Key，状态登记为 `NOT RUN`；本地确定性检索与 `FakeLLM` 引用校验/急症拒答自动化测试（`T-0901`~`T-0908`）已全部通过。
 3. **课堂可用性志愿者试用（PRD §11）**：待课程展示前组织 5–10 名同学使用合成账号完成 5 项任务并记录主观问卷，当前登记为 `NOT RUN`。
+
+## 2026-12-21 一体版联测
+
+本次沿用原服务和前端，工作台提供一次性本机登录，保留独立账号。初次授权与已有账号登录授权分开。家庭、社区与助手未新增读取私人日记或心电的权限。
+
+| 检查 | 实际命令与结果 |
+| --- | --- |
+| 红灯 | 心伴后端 `python -B -m pytest -q tests/test_local_login.py --tb=short` 和 `python -B -m pytest -q tests/test_course_catalog.py --tb=short` 在新增路由或模块之前分别退出 1。前端 `node node_modules/vitest/vitest.mjs run tests/quick-plan.spec.ts` 因尚无实现退出 1。安卓返回逻辑 `node --test --test-isolation=none 心电云端平台/tests/linked_back.test.cjs` 首次 2 项失败。 |
+| 心伴后端 | heartlife/backend 下使用独立 hl-env 执行 `python -B -m pytest -q --tb=short`，退出 0，130 项通过。课程模式初始化 135 条来源阅读卡、90 篇虚拟讨论及 90 条评论，重复初始化无新增。 |
+| 心伴前端 | heartlife/frontend 下 `NODE_OPTIONS=--no-experimental-webstorage`，`node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1` 退出 0，59 项通过。Node 权限模式下执行 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 退出 0，构建存在大分块提示。 |
+| 心电后端 | 心电云端平台下设置 PYTHONTZPATH 指向 hl-env 的 tzdata/zoneinfo 后，`python -B -m unittest discover -s tests -v` 退出 0，299 项中 291 通过、8 项可选研究依赖跳过。初跑发现个人版部署清单漏模块，已补入 public_ecg 和 insights 并复测独立解包。 |
+| 心电前端 | 心电云端平台下 `node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，193 项通过。含安卓返回的页面分层测试。 |
+| Android | `python -B 心电云端平台/android/build.py --linked --companion --sdk <本机SDK> --jdk <本机JDK> --build-root <临时目录>/public-android --signing-dir <原联测签名目录>` 退出 0，1.1.2（6）v2/v3 签名与对齐通过。原生 LinkClientTest companion 通过回环 TLS 测试，含一次性登录、防重放与工作台退出后会话失效。 |
+| 一体版解包 | `node work/confirmedQA.cjs` 使用临时账号与独立运行时，验证注册、模拟绑定、授权、快捷登录、首页添加和编辑计划、日记保存自动打卡、375px 社区与百科、发起测量、13.1 秒提前结束、解读、返回心伴、撤销后 401。 |
+| 公开回放 | `node work/publicQA.cjs`、`node work/publicAccountQA.cjs` 退出 0，验证只读报告、片段标注裁剪、登录及离线历史隔离。脚本与生成物仅本机保留。 |
+
+模型接口只使用测试替身，未配置密钥或连接外部模型。新增阅读卡引用公开来源，仍需人工核阅。真机系统返回手势与进程回收、实物采集、异机 Windows 和正式部署尚未验证。
+
+最终便携包在隔离环境执行 `runtime/python.exe -B -X utf8 showcase/showcase.py --verify`，初次退出 1（折叠授权面板后看不到账号），在标题显示账号后复跑退出 0。双窗口账号一致，11 条模拟记录，实采计数为 0。`python -B -m pytest -q tests/test_local_login.py tests/test_course_catalog.py --tb=short` 最终复测退出 0，2 项通过。验收后将 `work/integrated-final` 移至 `dist/心电健康助手-一体版`。
+
+## 2026-12-21 工作台单次登录
+
+- 首次回归在心电云端平台目录执行 `python -B -m unittest discover -s tests -p test_heartlife_bridge.py` 与 `node --test --test-isolation=none tests/web_state.test.cjs` 均退出 1。复现登录请求 422 和账号入口未接入。两个本机入口统一使用一次性票据，未授权时仅打开本人档案，不代替独立账号授予日记或测量权限。相同 Python 命令复测退出 0（16 项），`node --test --test-isolation=none "tests/*.test.cjs"` 退出 0（194 项）。
+- 心伴 backend 使用 hl-env 执行 `python -B -m pytest -q --tb=short` 退出 0（130 项）。frontend 的 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。Vitest 首跑受 localhost 解析限制，恢复本机解析后 4 项因 Node 的 localStorage 不可用失败。设置 NODE_OPTIONS=--no-experimental-webstorage 后 `node node_modules/vitest/vitest.mjs run` 退出 0（59 项）。
+- 沿用上一节联测构建命令，临时构建目录 entry-android，APK 1.1.3（7）退出 0，签名、对齐、资源检查通过。安装真机未验证。便携包使用原一体版已校验运行时替换更新的服务、前端、说明与演示脚本，检查打包内容和 SHA256。
+- 隔离运行时测试初次因目录和 Edge 权限失败。使用项目内独立 LOCALAPPDATA 及仅本机通信的 Edge，`runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 退出 0，同一工作台账号、11 条模拟、0 条实采。开发机 `node work/entryQA.cjs` 首轮在打卡请求未完成时读到 0，改为等待请求成功后复跑退出 0。验证两个入口、首次无授权进入、授权后测量与报告、日记及计划、撤销后重新进入、退出与换号隔离。联测脚本与数据不入库。
+
+## 2026-12-21 一体版交付回归 · 1.1.4（8）
+
+按原改造清单复查，使用隔离目录、临时账号和回环监听。APK 页面通过配对消息通道连接 Windows 运行时。实际安装、实体返回手势、系统回收进程、外网部署和实物采集仍未验证，未配置或调用外部模型。
+
+| 范围 | 命令与结果 |
+| --- | --- |
+| 返回及设备信息 | 旧包实测心伴确认框未消费返回、波形设备名为 undefined。心电云端平台执行 `node --test --test-isolation=none tests/linked_back.test.cjs tests/web_state.test.cjs` 退出 1，新增 2 项失败。修复后 `node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，196 项通过。另修正等待连接时固定显示的 3 分钟时长。 |
+| 摘要定位 | 旧页面返回时只显示首屏；改用返回记录 ID 匹配当前账号摘要。浏览器原生 :target 未能稳定匹配异步插入项。frontend 下 `node node_modules/vitest/vitest.mjs run tests/ecg-integration.spec.ts -t "marks only"` 退出 1，改用 Vue 显式标记当前记录后，设置 NODE_OPTIONS=--no-experimental-webstorage，执行 `node node_modules/vitest/vitest.mjs run` 退出 0，60 项通过，含同一天多条记录的定位。vue-tsc -b 和 vite build 均退出 0。 |
+| 后端 | 心电云端平台设置 PYTHONTZPATH 指向 hl-env 的 tzdata/zoneinfo，`python -B -m unittest discover -s tests -v` 退出 0，300 项中 292 通过、8 项研究依赖跳过。含 AI 参数白名单、质量门槛及异常降级的替身测试。心伴 backend 用 hl-env 运行 `python -B -m pytest -q --tb=short` 退出 0，130 项通过。 |
+| 登录与记录归属 | `node work/audit-legacy.cjs` 首次退出 1，回收站实际协议返回 409；按接口核对后复跑退出 0。独立账号隔离、授权前后身份、撤销快捷登录、只读权限、10 条模拟记录认领、拒绝跨账号读取、解读授权、回收站中拒绝访问和恢复通过。 |
+| APK 与 Java | 沿用上一节构建参数，临时目录 audit-android，联测包构建退出 0，apksigner verify --verbose --print-certs 核对 v2/v3 及与原版相同的签名证书。javac 编译 LinkClient 与 LinkClientTest，`java -cp <临时目录> com.xiongbot.ecgrecords.LinkClientTest companion` 通过本机 TLS 及独立会话回归，退出 0，含 login_only 不授予心电读取权、票据一次性和工作台退出。 |
+| 公开心电和排练 | `node work/audit-public.cjs` 退出 0，AFDB 提前结束、NSRDB 与 SVDB 各 300 秒，检查原库标注及无个人记录写入。最终独立包 `runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 退出 0，11 条模拟、实采 0 条，干扰任务持续 30.1 秒，周报 18/21 次打卡和活动 225 分钟。 |
+| 手机页面 | `node work/audit-phone.cjs` 用解包 APK 的静态资源、模拟 WebMessagePort 和真实本机配对服务。初次断言误从设备概览查任务及匹配到隐藏桌面导航，改为比对电脑实际轮询任务 ID 并限定可见入口，复跑退出 0。375px 下测试首页、计划创建暂停启用、关联、平直干扰、两端同任务、提前结束、解读、返回并高亮当前记录、日记保存回看、模拟不计入周报及实采计划、弹窗优先返回、帖子及文章。 |
+| 百科复核 | 检查截图发现阅读卡摘要重复和未经核实的权威性描述。`node node_modules/vitest/vitest.mjs run tests/ui04-knowledge-report.spec.ts` 退出 1，2 项失败。修复列表、正文及朗读后，前端全量 60 项退出 0。重建前端和两端安装包，`node work/audit-reading.cjs` 退出 0，复核新 APK 单次登录、时长选项、科普正文及资料来源。 |
+
+全量结果为 678 通过、8 跳过。临时联测脚本、截图及账号目录只保留在开发机。交付目录与范围见[版本与交付状态](../../docs/版本与交付状态.md)。
+
+## 2026-12-22 · #101 单页面导航、移动布局与旧授权切换
+
+工作台统一显示心电、日记、计划、发现和个人菜单。当前账号直接读取心电历史。跨档案的周报授权仅在本人核对权限并确认后切换。以下验证使用临时账号，未操作联测用户的真实档案。
+
+| 范围与工作目录 | 执行记录 |
+| --- | --- |
+| 授权回归 · 心电云端平台 | `python -B -m unittest discover -s tests -p test_heartlife_bridge.py -k replacement` 退出 1，收到 422，预期为授权冲突 409。补充原关联校验与显式切换后退出 0。`python -B -X utf8 -m unittest discover -s tests -v -p test_heartlife_bridge.py` 退出 0，17 项通过。 |
+| 前端 · heartlife/frontend | `node node_modules/vitest/vitest.mjs run tests/unified.spec.ts` 退出 1，缺少统一导航模块。实现消息校验、路由和返回处理后，设置 `NODE_OPTIONS=--no-experimental-webstorage`，运行 `node node_modules/vitest/vitest.mjs run` 退出 0，61 项通过。`node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。构建仍有大文件分块警告。 |
+| 后端 · heartlife/backend | `../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q --tb=short` 退出 0，132 项通过，覆盖原授权匹配与不匹配。 |
+| 平台 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -v` 初次退出 1，云端包遗漏统一导航静态资源。补齐后使用本地 tzdata 设置 PYTHONTZPATH，复跑退出 0，293 项通过、8 项可选研究依赖跳过。`node --test --test-isolation=none "tests/*.test.cjs"` 初次退出 1，修正页面模拟对象和旧跳转断言后退出 0，196 项通过。 |
+| 手机与电脑 · 仓库根目录 | `node work/one-compact.cjs` 退出 0，375 × 667 下验证抽屉、计划、同一测量任务、提前结束、报告与日记往返、周报排除模拟记录及切换账号。`node work/one-legacy.cjs` 首次退出 1，旧映射导致工作台登录返回 409。限制旧映射的处理对象及确认条件后退出 0。最终复测两份日志均到达 DONE，确认旧授权失效、当前日记保留且可撤销新授权。 |
+| 联测与交付 · 仓库根目录 | `work/suite115/runtime/python.exe -B -X utf8 work/one-tls.py <JDK的java.exe> work/one-java` 退出 0，覆盖 Java 配对、会话与退出。`python -B -X utf8 -m unittest discover -s tools -p test_showcase_package.py` 退出 0，2 项通过。 |
+| 便携版 | `runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 首次退出 1，自动恢复会话期间头像尚未就绪。调整初始化时序后退出 0。12 月 22 日双窗口复跑退出 0，11 条模拟心电、0 条实采、9 天日记，验证周报、日记、社区、百科和报告。最终交付目录运行 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。Windows 压缩包、APK 和使用说明的 SHA-256 全部匹配。APK 签名证书与 1.1.4 一致。 |
+
+四套主测试共 682 项通过、8 项跳过，另有 2 项展示打包测试通过。联测范围为本机浏览器、Java 客户端和模拟信号。新版尚未在安卓实体手机安装，未验证硬件采集或部署线上服务。交付路径见[版本与交付状态](../../docs/版本与交付状态.md)。
+
+## 2026-12-22 · #101 手机单机、公开回放与小屏复查
+
+手机单机复用日记、计划、周报、波形绘制、百科和课程算法。手机独立档案加密保存在本机，电脑联测仍由工作台验证本人授权。以下用户操作均使用临时测试账号。
+
+| 范围 | 命令与结果 |
+| --- | --- |
+| 公开数据 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_public_ecg.py -k expanded` 退出 1，原目录只有 3 段。补充带固定校验值的 NSRDB 和 SVDB 各 5 段，按库名保留来源链接。`python -B -X utf8 -m unittest discover -s tests -p test_public_ecg.py -v` 退出 0，7 项通过。实际读取 13 段，每段验证 1、3、5 分钟报告。 |
+| 手机适配 · 仓库根目录 | `node --test 心电云端平台/tests/phone.test.cjs` 首次退出 1，缺少手机模块。补实现后修复空存储和接口路径截取。新增接口用例首次失败，最终退出 0，5 项通过。检查密码错误、档案隔离、存储失败、按观测时刻截断、日记与打卡、周报空值、GET 只重试一次及写入不重试。 |
+| 平台回归 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -v` 退出 0，302 项中 294 通过、8 项可选研究依赖跳过。`node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，201 项通过。 |
+| 生活模块 · heartlife/backend | 联测发现普通账号的挑战列表为空。`../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q tests/test_course_catalog.py --tb=short` 退出 1。复用课堂挑战初始化逻辑，已有百科库补齐缺失活动。全量 `../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q --tb=short` 退出 0，132 项通过，有一条测试依赖弃用提醒。 |
+| 生活模块 · heartlife/frontend | 设置 `NODE_OPTIONS=--no-experimental-webstorage`。`node node_modules/vue-tsc/bin/vue-tsc.js -b`、`node node_modules/vite/bin/vite.js build`、`node node_modules/vitest/vitest.mjs run` 均退出 0，61 项通过。构建有分块大小提示，部分对话框测试提示缺少描述。 |
+| 构建与原生连接 | 在心电云端平台用课程环境执行 `python -B -X utf8 -m course.package_windows ../work/suite116b --heartlife-env ../work/hl-env --public-ecg` 和 `python -B -X utf8 android/build.py --linked --companion --phone --sdk D:/workspace/bme-android-sdk --jdk <JDK> --signing-dir <原联测签名目录> --build-root <临时目录>`，均退出 0。联测 1.1.6（10）与 1.1.5 证书一致。重新编译 Java 测试，仓库根目录 `work/suite116b/runtime/python.exe -B -X utf8 work/one-tls.py <java.exe> work/116-java` 退出 0，验证配对、独立会话、单次登录票据和注销。 |
+| APK 单机 · 仓库根目录 | `node work/116-phone.cjs` 首次退出 1，日记载入时本机请求路径多出斜杠，修正后退出 0。设置 PACK=1 后 `node work/116b-phone.cjs`、`node work/116b-timing.cjs` 均退出 0。用最终 APK 资源、隔离浏览器验证提前结束、整分钟计时、3 和 5 分钟加速时钟自动结束、报告、日记、计划、周报、公开回放、回收站、锁定及重新解锁。检查 320、360、375、390、430 像素宽度。 |
+| 联测 · 仓库根目录 | `node work/116b-compact.cjs`、`node work/116b-legacy.cjs` 退出 0。使用 APK 静态资源、模拟消息端口和实际便携版回环服务，375 × 625 可用视口检查设备、趋势、设置、筛选、回收站、日记、计划、社区、挑战、百科、同任务波形、提前结束、报告、个人资料和周报。设置与筛选操作在首屏可达。原有 10 条记录在切换前可见，确认后旧档案失去权限，当前档案保留测量权和日记，撤销与账号隔离通过。 |
+| 双窗口与交付 · 仓库根目录 | `python -B -X utf8 -m unittest discover -s tools -p test_showcase_package.py` 退出 0，2 项通过。使用 `tools/showcase/package_showcase.py` 加入排练资源后，执行 `work/health116b-run/runtime/python.exe -B -X utf8 work/health116b-run/showcase/showcase.py --verify` 退出 0，11 条模拟、0 条实采、9 天日记，社区、百科、报告和周报可用。`python -B -X utf8 work/116-deliver.py` 初次导入路径冲突、随后误报依赖库中的私钥头常量，修正导入与匹配后退出 0，核对压缩包、签名 APK 资源、13 段公开信号、2 种模拟信号和 135 篇阅读材料。 |
+
+四套主测试合计 688 项通过、8 项跳过，另有 2 项打包工具测试通过。联测临时脚本及账号仅留开发机。未修改实际个人授权，未实连外部 AI、部署公网或接入真实硬件。安卓实体手机安装、系统返回与网络切换留到最后验收。
+
+最终目录 `dist/心电健康助手-1.1.6/` 内 Windows 压缩包、APK、使用说明三项 SHA-256 复核一致。解压目录运行 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。旧交付移至 `dist/历史版本/`，保留回退能力。
+
+## 2026-12-22 · #101 · 本机统一档案与课堂资料 1.1.7（11）
+
+| 阶段与位置 | 实际命令、退出码及覆盖 |
+| --- | --- |
+| 本机档案 · 根目录 | `python -B -X utf8 -m unittest discover -s tools -p test_merge_course_profile.py` 首次退出 1，缺少维护模块。实现后及整理导入后均退出 0，2 项通过。核对旧会话、计划与打卡关系、重复执行、冲突拒绝和快照。单人本机停服后运行 `python -B -X utf8 tools/merge_course_profile.py` 预览、追加 `--rehearse` 演练及经本人要求追加 `--apply <预览摘要>` 执行，退出 0。完成后复查已统一，完整性及外键检查通过。快照仅留在本人用户目录。 |
+| 本人周报 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_heartlife_bridge.py -k personal_week` 首次退出 1，路由返回 404。新增限本机登录账号读取的接口。`python -B -X utf8 -m unittest discover -s tests -p test_heartlife_bridge.py -v` 退出 0，18 项通过，覆盖本机开关、身份隔离、周一及有效时区。 |
+| 平台回归 · 心电云端平台 | 扩充片段前 `python -B -X utf8 -m unittest discover -s tests -v` 退出 0，303 项中 295 通过、8 项可选依赖跳过。扩充后 `node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，201 项通过。 |
+| 公开心电 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_public_ecg.py -k expanded` 退出 1，原目录 13 条。增加 MITDB、EDB、LTDB 的 11 段，按原始第一通道和零点处理。`python -B -X utf8 -m unittest discover -s tests -p test_public_ecg.py -v` 退出 0，8 项通过，24 段均实际计算 1、3、5 分钟报告。公开回放禁止归档。 |
+| 科普和讨论 · heartlife/backend | `../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q tests/test_course_catalog.py --tb=short` 首次退出 1，只有 135 篇。增加四组阅读卡与问答后退出 0，补充从 15 组升级并重复加载的校验后仍退出 0。全量 `../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q --tb=short` 退出 0，132 项通过，有测试依赖弃用提示。根目录 `work/hl-env/Scripts/python.exe -B -X utf8 work/117-seed.py` 初次受沙箱文件访问限制退出 1，获准读取后内存演练、备份后加 `--apply` 均退出 0。171 篇、114 组虚拟讨论、3 项挑战，私人数据计数未变。 |
+| 前端 · heartlife/frontend | 设置 `NODE_OPTIONS=--no-experimental-webstorage`，`node node_modules/vue-tsc/bin/vue-tsc.js -b`、`node node_modules/vite/bin/vite.js build`、`node node_modules/vitest/vitest.mjs run` 均退出 0，61 项通过。保留分块体积及对话框描述提醒。 |
+| 构建 · 心电云端平台 | `python -B -X utf8 -m course.package_windows ../work/suite117 --heartlife-env ../work/hl-env --public-ecg`、`python -B -X utf8 android/build.py --linked --companion --phone --sdk D:/workspace/bme-android-sdk --jdk <JDK> --signing-dir <原联测签名目录> --build-root <临时目录>` 退出 0。用 `apksigner verify --verbose --print-certs` 对比 1.1.6 及本版 APK，退出 0，证书一致，v2 和 v3 通过。 |
+| 本机集成 · 根目录 | `python -B -X utf8 -m unittest discover -s tools -p test_showcase_package.py` 退出 0，2 项通过。`python -B -X utf8 tools/showcase/package_showcase.py work/suite117.zip work/health117.zip <node.exe> <许可证> <playwright-core>`、解压后 `work/health117-run/runtime/python.exe -B -X utf8 work/health117-run/showcase/showcase.py --verify` 均退出 0。双窗口、报告、日记、社区、百科、周报通过，11 条模拟心电、0 条实采。 |
+| Java 和小屏 · 根目录 | javac 编译 LinkClient、LinkClientTest 后 `work/suite117/runtime/python.exe -B -X utf8 work/one-tls.py <java.exe> work/117-java` 退出 0，覆盖登录票据、未绑定直接查看本人周报、登出失效。设置 PACK=1，以解出的 APK 资源执行 `node work/117-compact.cjs` 和 `node work/117-phone.cjs` 均退出 0。375 × 625 检查侧滑、计划、日记、同一任务、结束、报告、账户切换、私人周报、单机百科检索和 e0103 的 V4 来源。新账号日记无记录返回 404 符合预期。 |
+| 交付 · 根目录 | `python -B -X utf8 work/117-deliver.py` 退出 0，核对压缩包内容、公开片段哈希、APK 的 26 组信号数据与 171 篇文章、跨端静态资源和私有文件排查。修正使用说明中的“波形回放”入口并重新核对三个 SHA-256。正式目录 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。 |
+
+临时验证脚本与运行数据放在忽略目录。以上均为本机软件测试，未在实体手机安装，未接入真实硬件或部署线上服务。
+
+## 2026-12-22 · #101 · 扫码联测、原页面恢复与历次改造文档 1.1.8（12）
+
+| 阶段与位置 | 实际命令与结果 |
+| --- | --- |
+| 配对状态 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_course_link.py -v` 首次退出 1，缺少状态与扫码指引。加入受本机限制的状态接口后退出 0，4 项通过。验证无效配对不更新状态，手机不能获取配对页或状态，30 秒后切换空闲。 |
+| Android 通信 · 仓库根目录 | `javac -encoding UTF-8 -d work/118-java 心电云端平台/android/src/com/xiongbot/ecgrecords/LinkClient.java 心电云端平台/android/tests/LinkClientTest.java` 首次退出 1，缺少 probe。实现后编译退出 0，`work/suite117/runtime/python.exe -B -X utf8 work/one-tls.py <java.exe> work/118-java` 退出 0，正确凭据返回 200，错误凭据返回 403，验证登录和退出隔离。 |
+| 相机解码 · 安卓模块 | 添加 PairQrTest 后 javac 首次因缺少 PairQr.java 退出 1。实现后在心电云端平台执行 `python -B -X utf8 android/tests/verify_pair_qr.py <JDK目录>` 退出 0，使用桌面实际生成的 SVG 模块矩阵，旋转后解码成功。单独编译 Activity 时 PowerShell 拆分 JVM 语言参数导致退出 2，加引号后退出 0。Java 8 目标和兼容相机 API 有弃用提醒。 |
+| 回归 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_auth.py -v`、同命令指定 `test_platform_studio.py` 各退出 0，8 项和 10 项通过。`node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，201 项通过。 |
+| 构建与验签 | 心电云端平台运行 `python -B -X utf8 -m course.package_windows ../work/suite118 --heartlife-env ../work/hl-env --public-ecg` 和 `python -B -X utf8 android/build.py --linked --companion --phone --sdk D:/workspace/bme-android-sdk --jdk <JDK> --signing-dir <原联测签名目录> --build-root <临时目录>` 退出 0。`apksigner verify --verbose --print-certs` 退出 0，v2、v3 通过，签名与 1.1.7 相同。 |
+| 打包联测 · 根目录 | 按上一版的打包命令使用 suite118 和 health118，退出 0。`work/health118-run/runtime/python.exe -B -X utf8 work/health118-run/showcase/showcase.py --verify` 退出 0，双窗口回归通过。设置 PACK=1，`node work/118-compact.cjs`、`node work/118-phone.cjs` 各退出 0，涵盖配对码收起与显示、模拟请求失败后恢复未保存的日记输入、两端保存结果、测量、报告、周报、切换账号及手机独立使用。 |
+| 交付与文档 | `python -B -X utf8 work/118-deliver.py` 及最终目录 `runtime/python.exe -B -X utf8 -m course --check` 均退出 0。核对 APK、ZIP 和说明的哈希、公开片段、资源、ZXing 许可与私有文件排查。`python -B -X utf8 tools/sync_docs.py --write` 更新一份离线说明。运行 `python -B -X utf8 tools/check_docs.py`、`python -B -X utf8 tools/sync_docs.py --check` 及 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 退出 0，工具测试 37 项通过，1 项因系统不允许创建符号链接跳过。 |
+
+本轮仅验证本地软件和回环联测。实体手机的安装、相机对焦、授权弹窗、切换 Wi-Fi、系统回收进程及硬件采集尚未验收。打包和浏览器临时验证脚本保留在忽略目录，源码验证入口见安卓说明。

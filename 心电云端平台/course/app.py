@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.middleware.gzip import GZipMiddleware
+from .public_ecg import PUBLIC, replay_options
 from .analysis import CASES, benchmarks, inputs, process, report, source_path, traces
 
 ASSETS = Path(__file__).parent / "web"
@@ -42,7 +43,7 @@ def create_app(folder=None):
         return response
 
     def dataset(kind):
-        if kind not in CASES:
+        if kind not in CASES and kind not in PUBLIC:
             raise HTTPException(404, '记录不存在')
         with lock:
             if kind not in cache:
@@ -69,7 +70,7 @@ def create_app(folder=None):
 
     @app.get('/api/options')
     def options():
-        return dict(real=source_path() is not None, cases=CASES)
+        return replay_options(CASES, source_path() is not None)
 
     @app.get('/api/benchmark')
     def evaluation():
@@ -96,6 +97,8 @@ def create_app(folder=None):
 
     @app.post('/api/save/{uid}/{kind}/{ticks}/{planned}')
     def save(uid: UUID, kind: str, ticks: int, planned: int):
+        if kind in PUBLIC:
+            raise HTTPException(403, '公开数据库仅供回放，不能保存到个人记录')
         if planned not in (600,1800,3000) or ticks > planned or (planned > 1800 and kind=='real'):
             raise HTTPException(422, '计划时长不符')
         data = checked(kind,ticks)

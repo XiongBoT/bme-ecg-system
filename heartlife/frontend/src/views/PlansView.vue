@@ -1,4 +1,7 @@
 <script setup lang="ts">
+const embedded = !!window.healthShell
+import QuickPlan from '../components/QuickPlan.vue'
+const quick = ref<InstanceType<typeof QuickPlan>>()
 import { computed, onMounted, reactive, ref, type Component } from 'vue'
 import {
   CalendarCheck,
@@ -382,12 +385,14 @@ onMounted(() => {
 
 <template>
   <div class="stack">
+    <QuickPlan ref="quick" @saved="loadAll" />
     <PageHeader
       title="习惯计划"
       subtitle="把散步、饮水、规律作息变成每天轻松完成的小目标。"
     >
       <template #actions>
-        <HlBadge variant="brand" class="tabular">
+        <button type="button" class="btn btn-primary" @click="quick?.open()">＋ 添加计划</button>
+        <HlBadge v-if="!embedded" variant="brand" class="tabular">
           <CalendarCheck :size="16" aria-hidden="true" />
           <span>{{ todayDate }}</span>
         </HlBadge>
@@ -428,7 +433,7 @@ onMounted(() => {
         <EmptyState
           v-else-if="todayItems.length === 0"
           title="今天还没有待执行的计划"
-          description="可以从下方推荐模板一键添加，或创建适合自己节奏的小习惯。"
+          description="点击上方「添加计划」即可开始。"
         />
 
         <ul v-else class="hl-plan-list">
@@ -484,7 +489,8 @@ onMounted(() => {
         </ul>
       </section>
 
-      <!-- Recommended Templates & Custom Plan Form -->
+      <details class="hl-card" :open="!auth.localWorkbench">
+        <summary>更多模板与自定义排期</summary>
       <div class="grid-2">
         <section class="hl-card stack" aria-label="推荐习惯模板">
           <SectionHeader title="推荐习惯模板" />
@@ -570,9 +576,10 @@ onMounted(() => {
         </section>
       </div>
 
+      </details>
       <!-- All Plans Management -->
-      <section class="hl-card stack" aria-label="我的全部计划">
-        <SectionHeader title="我的全部计划" />
+      <details class="hl-card stack" aria-label="我的全部计划" :open="!embedded">
+        <summary class="section-title">管理全部计划</summary>
 
         <EmptyState
           v-if="!loading && plans.length === 0"
@@ -691,7 +698,7 @@ onMounted(() => {
             </template>
           </li>
         </ul>
-      </section>
+      </details>
     </template>
   </div>
 </template>

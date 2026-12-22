@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { dayFromLink, demoTarget, localRoot } from '../utils/ecgEntry'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ExternalLink, HeartPulse } from 'lucide-vue-next'
 import { apiRequest, ApiClientError } from '../api/client'
 import { sanitizeExternalHttpsUrl, useAuthStore } from '../stores/auth'
@@ -10,6 +10,7 @@ import DayJournal from '../components/common/DayJournal.vue'
 import PageHeader from '../components/common/PageHeader.vue'
 import HealthMetricCard from '../components/common/HealthMetricCard.vue'
 import EcgTrend from '../components/common/EcgTrend.vue'
+import WorkbenchAccess from '../components/common/WorkbenchAccess.vue'
 import EcgMeasurementPanel from '../components/common/EcgMeasurementPanel.vue'
 import { clearPendingMeasurement } from '../utils/ecgPending'
 import ConfirmDialog from '../components/common/ConfirmDialog.vue'
@@ -26,12 +27,21 @@ const actionBusy = ref(false)
 const error = ref('')
 const summaryError = ref('')
 const notice = ref('')
+async function loginConsent(allowed:boolean) {
+  if(allowed&&!window.confirm('允许使用已关联的工作台账号登录本人的心伴个人空间，含私人日记和周报？解除关联后权限自动失效。'))return
+  try{
+    await apiRequest('/me/ecg/login-consent',{method:'POST',body:{allowed}})
+    notice.value=allowed?'已开启工作台快捷登录。':'已关闭快捷登录，下次请用原账号登录。'
+  }catch(e){error.value=(e as Error).message}
+}
 const code = ref('')
 const consent = ref(false)
 const revokeDialog = ref(false)
 const period = ref<EcgPeriod>('day')
 const demo = ref(false)
 let firstVisit = true
+let returnRecord = ''
+const highlighted = ref('')
 const anchor = ref(formatLocalDateToday(auth.user?.timezone))
 const periods: Array<{ value: EcgPeriod; label: string }> = [{ value: 'day', label: '日' }, { value: 'month', label: '月' }, { value: 'year', label: '年' }]
 let generation = 0
@@ -98,6 +108,16 @@ async function loadSummary() {
     })
     if (isCurrent(ctx) && seq === summarySequence && linked.value) {
       summary.value = data
+      if (returnRecord && demo.value && data.demo_records?.some(r => r.session_id === returnRecord)) {
+        highlighted.value = returnRecord
+        const id = 'summary-' + returnRecord
+        returnRecord = ''
+        void nextTick(() => {
+          if (isCurrent(ctx) && seq === summarySequence) {
+            document.getElementById(id)?.scrollIntoView({ block: 'center' })
+          }
+        })
+      }
       if (link.value && data.measurement_allowed !== undefined) link.value.measurement_allowed = data.measurement_allowed
     }
   } catch (err) {
@@ -210,6 +230,8 @@ watch(() => auth.user?.id, () => {
   const today = formatLocalDateToday(auth.user?.timezone)
   anchor.value = firstVisit ? dayFromLink(today) : today
   demo.value = firstVisit && new URLSearchParams(location.search).get('demo') === '1'
+  highlighted.value = ''
+  returnRecord = demo.value ? /^#summary-(play_[0-9a-f]{32})$/.exec(location.hash)?.[1] || '' : ''
   if (auth.user) { firstVisit = false; void loadLink() }
 }, { immediate: true, flush: 'sync' })
 function showMeasurement() {
@@ -252,6 +274,7 @@ onBeforeUnmount(() => {
         <h2 class="section-title">心电摘要尚未开放</h2>
         <p>目前可在独立心电工作台登录并查看记录。</p>
       </section>
+      <WorkbenchAccess v-else-if="!linked && auth.localWorkbench && auth.user?.account?.startsWith('@workbench-')" :independent="link.independent" />
       <section v-else-if="!linked" class="hl-card stack" aria-label="关联本人心电账号">
         <div class="row-wrap"><HeartPulse :size="24" aria-hidden="true" /><h2 class="section-title">关联本人心电账号</h2></div>
         <p>先在心电平台登录本人账号并生成关联码，再回到这里完成关联。关联码 5 分钟内有效。</p>
@@ -269,12 +292,17 @@ onBeforeUnmount(() => {
         </form>
       </section>
       <template v-else>
-        <section class="hl-card row-between" aria-label="已关联的心电账号">
+        <details class="hl-card" aria-label="已关联的心电账号"><summary>账号与授权 · {{ link.ecg_username }}</summary><div class="row-between">
           <div class="stack-sm"><h2 class="section-title">心电账号：{{ link.ecg_username }}</h2>
             <p class="text-sm hl-muted">仅本人查看 · {{ link.measurement_allowed ? '已授权固定时长测量' : '只读摘要' }}<span v-if="link.expires_at"> · 授权至 {{ timestamp(link.expires_at) }}</span></p>
           </div>
           <button type="button" class="btn btn-secondary" :disabled="actionBusy" @click="revokeDialog = true">解除关联</button>
-        </section>
+        </div>
+          <div v-if="auth.localWorkbench && !auth.user?.account?.startsWith('@workbench-') && !auth.isOps" class="row-wrap">
+            <button class="btn btn-soft" @click="loginConsent(true)">允许工作台快捷登录</button>
+            <button class="btn btn-ghost" @click="loginConsent(false)">关闭快捷登录</button>
+          </div>
+        </details>
         <EcgMeasurementPanel :measurement-allowed="link.measurement_allowed === true" :ecg-url="ecgUrl" :connect-url="connectUrl" :authorization-expires-at="link.expires_at" @demo="showMeasurement" @completed="loadSummary" />
         <section class="hl-card stack-sm" aria-label="心电趋势筛选">
           <div class="row-between">
@@ -282,6 +310,7 @@ onBeforeUnmount(() => {
             <div class="row-wrap">
               <RouterLink v-if="period === 'day' && anchor <= formatLocalDateToday(auth.user?.timezone)" :to="{ path: '/journal', query: { date: anchor } }" class="btn btn-soft">写当天日记</RouterLink>
               <RouterLink to="/weekly-report" class="btn btn-soft">我的周报</RouterLink>
+              <RouterLink to="/knowledge?q=心率" class="btn btn-ghost">了解心率</RouterLink>
             </div>
           </div>
           <div class="row-between">
@@ -307,7 +336,7 @@ onBeforeUnmount(() => {
               <p class="text-sm hl-muted">{{ periodLabel }} · 最近 10 条模拟记录，不计入个人实采统计或周报。</p>
               <p v-if="!summary.demo_records?.length" class="hl-muted">所选时段没有已保存的模拟测量。</p>
               <ul class="ecg-records">
-                <li v-for="r in summary.demo_records" :key="r.session_id" class="ecg-record stack-sm">
+                <li v-for="r in summary.demo_records" :id="'summary-' + r.session_id" :key="r.session_id" class="ecg-record stack-sm" :class="{ 'ecg-returned': highlighted === r.session_id }">
                   <div class="row-between"><strong>{{ r.simulation === 'flat' ? '平直干扰' : '合成心电' }} · {{ timestamp(r.started_utc) }}</strong>
                     <a v-if="demoTarget(ecgUrl, 'record', r.session_id, anchor)" :href="demoTarget(ecgUrl, 'record', r.session_id, anchor)!" referrerpolicy="no-referrer" class="btn btn-primary btn-sm">查看模拟报告</a>
                   </div>
@@ -356,5 +385,6 @@ p { margin: 0; }
 .ecg-date input { width: 100%; min-width: 0; }
 .ecg-records { padding: 0; margin: 0; list-style: none; }
 .ecg-record { padding: 16px 0; border-top: 1px solid var(--hl-border); }
+.ecg-returned { background: var(--hl-surface); outline: 2px solid var(--hl-brand); border-radius: 12px; padding: 12px; }
 .ecg-record-id { overflow-wrap: anywhere; }
 </style>

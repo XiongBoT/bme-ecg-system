@@ -31,6 +31,8 @@ body.viewing-studio #workspace-shell,body.viewing-studio #mobile-nav,body.local-
 #archive-check input[type=checkbox]{width:19px;min-height:19px;accent-color:#086e63}
 #archive-state{font-weight:600;color:#086e63;overflow-wrap:anywhere}
 #archive-feedback{color:#8b4a13}
+.more-tools{position:relative}.more-tools summary{cursor:pointer;list-style:none}.more-tools summary::after{content:" ▾"}.more-tools[open]>div{position:absolute;z-index:15;right:0;top:calc(100% + 5px);min-width:130px;padding:6px;display:grid;gap:4px;background:white;border-radius:12px;box-shadow:0 4px 20px #153e3926;border:1px solid #d5e6e2}
+@media(max-width:720px){.more-tools[open]>div{position:static;box-shadow:none}}
 #personal-strip p{margin:5px 0 0;font-size:13px}
 #personal-dialog{width:min(570px,94vw);color:#193e40}
 #personal-content h3{font-size:17px;margin:23px 0 6px}

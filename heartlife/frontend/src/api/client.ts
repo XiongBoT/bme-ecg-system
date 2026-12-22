@@ -85,7 +85,7 @@ export async function apiRequest<T = unknown>(
     }
   }
 
-  const response = await fetch(url, {
+  const response = await (window.healthShell?.request || fetch)(url, {
     ...rest,
     method,
     headers,

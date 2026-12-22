@@ -10,6 +10,7 @@ class LinkRequest(BaseModel):
 
 
 class ExchangeResult(BaseModel):
+    replaced_operation: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     grant_token: str = Field(min_length=22, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     ecg_user_id: str = Field(pattern=r"^[a-f0-9]{32}$")
     ecg_username: str = Field(min_length=3, max_length=32)

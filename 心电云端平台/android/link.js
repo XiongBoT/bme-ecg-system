@@ -1,5 +1,43 @@
 // Dedicated WebMessagePort for the packaged page. No API access from navigated pages.
 (() => {
+  // Android's gesture, hardware key and toolbar use the same hierarchy.
+  window.ecgLinkedBack=()=>{
+    const byId=id=>document.getElementById(id);
+    const dialog=document.querySelector('dialog[open]');
+    if(dialog){
+      if(dialog.requestClose)dialog.requestClose();else dialog.close();
+      return true;
+    }
+    // HeartLife uses both native dialogs and a portalled confirmation dialog.
+    if(location.hostname==='heartlife.invalid'){
+      const close=document.querySelector('.hl-dialog-content .hl-dialog-close');
+      if(close){close.click();return true}
+      return false;
+    }
+    if(location.hostname!=='workbench.invalid')return false;
+    if (window.UnifiedHealth?.back()) return true;
+    const menu=document.querySelector('.more-tools[open]');
+    if(menu){menu.open=false;return true}
+    const host=byId('studio-root');
+    if(host&&!host.hidden&&host.shadowRoot){
+      const el=id=>host.shadowRoot.getElementById(id);
+      const study=el('study'),back=el('back'),close=el('closeStudio');
+      if(study&&!study.hidden&&back&&!back.hidden){back.click();return true}
+      if(close?.disabled)return 'busy';
+      if(close){close.click();return true}
+    }
+    const shell=byId('workspace-shell');
+    if(shell&&!shell.hidden){
+      const page=shell.dataset.mobileView;
+      if(page==='results'&&byId('back-records')){byId('back-records').click();return true}
+      if(page&&page!=='records'&&byId('nav-records')){byId('nav-records').click();return true}
+      const filters=byId('filter-panel');
+      if(filters?.open&&window.matchMedia('(max-width: 720px)').matches){filters.open=false;return true}
+      const reset=byId('health-clear');
+      if(reset&&!reset.hidden){reset.click();return true}
+    }
+    return false;
+  };
   const pending = new Map();
   let next = 0;
   const ready = new Promise(resolve => {
@@ -28,6 +66,7 @@
       throw Error('联测只连接已配对的工作台');
     const port = await ready;
     const {signal} = options;
+    const messageMethod=(options.method||'GET').toUpperCase();
     const id = ++next;
     const message = JSON.stringify({id, path:url.pathname+url.search, method:options.method||'GET',
       csrf:new Headers(options.headers).get('X-CSRF-Token')||'', body:options.body||''});
@@ -38,7 +77,14 @@
       pending.set(id, msg => {
         pending.delete(id);
         signal?.removeEventListener('abort',abort);
-        if (!msg.status) return reject(Error('电脑未连接，请检查网络或重新配对'));
+        if (!msg.status) {
+          // Retry one failed read after a short Wi-Fi interruption. Never replay writes.
+          if(!options.retried && messageMethod==='GET' && !signal?.aborted){
+            setTimeout(()=>resolve(window.fetch(path,{...options,retried:true})),700);
+            return;
+          }
+          return reject(Error('电脑未连接，请检查网络或在连接管理中重新连接'));
+        }
         const headers = {'Content-Type':'application/json'};
         if (msg.user) headers['X-ECG-User'] = msg.user;
         const life=location.hostname==='heartlife.invalid';

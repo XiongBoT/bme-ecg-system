@@ -32,7 +32,11 @@ const ttsSupported =
   Boolean(window.speechSynthesis) &&
   typeof window.SpeechSynthesisUtterance !== 'undefined'
 
-const bodyParagraphs = computed(() => splitPlainParagraphs(article.value?.body))
+const bodyParagraphs = computed(() => {
+  const paragraphs = splitPlainParagraphs(article.value?.body)
+  return paragraphs[0] === article.value?.summary?.trim() ? paragraphs.slice(1) : paragraphs
+})
+const readingCard = computed(() => article.value?.review_record?.review_type === '参考阅读')
 
 function sanitizeExternalHttpsUrl(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null
@@ -68,7 +72,7 @@ function handleToggleSpeech() {
   }
 
   window.speechSynthesis.cancel()
-  const parts = [article.value.title, article.value.summary, article.value.body]
+  const parts = [article.value.title, article.value.summary, ...bodyParagraphs.value]
     .map((s) => (s || '').trim())
     .filter(Boolean)
   const utterance = new window.SpeechSynthesisUtterance(parts.join('。'))
@@ -239,11 +243,11 @@ onBeforeUnmount(() => {
       </article>
 
       <!-- Bottom Transparency & Medical Boundary Card (UI-T21 & T-0504) -->
-      <section class="hl-card-soft stack" aria-label="课程内容审核与参考来源">
+      <section class="hl-card-soft stack" aria-label="内容说明与参考来源">
         <div class="stack-sm">
           <div class="row-wrap">
             <ShieldCheck :size="22" style="color: var(--hl-brand)" aria-hidden="true" />
-            <h2 class="card-title">课程内容审核</h2>
+            <h2 class="card-title">{{ readingCard ? '资料来源' : '课程内容审核' }}</h2>
             <HlBadge v-if="article.review_record?.review_type" variant="brand">
               {{ article.review_record.review_type }}
             </HlBadge>
@@ -251,9 +255,9 @@ onBeforeUnmount(() => {
 
           <div v-if="article.review_record" class="hl-review-box stack-sm">
             <div class="row-wrap text-sm tabular">
-              <span><strong>核验人：</strong>{{ article.review_record.reviewer }}</span>
+              <span><strong>{{ readingCard ? '整理方' : '核验人' }}</strong> · {{ article.review_record.reviewer }}</span>
               <span v-if="article.review_record.reviewed_at">
-                · <strong>核验日期：</strong>{{ article.review_record.reviewed_at }}
+                · <strong>{{ readingCard ? '整理日期' : '核验日期' }}</strong> · {{ article.review_record.reviewed_at }}
               </span>
             </div>
             <p v-if="article.review_record.note" class="text-sm hl-muted" style="margin: 0">

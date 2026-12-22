@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.accounts.schemas import LoginRequest, RegisterRequest, UpdateProfileRequest
 from app.accounts.service import (
     authenticate_and_create_session,
+    issue_session,
     register_user,
     revoke_all_user_sessions,
     serialize_me,
@@ -81,6 +82,52 @@ def api_login(
     )
     _set_auth_cookies(response, settings, raw_session, csrf_token)
     return {"user": serialize_me(user), "csrf_token": csrf_token}
+
+
+@router.post("/auth/workbench")
+def enter_workbench(payload: dict, request: Request, response: Response,
+                    db: Session = Depends(get_db), settings: Settings = Depends(get_settings),
+                    clock: Clock = Depends(get_clock)) -> dict:
+    from app.ecg.client import EcgClient
+    from app.ecg.service import bind
+    from app.db.models import EcgLink
+    from app.core.security import hash_token, hash_password, generate_token
+
+    upstream = EcgClient(settings)
+    info = upstream.workbench_session(ticket=payload.get('ticket'))
+    uid = info['profile']
+    # This reserved account namespace cannot be registered with a password.
+    name = '@workbench-' + uid
+    user = db.get(User, uid)
+    if info.get('existing'):
+        current = db.get(EcgLink, uid)
+        if (not current or current.operation_id != info['operation'] or current.state != 'active'
+                or not user or user.status != 'active' or user.roles != 'member'):
+            raise AppError(403, 'LOGIN_UNAVAILABLE', '请使用原心伴账号登录')
+    elif user is None:
+        user = User(id=uid, account=name, password_hash=hash_password(generate_token(32)),
+                    nickname=info['nickname'][:32], timezone='Asia/Shanghai', roles='member',
+                    status='active', created_at=clock.now(), updated_at=clock.now())
+        db.add(user)
+        db.commit()
+    if (not info.get('existing') and user.account != name) or user.status != 'active':
+        raise AppError(403, 'ACCOUNT_DISABLED', '当前账号不可用')
+    if info['code']:
+        previous = db.get(EcgLink, uid)
+        if previous:
+            db.delete(previous)
+            db.commit()
+        bind(db, uid, info['code'], settings, clock, upstream)
+    elif not info.get('profile_only') and not db.get(EcgLink, uid):
+        raise AppError(409, 'MISSING_LINK', '请先在工作台解除旧授权')
+    user, raw, csrf = issue_session(db, user, settings, clock, workbench=True)
+    sessions = request.app.state.workbench_leases
+    now = clock.now().timestamp()
+    for key in [k for k, entry in list(sessions.items()) if entry[0] <= now]:
+        sessions.pop(key, None)
+    sessions[hash_token(raw)] = (now + settings.session_ttl_hours * 3600, info['lease'])
+    _set_auth_cookies(response, settings, raw, csrf)
+    return {'user': serialize_me(user), 'csrf_token': csrf}
 
 
 @router.post("/auth/logout")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const embedded = !!window.healthShell
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ArrowRight, BookOpen, Search, X } from 'lucide-vue-next'
 import { api, apiRequest, ApiClientError } from '../api/client'
@@ -33,7 +34,7 @@ type ArticleWithOptionalCover = ArticleSummary & {
 
 const categories = ref<string[]>(DEFAULT_CATEGORIES)
 const selectedCategory = ref('')
-const searchQuery = ref('')
+const searchQuery = ref(new URLSearchParams(window.location.search).get('q')?.slice(0, 60) || '')
 const appliedSearch = ref('')
 const articles = ref<ArticleWithOptionalCover[]>([])
 const nextCursor = ref<string | null>(null)
@@ -209,7 +210,7 @@ onUnmounted(() => {
   <div class="stack">
     <PageHeader
       title="健康百科"
-      subtitle="经课程内容审核的权威健康科普，陪您安心了解睡眠、运动与日常养护。"
+      subtitle="了解心电、睡眠与日常活动，打开文章可查看参考来源。"
     />
 
     <!-- Search & Flat Category Filter Toolbar -->
@@ -239,6 +240,8 @@ onUnmounted(() => {
         </button>
       </form>
 
+      <details :open="!embedded">
+      <summary v-if="embedded" class="fold-line">分类 <span>{{ selectedCategory || '全部' }} ▾</span></summary>
       <div class="row-wrap" role="group" aria-label="百科分类" style="padding-top: 4px">
         <button
           type="button"
@@ -261,6 +264,7 @@ onUnmounted(() => {
           {{ cat }}
         </button>
       </div>
+      </details>
     </section>
 
     <LoadingState

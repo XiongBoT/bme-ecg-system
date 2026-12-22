@@ -56,6 +56,17 @@ def _resolve_active_session_and_user(
     user = db.scalar(select(User).where(User.id == sess.user_id))
     if user is None or user.status != "active":
         return None
+    if (raw_token.startswith('wb_') and len(raw_token) == 46) or user.account.startswith('@workbench-'):
+        from app.ecg.client import EcgClient
+        lease = request.app.state.workbench_leases.get(token_hash)
+        if not lease:
+            return None
+        status = EcgClient(settings).workbench_session(lease=lease[1])
+        if status.get('profile') != user.id:
+            return None
+        if status.get('profile_only'):
+            request.state.profile_only = True
+            request.state.independent = bool(status.get('independent'))
     return sess, user
 
 

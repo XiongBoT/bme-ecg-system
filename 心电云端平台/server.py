@@ -266,6 +266,13 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'] +
                            ([link_host] if link_host else []))
         if link_host:
+            @app.get('/pair/status', include_in_schema=False)
+            def pairing_status():
+                pair = getattr(app.state, 'pair', None)
+                if not pair:
+                    raise HTTPException(404)
+                return {'state': pair.status()}
+
             @app.get('/pair')
             def pairing_page():
                 pair = getattr(app.state,'pair',None)
@@ -283,6 +290,8 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
             pair = getattr(app.state,'pair',None)
             if not local and not (pair and pair.allows(request)):
                 return JSONResponse({'detail':'仅限本机或本次配对的手机'},status_code=403)
+            if not local:
+                pair.touch()
         who = {'kind': 'legacy'}
         if request.url.path.startswith('/api/'):
             public_update = request.method == 'GET' and request.url.path == '/api/updates'
@@ -316,6 +325,11 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                         return JSONResponse({'detail': '登录校验已失效，请刷新页面'}, status_code=403)
             elif not auth_enabled and token and not public_update and request.url.path != '/api/auth/config' and not hmac.compare_digest(request.headers.get('x-api-key', ''), token):
                 return JSONResponse({'detail': '访问凭证不正确'}, status_code=401)
+            if studio and request.url.path.startswith('/api/life-ui/'):
+                if not local or who.get('kind') != 'user' or not hmac.compare_digest(
+                        request.headers.get('x-csrf-token', ''), who['csrf_token']):
+                    return JSONResponse({'detail': '登录已变化'}, status_code=403)
+                request.state.life_session = who['csrf_token']
             origin = request.headers.get('origin')
             if origin and origin.rstrip('/') != str(request.base_url).rstrip('/'):
                 return JSONResponse({'detail': '不接受跨站请求'}, status_code=403)

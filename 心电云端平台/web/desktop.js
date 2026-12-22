@@ -35,7 +35,12 @@ $('desktop-download-close').onclick=()=>$('desktop-download').close();
 let reconnecting=false;
 $('connection-retry').onclick=async()=>{
   if(reconnecting)return;reconnecting=true;$('connection-retry').disabled=true;
-  try{if(state.ready)await refresh();else await initialize();}
+  try{
+    if(state.ready)await refresh();
+    else if(window.ecgLinkRestored && !awaitingComputer){
+      try{await api('/health');connectionStatus();}catch{/* api displays the connection problem */}
+    }else await initialize();
+  }
   finally{reconnecting=false;$('connection-retry').disabled=false;}
 };
 window.addEventListener('offline',()=>connectionStatus(connectionProblem(new TypeError('offline'))));

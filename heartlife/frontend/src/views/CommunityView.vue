@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const embedded = !!window.healthShell
 import { computed, onMounted, onUnmounted, ref, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -320,6 +321,7 @@ onUnmounted(() => {
         </button>
       </template>
     </PageHeader>
+    <RouterLink v-if="!embedded" to="/knowledge" class="btn btn-soft">浏览健康百科 →</RouterLink>
 
     <HlAlert v-if="bannerMessage" variant="success">
       {{ bannerMessage }}

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from .public_ecg import PUBLIC, decode, provenance
 from scipy.signal import sosfiltfilt, sosfilt, sosfilt_zi, welch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,9 @@ def synthetic(bpm=74):
 
 
 def inputs(kind):
+    if kind in PUBLIC:
+        clip = PUBLIC[kind]
+        return decode(clip.read(), clip.hz, FS, zero=clip.zero), 3.3
     if kind == 'real':
         path = source_path()
         if not path:
@@ -118,7 +122,7 @@ class ObservedClassifier(StreamingClassifier):
 
 
 def process(kind, raw, vref):
-    real = kind == 'real'
+    real = kind == 'real' or kind in PUBLIC
     analyzer = SignalAnalyzer()
     analyzer.detector = TraceDetector()
     model = ObservedClassifier(vref=vref) if real else None
@@ -187,7 +191,7 @@ def report(data, ticks):
     predictions = [p for p in data['results'] if p['seen'] <= n]
     rejected = [p for p in data['rejected'] if p['seen'] <= n]
     align(peaks, predictions)
-    if data['kind'] == 'real':
+    if data['kind'] == 'real' or data['kind'] in PUBLIC:
         candidates = [p for p in data['candidates'] if p['seen'] <= n]
         for beat in peaks:
             if 'model' in beat:
@@ -213,7 +217,8 @@ def report(data, ticks):
     return dict(ticks=ticks, peaks=peaks, stats=rr, counts=counts, rejected=len(rejected),
                 matched=sum('model' in p for p in peaks), quality=frames[-1][3]/n,
                 low=min(hr, default=None), high=max(hr, default=None),
-                spectrum=spectrum(raw, filtered))
+                spectrum=spectrum(raw, filtered),
+                public_source=provenance(data['kind'], ticks) if data['kind'] in PUBLIC else None)
 
 
 def traces(data, ticks):

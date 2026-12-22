@@ -1,4 +1,5 @@
-import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { createRouter, createWebHistory, createMemoryHistory, type RouteRecordRaw } from 'vue-router'
+import { embeddedRoute } from '../unified'
 import { useAuthStore } from '../stores/auth'
 
 import HomeView from '../views/HomeView.vue'
@@ -122,20 +123,27 @@ export const routes: RouteRecordRaw[] = [
 ]
 
 const router = createRouter({
-  history: createWebHistory(import.meta.env.BASE_URL),
+  history: window.healthShell ? createMemoryHistory() : createWebHistory(import.meta.env.BASE_URL),
   routes,
-  scrollBehavior() {
-    return { top: 0 }
+  scrollBehavior(_to, _from, saved) {
+    return saved || { top: 0 }
   },
 })
 
 router.beforeEach(async (to) => {
+  if (window.healthShell) {
+    const tab = embeddedRoute(to.path)
+    if (tab === 'records' || tab === 'expired') {
+      window.healthShell.navigate(tab, to.fullPath, String(to.query.date || ''))
+      return false
+    }
+  }
   const auth = useAuthStore()
   if (!auth.initialized || !auth.configLoaded) {
     await auth.bootstrap()
   }
 
-  if (typeof document !== 'undefined' && typeof to.meta.title === 'string') {
+  if (!window.healthShell && typeof document !== 'undefined' && typeof to.meta.title === 'string') {
     document.title = to.meta.title
   }
 
@@ -155,6 +163,10 @@ router.beforeEach(async (to) => {
   }
 
   return true
+})
+
+router.afterEach((to, _from, failure) => {
+  if (!failure) window.healthShell?.navigate(embeddedRoute(to.path), to.fullPath)
 })
 
 export default router

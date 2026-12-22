@@ -1,0 +1,140 @@
+// Local-only adapter for the existing Journal, Plans and WeeklyReport views.
+// No network fallback, session cookies, personal ECG imports or shared profiles.
+const bytes=new TextEncoder();
+const random=n=>crypto.getRandomValues(new Uint8Array(n));
+const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+function base64(buffer){
+  const a=new Uint8Array(buffer),parts=[];
+  for(let i=0;i<a.length;i+=16384)parts.push(String.fromCharCode(...a.subarray(i,i+16384)));
+  return btoa(parts.join(''));
+}
+export async function unlock(disk,name,password,create=false){
+  if(!name.trim()||password.length<8)throw Error('请输入名称和至少 8 位密码');
+  const subtle=crypto.subtle;
+  const slot='phone.v1.'+base64(await subtle.digest('SHA-256',bytes.encode(name.trim())));
+  const saved=JSON.parse(disk.getItem(slot)??'null');
+  if(create&&saved)throw Error('此名称已有档案，请解锁');
+  if(!create&&!saved)throw Error('未找到本机档案，请检查名称');
+  const salt=saved?binary(saved.salt):random(16);
+  const raw=await subtle.importKey('raw',bytes.encode(password),'PBKDF2',false,['deriveKey']);
+  const key=await subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},
+    raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  const params=iv=>({name:'AES-GCM',iv,additionalData:bytes.encode(slot)});
+  let state={plans:[],journals:{},records:[],posts:[]},queue=Promise.resolve();
+  if(saved){
+    const plain=await subtle.decrypt(params(binary(saved.iv)),key,binary(saved.data));
+    state=JSON.parse(new TextDecoder().decode(plain));
+  }
+  const change=fn=>{
+    const pending=queue.then(async()=>{
+      const next=JSON.parse(JSON.stringify(state));
+      const result=fn(next);
+      const iv=random(12);
+      const data=await subtle.encrypt(params(iv),key,bytes.encode(JSON.stringify(next)));
+      disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
+      state=next;
+      return result;
+    });
+    queue=pending.catch(()=>{});
+    return pending;
+  };
+  if(create)await change(()=>{});
+  return {change,get state(){return state}};
+}
+
+export function summary(clip,ticks){
+  const end=ticks*36,seen=clip.peaks.filter(p=>p.seen<=end),rr=seen.filter(p=>p.rr>0);
+  const classes={N:0,S:0,V:0};
+  for(const [at,label] of clip.labels)if(at<=end)classes[label]++;
+  const valid=clip.frames[ticks-1][3];
+  return {rate:rr.length?Math.round(600000*rr.length/rr.reduce((a,p)=>a+p.rr,0))/10:null,
+    seconds:ticks/10,usable:valid/360,quality:100*valid/end,count:seen.length,classes};
+}
+
+export function dateOf(time=new Date()){
+  return new Date(time-time.getTimezoneOffset()*60000).toISOString().slice(0,10);
+}
+function due(p,day){
+  const weekday=new Date(day+'T12:00:00').getDay()||7;
+  const schedule=p.history.filter(h=>h.since<=day).pop();
+  return !!(schedule?.mask & (1<<(weekday-1)));
+}
+export function weekly(state,start,today){
+  const cursor=new Date(start+'T12:00:00'),days=[];
+  let dueTotal=0,completed=0,journals=0;
+  for(let i=0;i<7;i++){
+    const date=dateOf(cursor);
+    if(date<=today){
+      const entry=state.journals[date];
+      if(entry)journals++;
+      const tasks=state.plans.filter(p=>due(p,date));
+      const done=tasks.filter(p=>p.checks.includes(date)).length;
+      dueTotal+=tasks.length;completed+=done;
+      days.push({date,sleep_minutes:entry?.sleep_minutes??null,activity_minutes:entry?.activity_minutes??null,
+        mood:entry?.mood??null,plans_due:tasks.length,plans_completed:done});
+    }
+    if(i<6)cursor.setDate(cursor.getDate()+1);
+  }
+  const sum=values=>values.reduce((a,b)=>a+b,0);
+  const sleep=days.map(d=>d.sleep_minutes).filter(Number.isFinite);
+  const activity=days.map(d=>d.activity_minutes).filter(Number.isFinite);
+  return {week_start:start,week_end:dateOf(cursor),status:days.length<7?'partial_week':'completed_week',
+    observed_days:days.length,journal_days:journals,daily_series:days,
+    sleep:{valid_days:sleep.length,mean_minutes:sleep.length?sum(sleep)/sleep.length:null},
+    activity:{valid_days:activity.length,total_minutes:activity.length?sum(activity):null},
+    plans:{due:dueTotal,completed,completion_rate:dueTotal?completed/dueTotal:null}};
+}
+
+export function lifeRequest(vault,name,origin=location.origin){
+  const reply=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
+  return async function request(path,init={}){
+    const url=new URL(path,origin);
+    if(url.origin!==origin||!url.pathname.startsWith('/api/v1/'))throw Error('仅可访问本机档案');
+    const key=url.pathname.slice('/api/v1/'.length),params=url.searchParams,method=init.method||'GET';
+    const body=JSON.parse(init.body||'{}'),today=dateOf(),state=vault.state;
+    const [,section,id,action,day]=key.split('/');
+    const write=async fn=>{
+      try{return reply(await vault.change(fn)||{})}
+      catch{return reply({error:{message:'本机保存失败，请检查剩余空间'}},507)}
+    };
+    if(key==='auth/workbench'||key==='public-config')return reply({});
+    if(key==='me')return reply({id:'local',account:name,nickname:name,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,roles:[]});
+    if(key==='me/notifications'||key==='plan-templates')return reply({items:[]});
+    if(key==='me/weekly-report')return reply(weekly(state,params.get('week_start'),today));
+    if(key==='me/today')return reply({date:today,items:state.plans.filter(p=>due(p,today))
+      .map(p=>({...p,plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
+    if(section==='journals'){
+      if(!id)return reply({items:Object.values(state.journals).filter(e=>e.local_date>=params.get('from')&&e.local_date<=params.get('to'))});
+      if(!/^\d{4}-\d\d-\d\d$/.test(id))return reply({},400);
+      if(method==='PUT')return write(s=>s.journals[id]={...body,local_date:id,recorded:true});
+      if(method==='DELETE')return write(s=>{delete s.journals[id]});
+      return reply(state.journals[id]||{recorded:false});
+    }
+    if(section==='plans'){
+      if(method==='GET')return reply({items:state.plans});
+      return write(s=>{
+        let p=s.plans.find(p=>p.id===id);
+        if(!id&&method==='POST'){
+          p={id:crypto.randomUUID(),active:true,history:[],checks:[]};
+          s.plans.push(p);
+        }
+        if(!p)throw Error('计划已更新');
+        if(action==='checkins'){
+          if(!due(p,day)||day>today)throw Error('不在计划内');
+          p.checks=p.checks.filter(d=>d!==day);
+          if(method==='PUT')p.checks.push(day);
+        }else{
+          for(const field of ['title','template_key','reminder_time','reminder_enabled','active','weekday_mask'])
+            if(field in body)p[field]=body[field];
+          if(body.weekdays)p.weekday_mask=body.weekdays.reduce((m,d)=>m|(1<<(d-1)),0);
+          p.weekday_mask??=127;
+          p.weekdays=[1,2,3,4,5,6,7].filter(d=>p.weekday_mask&(1<<(d-1)));
+          p.history=p.history.filter(h=>h.since!==today);
+          p.history.push({since:today,mask:p.active?p.weekday_mask:0});
+        }
+        return p;
+      });
+    }
+    return reply({},404);
+  };
+}

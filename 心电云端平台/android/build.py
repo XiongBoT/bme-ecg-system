@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parent
 PROJECT=ROOT.parent
 WEB=PROJECT/'web'
 ASSETS=('applications.js','health.js','health_core.js','health.css','navigation.css','index.html','app.js','workspace.js','devices.js','measurement.js','mobile.js',
-        'heartlife_core.js','heartlife-connect.html','heartlife-connect.js','heartlife-connect.css',
+        'heartlife_core.js','heartlife-connect.html','heartlife-connect.js','heartlife-connect.css','unified.js','unified.css',
         'workflow_core.js','review.js','tasks.html','operations.html','workflow-page.js','workflow.css',
         'annotations.js','annotations.css','backup-schedule.js',
         'physiology.js','physiology.css','experience_core.js','experience.js','experience.css',
@@ -45,7 +45,7 @@ def prepare_assets(destination: Path):
         for linked in re.findall(r'(?:src|href)="/assets/([^"?#]+)"',(destination/'web'/name).read_text(encoding='utf-8')):
             if not (destination/'web'/linked).is_file(): raise ValueError('Unpackaged asset: '+linked)
 
-def prepare_link(destination: Path, companion=False):
+def prepare_link(destination: Path, companion=False, phone=False):
     web=destination/'web'
     html=(web/'index.html').read_text(encoding='utf-8').replace(' data-native-app="android"','')
     html=html.replace('</head>', '<style>.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
@@ -59,6 +59,9 @@ def prepare_link(destination: Path, companion=False):
             raise ValueError('Build HeartLife at the root URL first')
         life=destination/'life'
         life.mkdir()
+        for ext in ('js','css'):
+            name, = re.findall(r'/assets/(index-[A-Za-z0-9_-]+[.]'+ext+r')"', index)
+            shutil.copyfile(dist/'assets'/name, life/('app.'+ext))
         for file in (dist/'assets').iterdir():
             if re.fullmatch(r'[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)',file.name):
                 shutil.copyfile(file,life/file.name)
@@ -68,6 +71,12 @@ def prepare_link(destination: Path, companion=False):
         (web/'linked-connect.html').write_text(connect.replace('<head>','<head>'+loader),encoding='utf8')
         linked=web/'linked.html'
         linked.write_text(linked.read_text(encoding='utf8').replace('<head>','<head><meta name="paired-life" content="1">'),encoding='utf8')
+    if phone:
+        from phone_data import prepare
+        offline = destination/'phone'
+        prepare(offline)
+        for file in ('phone.html','phone.css','phone.js','phone-store.mjs'):
+            shutil.copyfile(ROOT/file,offline/file)
     studio=destination/'studio-assets'
     studio.mkdir()
     for name in ('studio.js','studio.css','personal.js','plots.js'):
@@ -76,6 +85,7 @@ def prepare_link(destination: Path, companion=False):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--phone',action='store_true',help='Use the course Python environment to add standalone Android profiles and verified PhysioNet replays')
     parser.add_argument('--companion',action='store_true',help='Include local HeartLife in the paired build')
     parser.add_argument('--linked',action='store_true',help='Build independent classroom pairing APK')
     parser.add_argument('--sdk',type=Path,default=os.getenv('ANDROID_HOME'))
@@ -93,7 +103,14 @@ def main():
     build=Path(tempfile.mkdtemp(prefix='build-',dir=work))
     assets=build/'assets';prepare_assets(assets)
     if args.companion and not args.linked: parser.error('--companion requires --linked')
-    if args.linked: prepare_link(assets,args.companion)
+    if args.phone and not args.companion: parser.error('--phone requires --companion and --linked')
+    zxing = PROJECT.parent/'work/core-3.5.3.jar'
+    if args.linked:
+        if not zxing.is_file() or hashlib.sha256(zxing.read_bytes()).hexdigest() != (
+                '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82'):
+            parser.error('Prepare the pinned ZXing core 3.5.3 JAR as described in android/README.md')
+        shutil.copyfile(ROOT/'ZXING-LICENSE.txt',assets/'ZXING-LICENSE.txt')
+    if args.linked: prepare_link(assets,args.companion,args.phone)
     if args.prepare_only:
         print('Prepared exact app assets:',assets)
         return
@@ -116,10 +133,17 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="12"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.8"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
+        text=text.replace('<application ', '<uses-permission android:name="android.permission.CAMERA" />\n'
+                          '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
+                          '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n'
+                          '    <application ')
         manifest.write_text(text,encoding='utf-8')
+        for name in ('PairCamera.java','PairQr.java'):
+            shutil.copyfile(ROOT/name,sources/name)
         shutil.copyfile(ROOT/'LinkActivity.java',sources/'LinkActivity.java')
     (res/'drawable').mkdir(exist_ok=True)
     shutil.copyfile(WEB/'icons/icon-192.png',res/'drawable/app_icon.png')
@@ -130,11 +154,11 @@ def main():
     classes=build/'classes';classes.mkdir()
     # javac needs the JDK's LambdaMetafactory while compiling Java 8 lambdas;
     # Android's platform stubs alone do not contain that compiler entry point.
-    run(javac,'-J-Duser.language=en','-J-Duser.country=US','-encoding','UTF-8','--release','8','-classpath',android,
+    run(javac,'-J-Duser.language=en','-J-Duser.country=US','-encoding','UTF-8','--release','8','-classpath',os.pathsep.join(map(str,[android,zxing] if args.linked else [android])),
         '-d',classes,*sorted(sources.rglob('*.java')))
     dex=build/'dex';dex.mkdir()
     run(java,'-cp',tools/'lib/d8.jar','com.android.tools.r8.D8','--release','--min-api','26',
-        '--lib',android,'--output',dex,*sorted(classes.rglob('*.class')))
+        '--lib',android,'--output',dex,*sorted(classes.rglob('*.class')),*([zxing] if args.linked else []))
     with zipfile.ZipFile(apk,'a',compression=zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(dex.glob('*.dex')): archive.write(path,path.name)
     aligned=build/'aligned.apk';run(align,'-f','-p','4',apk,aligned)
@@ -170,9 +194,12 @@ def main():
         names=archive.namelist()
         assert 'classes.dex' in names and 'AndroidManifest.xml' in names
         assert not any('fixture' in n or 'preview' in n or 'credentials' in n for n in names)
+        assert ('assets/phone/index.json' in names)==args.phone
         assert 'assets/web/mobile.js' in names
         assert 'assets/web/pwa.js' not in names
         assert ('assets/web/linked.html' in names)==args.linked
+        assert ('android.permission.CAMERA' in metadata)==args.linked
+        assert ('assets/ZXING-LICENSE.txt' in names)==args.linked
         if args.linked:
             assert 'assets/studio-assets/studio.js' in names and 'assets/web/link.js' in names
             assert 'com.xiongbot.ecgrecords.linked' in metadata

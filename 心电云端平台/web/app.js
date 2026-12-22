@@ -39,6 +39,10 @@ function connectionStatus(problem=null) {
   $('service').classList.toggle('off',!!problem);
 }
 function connectionProblem(error,status=0){
+  if(typeof location!=='undefined' && location.hostname==='workbench.invalid' && status!==401){
+    return {kind:'paired',title:status>=500?'电脑服务暂不可用':'正在重新连接电脑',
+      message:'请保持电脑联测窗口开启，确认手机与电脑在同一网络。若已重启服务，请在连接管理中断开并重新扫码。'};
+  }
   return ECGConnection.describeFailure(error,status,typeof navigator==='undefined'||navigator.onLine!==false);
 }
 function detailFeedback(message = '', retry = false) {
@@ -108,7 +112,7 @@ function renderList() {
     const button=document.createElement('button'); button.className='session'+(s.session_id===state.selected?' active':'');
     button.dataset.sessionId = s.session_id;
     const day=typeof ECGExperience!=='undefined'?ECGExperience.localDay(s.first_uploaded_at || s.received_at):'';
-    if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=day+' · 上传登记';parent.append(heading);previousDay=day;}
+    if(day && day!==previousDay){const heading=document.createElement('h3');heading.className='session-day mobile-only';heading.textContent=state.localStudio?day:day+' · 上传登记';parent.append(heading);previousDay=day;}
     button.setAttribute('aria-pressed', String(s.session_id===state.selected));
     const title=document.createElement('span'); title.className='session-title'; title.textContent=s.name || sources[s.source] || '来源未知';
     const tag=document.createElement('span'); tag.className='session-kind'; tag.textContent=s.studio?(s.studio.kind==='real'?'回放':'模拟'):kinds[s.provenance?.kind] || kinds.unknown;

@@ -15,6 +15,7 @@ import org.json.JSONObject;
 /** Only packaged files run in this view. The LAN endpoint supplies JSON, never scripts. */
 public final class LinkActivity extends Activity {
     private static final String ORIGIN="https://workbench.invalid";
+    private static final String PHONE="https://phone.invalid";
     private static final String LIFE="https://heartlife.invalid";
     private static boolean allowedPage(Uri uri) {
         if (!"https".equals(uri.getScheme())) return false;
@@ -33,6 +34,9 @@ public final class LinkActivity extends Activity {
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if(Build.VERSION.SDK_INT>=33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::navigateBack);
         root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
@@ -45,54 +49,61 @@ public final class LinkActivity extends Activity {
         TextView title=new TextView(this);
         title.setText("心电健康助手");
         title.setTextColor(Color.rgb(8,110,99));
-        title.setTextSize(22);
+        title.setTextSize(20);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("同网联测请选择电脑工作台。连接后，手机与电脑登录同一个工作台账号。");
+        welcome.setText("连接电脑可同步测量与记录。手机单机使用独立的本机档案。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
+        try (InputStream ignored=getAssets().open("phone/index.json")) {
+            Button phone=new Button(this);
+            phone.setText("手机单机 · 无需电脑");
+            phone.setOnClickListener(v -> open(null));
+            root.addView(phone);
+        } catch(IOException absent) {welcome.setText("连接电脑可同步测量与记录。");}
         Button cloud=new Button(this);
         cloud.setText("云端工作台 · 使用原项目账号");
         cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
-        Button life=new Button(this);
-        life.setText("云端心伴 · 日记与周报");
-        life.setOnClickListener(v -> {
-            try {
-                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                    Uri.parse(WebPolicy.ORIGIN+"/heartlife/ecg")));
-            } catch(android.content.ActivityNotFoundException e) {
-                Toast.makeText(this,"请在浏览器中打开心伴",Toast.LENGTH_LONG).show();
-            }
-        });
         TextView local=new TextView(this);
-        local.setText("电脑工作台 · 同网联测");
+        local.setText("与电脑同步");
         local.setTextColor(Color.rgb(8,110,99));
-        local.setPadding(0,dp(24),0,0);
-        local.setTextSize(18);
+        local.setPadding(0,dp(18),0,dp(6));
+        local.setTextSize(16);
         root.addView(local);
         TextView instructions=new TextView(this);
-        instructions.setText("\n电脑解压后启动「启动手机联测」。手机和电脑连接同一可信网络。\n\n用手机本地扫码工具复制电脑上的配对文本，粘贴到下方。每次重启电脑服务都要重新配对。请勿使用他人提供的配对码。\n");
-        instructions.setTextSize(16);
+        instructions.setText("电脑运行「启动手机联测.cmd」，手机连接同一可信 Wi-Fi 或热点。");
+        instructions.setTextSize(14);
+        instructions.setPadding(0,0,0,dp(10));
         root.addView(instructions);
-        EditText input=new EditText(this);
+        Button scan=new Button(this);
+        scan.setText("扫码连接电脑");
+        scan.setTextColor(Color.WHITE);
+        scan.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(8,110,99)));
+        scan.setOnClickListener(v->{
+            if(checkSelfPermission(android.Manifest.permission.CAMERA)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+                scan();
+            else requestPermissions(new String[]{android.Manifest.permission.CAMERA},42);
+        });
+        root.addView(scan);
+        Button manual=new Button(this);
+        manual.setText("手动配对");
+        root.addView(manual);
+        LinearLayout fields=new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setVisibility(View.GONE);
+        root.addView(fields);
+        manual.setOnClickListener(v->fields.setVisibility(fields.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
+        input=new EditText(this);
         input.setHint("粘贴 ECG1 开头的配对文本");
-        input.setMaxLines(3);
         input.setSaveEnabled(false);
         input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        root.addView(input);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2048)});
+        fields.addView(input);
         Button pair=new Button(this);
         pair.setText("连电脑");
-        pair.setOnClickListener(v -> {
-            try {
-                LinkClient client=new LinkClient(input.getText().toString());
-                new AlertDialog.Builder(this).setTitle("请与电脑屏幕逐项核对")
-                    .setMessage("地址　"+client.address+"\n指纹　"+client.fingerprint+"\n\n确认后，手机与电脑共用电脑工作台。云端归档需另行授权。请登录电脑工作台账号。")
-                    .setNegativeButton("取消",null)
-                    .setPositiveButton("一致，连接",(dialog,which)->{input.setText("");open(client);}).show();
-            } catch(Exception ex) {input.setError("配对文本无效或已过期，请重新扫码并检查系统时间");}
-        });
+        pair.setOnClickListener(v->confirmCode(input.getText().toString()));
         Button paste=new Button(this);
         paste.setText("从剪贴板粘贴并核对");
         paste.setOnClickListener(v -> {
@@ -107,41 +118,195 @@ public final class LinkActivity extends Activity {
                 pair.performClick();
             } catch(Exception e){input.setError("请手动粘贴配对文本");}
         });
-        root.addView(paste);
-        root.addView(pair);
+        fields.addView(paste);
+        fields.addView(pair);
         TextView remote=new TextView(this);
         remote.setText("公网服务 · 与电脑工作台分别保存数据");
         remote.setPadding(0,dp(24),0,dp(10));
         remote.setTextColor(Color.rgb(65,92,92));
         root.addView(remote);
         root.addView(cloud);
-        root.addView(life);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
     }
 
+    private EditText input;
+    private PairCamera camera;
+    private final Handler timer=new Handler(Looper.getMainLooper());
+    private final ExecutorService checks=Executors.newSingleThreadExecutor();
+    private TextView label;
+    private LinkClient activeClient;
+    private boolean foreground, checking, interrupted, needsPair;
+    private int attempt;
+    private final Runnable check=()->ping(false);
+
+    private void scan(){ camera=new PairCamera(this,pool,this::confirmCode); }
+
+    @Override public void onRequestPermissionsResult(int request,String[] names,int[] results){
+        super.onRequestPermissionsResult(request,names,results);
+        if(request!=42 || isDestroyed() || isFinishing() || web!=null)return;
+        if(results.length>0 && results[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)scan();
+        else Toast.makeText(this,"未使用相机，可展开手动配对粘贴配对文本",Toast.LENGTH_LONG).show();
+    }
+
+    private void confirmCode(String code){
+        try {
+            LinkClient client=new LinkClient(code);
+            new AlertDialog.Builder(this).setTitle("核对电脑信息")
+                .setMessage("地址　"+client.address+"\n指纹　"+client.fingerprint+"\n\n请与电脑配对页核对，连接后用同一工作台账号登录。")
+                .setNegativeButton("取消",null)
+                .setPositiveButton("一致，连接",(dialog,which)->connect(client)).show();
+        } catch(Exception ex){
+            Toast.makeText(this,"配对码无效或已过期，请检查系统时间并重新扫码",Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static final String UNREACHABLE="电脑未响应，请确认两端连接同一可信网络，电脑联测窗口仍在运行。若电脑已重启服务，请重新扫码。";
+    private static final String EXPIRED="配对已失效或证书不匹配，请核对系统时间并重新扫码。";
+
+    private static String probe(LinkClient client){
+        try{
+            int status=client.probe();
+            return status==200?null:status==403?EXPIRED:UNREACHABLE;
+        } catch(javax.net.ssl.SSLException error){return EXPIRED;}
+        catch(Exception error){return UNREACHABLE;}
+    }
+
+    private void connect(LinkClient client){
+        final int id=++attempt;
+        AlertDialog wait=new AlertDialog.Builder(this).setTitle("正在连接电脑")
+            .setMessage(client.address).setNegativeButton("取消",(d,w)->attempt++)
+            .setOnCancelListener(d->attempt++).show();
+        checks.execute(()->{
+            String problem=probe(client);
+            runOnUiThread(()->{
+                if(isDestroyed() || isFinishing() || id!=attempt || web!=null)return;
+                wait.dismiss();
+                if(problem==null){input.setText("");open(client);return;}
+                AlertDialog.Builder error=new AlertDialog.Builder(this).setTitle("未能连接电脑")
+                    .setMessage(client.address+"\n\n"+problem)
+                    .setNegativeButton("返回配对",null);
+                if(!EXPIRED.equals(problem))error.setPositiveButton("重试",(d,w)->connect(client));
+                error.show();
+            });
+        });
+    }
+
+    private void ping(boolean manual){
+        if(!foreground || activeClient==null || checking)return;
+        timer.removeCallbacks(check);
+        checking=true;
+        if(manual)label.setText("正在检查连接");
+        checks.execute(()->{
+            String problem=probe(activeClient);
+            runOnUiThread(()->{
+                if(isDestroyed() || isFinishing())return;
+                checking=false;
+                boolean recovered=problem==null && (manual || interrupted);
+                interrupted=problem!=null || (!foreground && recovered);
+                needsPair=EXPIRED.equals(problem);
+                label.setText(needsPair?"需重新配对":interrupted?"正在重连…":"电脑已连接");
+                label.setTextColor(interrupted?Color.rgb(149,76,14):Color.rgb(8,110,99));
+                if(foreground){
+                    if(recovered)web.evaluateJavascript("window.ecgLinkRestored?.()",null);
+                    if(manual || recovered)Toast.makeText(this,problem==null?"电脑已连接":problem,Toast.LENGTH_SHORT).show();
+                    if(!needsPair)timer.postDelayed(check,interrupted?4000:12000);
+                }
+            });
+        });
+    }
+
+    @Override protected void onResume(){
+        super.onResume();
+        foreground=true;
+        if(activeClient!=null)ping(false);
+    }
+
+    @Override protected void onPause(){
+        foreground=false;
+        timer.removeCallbacks(check);
+        if(camera!=null){camera.dismiss();camera=null;}
+        super.onPause();
+    }
+
     private void confirmDisconnect() {
-        new AlertDialog.Builder(this).setTitle("断开电脑联测？")
-            .setMessage("断开后需重新配对和登录。正在进行的测量会在电脑上继续。")
+        if(clientAddress==null){
+            web.evaluateJavascript("window.phoneBusy && window.phoneBusy()", result -> {
+                if ("true".equals(result)) {
+                    Toast.makeText(this,"请先结束测量或等待保存",Toast.LENGTH_SHORT).show();return;
+                }
+                new AlertDialog.Builder(this).setTitle("离开手机单机？")
+                    .setMessage("已保存的数据留在手机上，未保存的输入将丢失。")
+                    .setNegativeButton("取消",null).setPositiveButton("返回选择",(d,w)->recreate()).show();
+            });
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("连接管理")
+            .setMessage("电脑地址 "+clientAddress+" · "+label.getText()+"\n\n重新连接会保留当前页面。电脑服务重启后，请断开再扫码。断开前请保存输入。测量会在电脑上继续。")
             .setNegativeButton("继续联测",null)
+            .setNeutralButton("重新连接",(d,w)->ping(true))
             .setPositiveButton("断开",(dialog,which)->recreate()).show();
     }
 
-    @Override public void onBackPressed() {
-        if(web!=null)confirmDisconnect();
-        else super.onBackPressed();
+    private String clientAddress;
+    private boolean navigating;
+    private void navigateBack() {
+        if(web==null){moveTaskToBack(true);return;}
+        if(navigating)return;
+        navigating=true;
+        String start=web.getUrl();
+        web.evaluateJavascript("window.ecgLinkedBack ? window.ecgLinkedBack() : false", result -> {
+            navigating=false;
+            if(isDestroyed() || isFinishing() || !Objects.equals(start,web.getUrl()))return;
+            if("true".equals(result))return;
+            if(JSONObject.quote("busy").equals(result)){
+                Toast.makeText(this,"请先结束测量或回放，或等待加载完成",Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if(web.canGoBack())web.goBack();
+            else moveTaskToBack(true);
+        });
     }
+    @Override public void onBackPressed(){navigateBack();}
 
     private void open(LinkClient client) {
+        final boolean offline=client==null;
+        activeClient=client;
+        clientAddress=offline?null:client.address;
         ((ViewGroup)root.getParent()).removeView(root);
         root.removeAllViews();
         setContentView(root);
         root.setPadding(0,0,0,0);
+        LinearLayout bar=new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        Button back=new Button(this);
+        back.setText("‹ 返回");
+        back.setOnClickListener(v->navigateBack());
+        bar.addView(back);
+        TextView connected=new TextView(this);
+        label=connected;
+        connected.setText(offline?"手机单机":"电脑已连接");
+        if(!offline && foreground)timer.postDelayed(check,12000);
+        connected.setGravity(Gravity.CENTER);
+        connected.setTextColor(Color.rgb(8,110,99));
+        connected.setContentDescription(offline?"手机单机":"电脑联测 "+client.address);
+        bar.addView(connected,new LinearLayout.LayoutParams(0,-2,1));
         Button close=new Button(this);
-        close.setText("电脑联测 · "+client.address+"　断开");
+        close.setText(offline?"切换模式":"连接管理");
         close.setOnClickListener(v->confirmDisconnect());
-        root.addView(close);
+        bar.addView(close);
+        for (Button button : new Button[]{back, close}) {
+            button.setAllCaps(false);
+            button.setTextSize(13);
+            button.setMinHeight(0);
+            button.setMinimumHeight(0);
+            button.setBackgroundColor(Color.TRANSPARENT);
+            button.setTextColor(Color.rgb(8, 110, 99));
+            button.setPadding(dp(12), 0, dp(12), 0);
+        }
+        connected.setTextSize(12);
+        root.addView(bar, new LinearLayout.LayoutParams(-1, dp(42)));
         web=new WebView(this);
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -153,25 +318,29 @@ public final class LinkActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-                return !r.isForMainFrame() || !allowedPage(r.getUrl());
+                return !r.isForMainFrame() || (offline ? !(PHONE+"/").equals(r.getUrl().toString()) : !allowedPage(r.getUrl()));
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
                 Uri u=req.getUrl();
                 String path=u.getPath();
                 boolean life="heartlife.invalid".equals(u.getAuthority());
-                if ("https".equals(u.getScheme()) && (life || "workbench.invalid".equals(u.getAuthority()))
+                if ("https".equals(u.getScheme()) && (offline ? "phone.invalid".equals(u.getAuthority()) : life || "workbench.invalid".equals(u.getAuthority()))
                         && path!=null && "GET".equals(req.getMethod())) {
                     String file=null;
-                    if (req.isForMainFrame() && allowedPage(u))
+                    if (offline && req.isForMainFrame() && "/".equals(path)) file="phone/phone.html";
+                    else if (offline && path.matches("/phone/([a-z0-9_-]+[.]json|phone[.](css|js)|phone-store[.]mjs)")) file=path.substring(1);
+                    else if (req.isForMainFrame() && allowedPage(u))
                         file=life ? "life/index.html" : "/".equals(path) ? "web/linked.html" : "web/linked-connect.html";
                     else if ("/assets/link.js".equals(path)) file="web/link.js";
+                    else if (!life && ("/life-assets/app.js".equals(path) || "/life-assets/app.css".equals(path)))
+                        file="life/"+path.substring(13);
                     else if (life && path.matches("/assets/[A-Za-z0-9_-]+[.](js|css|svg|png|woff2)"))
                         file="life/"+path.substring(8);
                     else if (!life && path.matches("/studio-assets/(studio[.]css|(personal|plots|studio)[.]js)"))
                         file=path.substring(1);
                     else if (!life && path.startsWith("/assets/")) file=WebPolicy.asset(path);
                     if (file!=null && (req.isForMainFrame()||!file.endsWith(".html"))) {
-                        String mime=file.endsWith(".css")?"text/css":file.endsWith(".js")?"application/javascript":
+                        String mime=file.endsWith(".css")?"text/css":file.endsWith(".json")?"application/json":(file.endsWith(".js")||file.endsWith(".mjs"))?"application/javascript":
                             file.endsWith(".png")?"image/png":"text/html";
                         try {
                             return new WebResourceResponse(mime,"UTF-8",200,"OK",
@@ -187,7 +356,7 @@ public final class LinkActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v,String url) {
                 Uri current=Uri.parse(url);
-                if (!allowedPage(current) || channel!=null || isDestroyed()) return;
+                if (offline || !allowedPage(current) || channel!=null || isDestroyed()) return;
                 boolean life="heartlife.invalid".equals(current.getAuthority());
                 WebMessagePort[] pair=web.createWebMessageChannel();
                 channel=pair[0];
@@ -200,7 +369,7 @@ public final class LinkActivity extends Activity {
             }
         });
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
-        web.loadUrl(ORIGIN+"/");
+        web.loadUrl((offline?PHONE:ORIGIN)+"/");
     }
 
     private void respond(LinkClient client,WebMessagePort sender,String payload,boolean life) {
@@ -209,17 +378,30 @@ public final class LinkActivity extends Activity {
             JSONObject out=new JSONObject().put("id",in.getInt("id"));
             try {
                 String path=in.getString("path");
-                if(life!=path.startsWith("/api/v1/") || path.contains("..") || path.contains("\\") || path.split("[?]",2)[0].contains("%"))throw new IllegalArgumentException();
+                // The bundled dashboard also hosts the private diary and plans.
+                // A legacy standalone page still has no access to ECG endpoints.
+                if((life && !path.startsWith("/api/v1/")) || path.contains("..") || path.contains("\\") || path.split("[?]",2)[0].contains("%"))throw new IllegalArgumentException();
                 LinkClient.Reply reply=client.send(path,in.getString("method"),
                     in.getString("body"),in.getString("csrf"));
                 out.put("status",reply.status).put("body",reply.body).put("user",reply.user);
-            } catch(Exception e) {out.put("status",0);}
+            } catch(Exception e) {
+                out.put("status",0);
+                runOnUiThread(()->{
+                    if(foreground && channel==sender && !checking && !needsPair && !interrupted){
+                        interrupted=true;
+                        label.setText("正在重连…");
+                        ping(false);
+                    }
+                });
+            }
             String response=out.toString();
             runOnUiThread(()->{if(channel==sender)channel.postMessage(new WebMessage(response));});
         } catch(org.json.JSONException ignored) {}
     }
 
     @Override protected void onDestroy() {
+        timer.removeCallbacks(check);
+        checks.shutdownNow();
         pool.shutdownNow();
         if(channel!=null){channel.close();channel=null;}
         if(web!=null){root.removeView(web);web.destroy();}

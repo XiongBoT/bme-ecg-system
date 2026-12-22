@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { completeHabit } from '../utils/quickPlan'
 import { dayFromLink } from '../utils/ecgEntry'
+import { useRoute } from 'vue-router'
 import { computed, onMounted, ref, watch } from 'vue'
 import {
   CalendarCheck,
@@ -48,7 +50,15 @@ const TACTILE_MOOD_OPTIONS: Array<{ value: MoodValue; label: string }> = [
 ]
 
 const todayStr = computed(() => formatLocalDateToday(auth.user?.timezone))
-const selectedDate = ref(dayFromLink(todayStr.value))
+const embedded = !!window.healthShell
+const phone = window.healthShell?.phone
+const monthOpen = ref(!embedded)
+const extrasOpen = ref(!embedded)
+const route = embedded ? useRoute() : null
+const selectedDate = ref(dayFromLink(todayStr.value, String(route?.query.date || '')))
+if (route) watch(() => route.query.date, date => {
+  selectedDate.value = dayFromLink(todayStr.value, String(date || ''))
+})
 
 const entries = ref<JournalEntry[]>([])
 const currentRecorded = ref(false)
@@ -241,6 +251,10 @@ async function handleSave() {
     const saved = await api.put<JournalEntry>(`/me/journals/${selectedDate.value}`, payload)
     applyEntryToForm(saved || { ...payload, local_date: selectedDate.value, recorded: true })
     statusMessage.value = '已保存当日生活健康记录'
+    if(selectedDate.value===todayStr.value) {
+      try{await completeHabit('quick-journal',selectedDate.value)}
+      catch{statusMessage.value+='，计划打卡请在首页确认'}
+    }
     await loadMonthAndDate(selectedDate.value)
   } catch (err) {
     // Preserve all user form inputs on failure
@@ -289,14 +303,14 @@ onMounted(() => {
 <template>
   <div class="narrow-container stack">
     <PageHeader
-      title="生活健康记录"
+      :title="embedded ? '日记' : '生活健康记录'"
       subtitle="如实记录睡眠、活动与心情，空白未填项将保持“未记录”，不会按 0 计入统计。"
     >
       <template #actions>
-        <RouterLink v-if="auth.publicConfig.ecg_integration_enabled" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
+        <RouterLink v-if="phone || auth.publicConfig.ecg_integration_enabled" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
         <RouterLink to="/weekly-report" class="btn btn-secondary btn-sm">
           <CalendarCheck :size="18" aria-hidden="true" />
-          <span>查看健康周报</span>
+          <span>{{ embedded ? '周报' : '查看健康周报' }}</span>
         </RouterLink>
       </template>
     </PageHeader>
@@ -325,12 +339,15 @@ onMounted(() => {
           </button>
         </div>
 
-        <HlBadge variant="brand" class="tabular">
+        <HlBadge v-if="!embedded" variant="brand" class="tabular">
           {{ selectedDate.slice(0, 7) }} · 已记录 {{ recordedDateSet.size }} 天
         </HlBadge>
       </div>
 
-      <div class="hl-month-strip" role="group" aria-label="当月日期快速切换">
+      <button v-if="embedded" class="fold-line" type="button" :aria-expanded="monthOpen" @click="monthOpen = !monthOpen">
+        本月已记 {{ recordedDateSet.size }} 天 <span>{{ monthOpen ? '收起日历 −' : '展开日历 ＋' }}</span>
+      </button>
+      <div v-show="monthOpen" class="hl-month-strip" role="group" aria-label="当月日期快速切换">
         <button
           v-for="d in monthDays"
           :key="d.date"
@@ -370,7 +387,7 @@ onMounted(() => {
 
     <!-- Warm Non-Judgmental Unrecorded Prompt Card (PRD §5.3 / §5.4) -->
     <section
-      v-if="!currentRecorded && !loading"
+      v-if="!embedded && !currentRecorded && !loading"
       class="hl-card-soft hl-unrecorded-card"
       aria-label="当日记录提示"
     >
@@ -420,7 +437,7 @@ onMounted(() => {
             :value="sleepInput"
             @input="sleepInput = ($event.target as HTMLInputElement).value"
           />
-          <div class="row-wrap" aria-label="常用睡眠时长快捷填入">
+          <div v-if="!embedded" class="row-wrap" aria-label="常用睡眠时长快捷填入">
             <button
               v-for="chip in SLEEP_QUICK_CHIPS"
               :key="chip.value"
@@ -461,7 +478,7 @@ onMounted(() => {
             :value="activityInput"
             @input="activityInput = ($event.target as HTMLInputElement).value"
           />
-          <div class="row-wrap" aria-label="常用活动时长快捷填入">
+          <div v-if="!embedded" class="row-wrap" aria-label="常用活动时长快捷填入">
             <button
               v-for="chip in ACTIVITY_QUICK_CHIPS"
               :key="chip.value"
@@ -518,7 +535,10 @@ onMounted(() => {
       </div>
 
       <!-- Symptom / Feeling Self-Description Tags (Never Diagnostic) -->
-      <div class="field">
+      <button v-if="embedded" type="button" class="fold-line" :aria-expanded="extrasOpen" @click="extrasOpen = !extrasOpen">
+        身体感受与私密备注 <span>{{ extrasOpen ? '收起 −' : selectedTags.length || noteInput ? '已填写 · 查看' : '展开 ＋' }}</span>
+      </button>
+      <div v-show="extrasOpen" class="field">
         <span class="field-label">日常身体感受自述（可选，不做疾病诊断）</span>
         <div class="row-wrap" role="group" aria-label="感受标签选择">
           <button
@@ -565,7 +585,7 @@ onMounted(() => {
       </div>
 
       <!-- Private Note with Clear Privacy Guarantee -->
-      <div class="field">
+      <div v-show="extrasOpen" class="field">
         <label for="journal-note" class="field-label">私密备注（可选）</label>
         <textarea
           id="journal-note"

@@ -46,8 +46,8 @@ def main():
     profile = Path(tempfile.mkdtemp(dir=output, prefix=time.strftime('%Y%m%d-%H%M%S-')))
     print('心电健康助手 · 本机工作台', flush=True)
     print('本次数据独立保存，关闭两个窗口后退出。', flush=True)
-    stats = prepare(profile, root)
-    print('心伴 · 百科 {articles} 篇 · 社区 {posts} 帖 · 挑战 {challenges} 项'.format(**stats), flush=True)
+    prepare(profile, root)
+    print('正在加载百科、社区和习惯挑战…', flush=True)
     env = {**os.environ, 'LOCALAPPDATA': str(profile), 'PYTHONUTF8': '1'}
     command = [sys.executable, '-B', '-X', 'utf8', '-m', 'course', '--heartlife', '--no-browser']
     with subprocess.Popen(command, cwd=root, env=env, stdout=subprocess.PIPE, encoding='utf8') as server:

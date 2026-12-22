@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const embedded = !!window.healthShell
 import { onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
@@ -440,7 +441,7 @@ onMounted(() => {
         <div class="stack-sm" style="flex: 1; min-width: 0">
           <div class="row-wrap">
             <h1 class="page-title">{{ auth.user?.nickname || '我的空间' }}</h1>
-            <HlBadge v-if="auth.user?.account" class="tabular">@{{ auth.user.account }}</HlBadge>
+            <HlBadge v-if="!embedded && auth.user?.account" class="tabular">{{ auth.user.account.startsWith('@workbench-') ? '本机工作台账号' : '@'+auth.user.account }}</HlBadge>
             <HlBadge v-if="auth.user?.is_demo && !auth.localWorkbench" variant="brand">演示账号</HlBadge>
             <HlBadge v-if="auth.isOps" variant="accent">
               {{ auth.isModerator && auth.isEditor ? '审核 · 编辑' : auth.isModerator ? '社区审核' : '科普编辑' }}
@@ -449,7 +450,7 @@ onMounted(() => {
           <p v-if="auth.user?.bio" class="hl-muted text-sm user-content" style="margin: 0">
             {{ auth.user.bio }}
           </p>
-          <p v-else class="hl-muted text-sm" style="margin: 0">
+          <p v-else-if="!embedded" class="hl-muted text-sm" style="margin: 0">
             在这里管理您的个人资料、字号对比度偏好、亲友关怀授权与账号安全。
           </p>
         </div>
@@ -465,7 +466,7 @@ onMounted(() => {
           <span>查看公开主页</span>
         </RouterLink>
 
-        <RouterLink to="/notifications" class="btn btn-secondary btn-sm">
+        <RouterLink v-if="!embedded" to="/notifications" class="btn btn-secondary btn-sm">
           <Bell :size="18" aria-hidden="true" />
           <span>消息通知</span>
           <HlBadge v-if="auth.unreadCount > 0" variant="accent" class="tabular">
@@ -483,7 +484,7 @@ onMounted(() => {
     <!-- Accessible Flat Wrapping Tablist (>=48px targets, zero mobile horizontal overflow) -->
     <div class="hl-profile-tabs" role="tablist" aria-label="个人中心栏目">
       <button
-        v-for="t in PROFILE_TABS"
+        v-for="t in PROFILE_TABS.filter(t => !embedded || t.key !== 'display')"
         :key="t.key"
         type="button"
         role="tab"
@@ -550,7 +551,7 @@ onMounted(() => {
         </div>
       </form>
 
-      <section class="hl-card stack-sm" aria-label="健康记录与功能快捷入口">
+      <section v-if="!embedded" class="hl-card stack-sm" aria-label="健康记录与功能快捷入口">
         <h2 class="section-title">日常健康与陪伴入口</h2>
         <div class="grid-2">
           <FeatureTile
@@ -868,7 +869,7 @@ onMounted(() => {
           <h2 class="section-title">账号与数据隐私</h2>
         </div>
         <p class="text-sm hl-muted" style="margin: 0">
-          您可以随时导出自己在心伴记录的完整 JSON 数据，或管理当前登录设备会话。
+          {{ embedded ? '导出日记、习惯和社区资料。' : '您可以随时导出自己在心伴记录的完整 JSON 数据，或管理当前登录设备会话。' }}
         </p>
 
         <div class="row-wrap" style="padding-top: 4px">
@@ -882,18 +883,18 @@ onMounted(() => {
             <span>{{ exportingData ? '正在导出...' : '导出个人数据 JSON' }}</span>
           </button>
 
-          <button type="button" class="btn btn-secondary btn-sm" @click="handleRevokeAllSessions">
+          <button v-if="!embedded" type="button" class="btn btn-secondary btn-sm" @click="handleRevokeAllSessions">
             <span>退出其他设备会话</span>
           </button>
 
-          <button type="button" class="btn btn-soft btn-sm" @click="handleLogout">
+          <button v-if="!embedded" type="button" class="btn btn-soft btn-sm" @click="handleLogout">
             <LogOut :size="18" aria-hidden="true" />
             <span>退出当前登录</span>
           </button>
         </div>
       </section>
 
-      <section class="hl-card hl-danger-zone stack-sm">
+      <section v-if="!embedded" class="hl-card hl-danger-zone stack-sm">
         <div class="row-wrap">
           <ShieldAlert :size="22" style="color: var(--hl-danger)" aria-hidden="true" />
           <h2 class="section-title" style="color: var(--hl-danger)">永久注销账号</h2>
