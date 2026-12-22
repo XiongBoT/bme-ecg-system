@@ -47,7 +47,7 @@ window.UnifiedHealth = (() => {
     return failure('导出失败，请检查文件位置和可用空间。');
   }
   let initialized=false, epoch=-1, view, pending, current='', last='', shadow, panel, drawer, status, slide;
-  let overview, lastList='', todayRequest=0, previousTop=0, pairTimer;
+  let overview, lastList='', todayRequest=0, previousTop=0, pairTimer, pageRequest=0;
   const active = () => epoch===state.epoch && state.ready;
   function element(tag, name, label) {
     const el=document.createElement(tag);
@@ -103,7 +103,7 @@ window.UnifiedHealth = (() => {
     if(!active()||!panel.hidden||document.hidden)return;
     try{
       if(!view && !pending){
-        pending=mount('',before);
+        pending=mount(before);
         try{await pending}finally{if(epoch===before)pending=null}
       }else if(pending)await pending;
       if(!active()||before!==epoch||!view)return;
@@ -123,7 +123,7 @@ window.UnifiedHealth = (() => {
   function records(date){
     closeDrawer();
     if(!active())return;
-    current='';last='';mark('records');
+    ++pageRequest;current='';last='';mark('records');
     MobileUI.show('records',{load:false});
     if(/^20\d\d-\d\d-\d\d$/.test(date||'')){
       by('filters').reset();
@@ -137,6 +137,7 @@ window.UnifiedHealth = (() => {
     if(!active())return;
     if(tab==='records'){records(date);return}
     if(tab==='expired'){failure();return}
+    if(!last)return; // A late route must not reopen the panel after Back.
     current=path;
     mark(tab);
     window.scrollTo(0,0);
@@ -166,7 +167,7 @@ window.UnifiedHealth = (() => {
       return saveProfile(response,before);
     return response;
   }
-  async function mount(path, before){
+  async function mount(before){
     const ticket=await (await api('/api/heartlife/open',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({login_only:true})})).json();
     if(!active()||before!==epoch)return;
@@ -177,7 +178,7 @@ window.UnifiedHealth = (() => {
     css.rel='stylesheet';css.href='/life-assets/app.css';
     const theme=element('link','');theme.rel='stylesheet';theme.href='/assets/unified.css';
     shadow.replaceChildren(css,theme,target);
-    const mounted=await window.healthShell.mount(target,ticket.ticket,path);
+    const mounted=await window.healthShell.mount(target,ticket.ticket,'');
     if(!active()||before!==epoch){mounted.destroy();return}
     view=mounted;
   }
@@ -188,27 +189,32 @@ window.UnifiedHealth = (() => {
     if(!paired && panel.hidden && !history.state?.healthPage)history.pushState({healthPage:true},'');
     if(shell.dataset.mobileView!=='records')MobileUI.show('records',{load:false});
     last=path;
-    const before=epoch;
+    const before=epoch, request=++pageRequest;
+    const stale=()=>!active()||before!==epoch||request!==pageRequest||last!==path;
     const base=path.split(/[/?]/)[1];
     mark(base==='journal'||base==='weekly-report'?'journal':base==='plans'?'plans':['me','notifications'].includes(base)?'account':'discover');
     status.hidden=false;status.textContent='加载中…';
     by('life-host').hidden=true;
     try {
+      // Several taps can await the same sign-in. Only the latest still owns
+      // navigation, and Vue must finish its first mount before another push.
       if(pending)await pending;
-      if(!active()||before!==epoch)return;
-      if(renew){view?.destroy();view=null}
+      if(stale())return;
+      if(renew){view?.destroy();view=null;current=''}
       if(!view){
-        pending=mount(path,before);
+        pending=mount(before);
         try{await pending}finally{if(epoch===before)pending=null}
+        if(stale())return;
       }
-      if(!active()||before!==epoch)return;
-      if(last!==path){if(!last)records();return}
-      if(current!==path)await view.open(path);
-      if(!active()||before!==epoch||last!==path)return;
+      if(current!==path){
+        pending=view.open(path);
+        try{await pending}finally{if(epoch===before)pending=null}
+        if(stale())return;
+      }
       current=path;mark(shell.dataset.section);
       by('life-host').hidden=false;status.hidden=true;
       window.scrollTo(0,0);
-    }catch(err){if(before===epoch && last===path)failure()}
+    }catch(err){if(!stale())failure()}
   }
   function journal(stamp){
     const d=new Date(stamp||Date.now());
