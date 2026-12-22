@@ -40,9 +40,10 @@ public final class LinkActivity extends Activity {
         root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
-        root.setFitsSystemWindows(true);
         root.setPadding(dp(20),dp(24),dp(20),dp(12));
         ScrollView scroll=new ScrollView(this);
+        // Keep system insets on the outer view so they cannot replace the page margins.
+        scroll.setFitsSystemWindows(true);
         scroll.setFillViewport(true);
         scroll.addView(root);
         setContentView(scroll);
@@ -276,8 +277,9 @@ public final class LinkActivity extends Activity {
         clientAddress=offline?null:client.address;
         ((ViewGroup)root.getParent()).removeView(root);
         root.removeAllViews();
-        setContentView(root);
         root.setPadding(0,0,0,0);
+        root.setFitsSystemWindows(true);
+        setContentView(root);
         LinearLayout bar=new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         Button back=new Button(this);

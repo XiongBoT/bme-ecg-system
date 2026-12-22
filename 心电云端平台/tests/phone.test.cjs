@@ -1,6 +1,13 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const file='../android/phone-store.mjs';
+test('phone heart rates round to one decimal and preserve missing readings',async()=>{
+  const {formatRate}=await import(file);
+  assert.equal(formatRate(80.59701492537313),'80.6 次/分');
+  assert.equal(formatRate(72.4123),'72.4 次/分');
+  assert.equal(formatRate(75),'75.0 次/分');
+  for(const value of [null,undefined,NaN,Infinity])assert.equal(formatRate(value),'—');
+});
 test('phone report never uses future peaks, labels or clinical data',async()=>{
   const {summary}=await import(file);
   const signal={peaks:[{seen:20},{seen:68,rr:800},{seen:99,rr:400}],frames:[[null,null,null,18],[null,null,null,54]],labels:[[30,'S'],[73,'N']]};

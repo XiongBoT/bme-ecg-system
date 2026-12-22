@@ -42,6 +42,10 @@ export async function unlock(disk,name,password,create=false){
   return {change,get state(){return state}};
 }
 
+export function formatRate(rate){
+  return Number.isFinite(rate)?rate.toFixed(1)+' 次/分':'—';
+}
+
 export function summary(clip,ticks){
   const end=ticks*36,seen=clip.peaks.filter(p=>p.seen<=end),rr=seen.filter(p=>p.rr>0);
   const classes={N:0,S:0,V:0};

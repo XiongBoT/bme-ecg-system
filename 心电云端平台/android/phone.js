@@ -1,5 +1,5 @@
 import {bindPlots} from '/studio-assets/plots.js';
-import {unlock,summary,lifeRequest,dateOf} from './phone-store.mjs';
+import {unlock,summary,lifeRequest,dateOf,formatRate} from './phone-store.mjs';
 
 const $=id=>document.getElementById(id);
 const {drawWave,drawTrack,teal,clock,stateText}=bindPlots($);
@@ -145,7 +145,7 @@ function trends(){
       if(!groups.size)tag(rows,'p','暂无模拟记录');
       for(const [key,items] of groups){
         const rates=items.map(r=>r.rate).filter(Number.isFinite);
-        const avg=rates.length?Math.round(rates.reduce((a,b)=>a+b,0)/rates.length)+' 次/分':'—';
+        const avg=formatRate(rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:null);
         const section=tag(rows,'details','','card');
         tag(section,'summary',key+' · '+items.length+' 次 · 均值 '+avg);
         list(tag(section,'div'),items);
@@ -160,11 +160,16 @@ function choices(parent,options){
   for(const [value,label] of options)el.add(new Option(label,value));
   return el;
 }
-function replay(){
+function replay(previous){
   detail('公开心电回放');
   const card=tag(screen,'div','','card');
   const kind=choices(tag(card,'label','PhysioNet · ' + (Object.keys(catalog.labels).length-2) + ' 条公开记录'),Object.entries(catalog.labels).filter(([k])=>!['sim','flat'].includes(k)));
   const length=choices(tag(card,'label','时长'),[[600,'1 分钟'],[1800,'3 分钟'],[3000,'5 分钟']]);
+  if(previous){
+    kind.value=previous.kind;
+    // An early stop changes the report length, not the user's replay setting.
+    length.value=String(previous.planned??previous.ticks);
+  }
   const actions=tag(card,'div','','row');
   button(actions,'开始回放',()=>begin(kind.value,+length.value),'primary');
   button(actions,'查看报告',()=>showReport({kind:kind.value,ticks:+length.value}));
@@ -202,7 +207,7 @@ async function begin(kind,planned){
       if(!run||run.saving)return;
       const ticks=run.ticks=Math.min(planned,Math.max(1,Math.floor((Date.now()-stamp)/100)));
       const frame=clip.frames[ticks-1];
-      info.textContent=clock(Math.floor(ticks/10))+' / '+clock(planned/10)+' · '+(frame[1]??'—')+' 次/分';
+      info.textContent=clock(Math.floor(ticks/10))+' / '+clock(planned/10)+' · '+formatRate(frame[1]);
       status.textContent=(stateText[frame[0]]||'分析中')+' · '+(clip.source?'公开回放':'模拟信号');
       paint(clip,ticks);
       drawTrack('track',clip.frames.slice(0,planned),ticks);
@@ -234,13 +239,13 @@ async function showReport(item,clip){
     tag(screen,'p','波形版本已变化，无法还原原报告。');return;
   }
   const src=clip.source,m=summary(clip,ticks);
-  current=src?replay:home;
+  current=src?()=>replay(item):home;
   tag(screen,'h1',catalog.labels[kind]+' · 报告');
   const card=tag(screen,'div','','card');
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');
   tag(card,'small',(src?'公开回放':'模拟测量')+' · '+m.seconds+' 秒'+(ticks<item.planned?' · 提前结束':''));
   const grid=tag(card,'div','','grid');
-  for(const [label,value] of [['平均心率',(m.rate??'—')+' 次/分'],['有效时长',m.usable.toFixed(1)+' 秒'],['质量通过率',m.quality.toFixed(1)+'%'],['R 峰',m.count+' 个']])
+  for(const [label,value] of [['平均心率',formatRate(m.rate)],['有效时长',m.usable.toFixed(1)+' 秒'],['质量通过率',m.quality.toFixed(1)+'%'],['R 峰',m.count+' 个']])
     tag(tag(grid,'div',label),'strong',value);
   canvas(card);
   drawTrack('track',clip.frames.slice(0,ticks),ticks);
@@ -308,7 +313,7 @@ drawer.querySelector('button').onclick=()=>drawer.close();
 $('measure').onclick=()=>$('setup').showModal();
 $('cancel').onclick=()=>$('setup').close();
 $('start').onclick=()=>begin($('signal').value,+$('duration').value);
-$('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=replay;
+$('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=()=>replay();
 $('weekly').onclick=()=>openLife('/weekly-report');
 $('lock').onclick=()=>location.reload();
 $('recycle').onclick=trash;
