@@ -13,9 +13,11 @@ async function profileExport(browser,root,paired) {
   await page.route('**/*',r=>r.request().url()===origin+'/'?
     r.fulfill({contentType:'text/html',body:html.replace(/<script[^>]*><\/script>/g,'')}):r.abort());
   await page.goto(origin);
+  await page.addScriptTag({path:path.join(root,'web/health_core.js')});
   await page.addScriptTag({path:path.join(root,'web/unified.js')});
   const results=await page.evaluate(async paired=>{
-    window.state={ready:true,epoch:1,unifiedCloud:!paired,user:{username:'test'}};
+    window.state={filters:{},sessions:[],ready:true,epoch:1,unifiedCloud:!paired,user:{username:'test'}};
+    window.HealthAssistant={updateShortcut(){}};
     window.UnifiedHealth.start();
     const outcomes=['cancelled','failed','saved'];
     const calls=[];
@@ -134,6 +136,7 @@ async function main() {
     assert.equal(await entry.inputValue(),'second draft');
     await page.click('[data-tab=home]');
     console.log('Offline search, empty results, draft, save and delete passed.');
+    await page.click('#more summary');
     await page.click('#replay');
     const selects = page.locator('#screen select');
     const records = await selects.first().locator('option').evaluateAll(
@@ -144,10 +147,10 @@ async function main() {
       await selects.first().selectOption(record.key);
       await selects.last().selectOption(String(ticks));
       await page.getByRole('button', {name:'查看报告', exact:true}).click();
-      await page.getByText('本地解读', {exact:true}).waitFor();
+      await page.getByText('查看波形与信号质量', {exact:true}).waitFor();
       assert((await page.innerText('#screen h1')).includes(record.label));
       assert((await page.innerText('#screen')).includes(ticks/10 + ' 秒'));
-      assert.match(await page.locator('#screen .grid strong').first().innerText(), /^(\d+\.\d 次\/分|—)$/);
+      assert.match(await page.locator('#screen .report-rate').innerText(), /^平均心率 \d+\.\d 次\/分$/);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await back(i % 2 === 1);
       assert.equal(await selects.first().inputValue(), record.key);
@@ -158,23 +161,23 @@ async function main() {
     await page.waitForSelector('#stop');
     assert.equal(await page.evaluate(() => window.ecgLinkedBack()), 'busy');
     await page.click('#stop');
-    await page.getByText('本地解读', {exact:true}).waitFor();
+    await page.getByText('查看波形与信号质量', {exact:true}).waitFor();
     await back(true);
     assert.equal(await selects.last().inputValue(), '1800');
     assert.equal(await selects.first().inputValue(), records.at(-1).key);
     await page.click('[data-tab=home]');
     assert.equal(await page.locator('#records button.card').count(), 0);
     await page.click('#measure');
-    await page.click('#start');
     const live = page.locator('#screen .card strong');
     await page.waitForSelector('#stop');
-    assert.match(await live.innerText(), / · —$/);
+    assert.match(await live.innerText(), / · 正在获取心率$/);
     await page.waitForFunction(() => document.querySelector('#screen .card strong').textContent.includes('次/分'));
     assert.match(await live.innerText(), / · \d+\.\d 次\/分$/);
     await page.click('#stop');
-    await page.getByText('本地解读', {exact:true}).waitFor();
+    await page.getByText('查看波形与信号质量', {exact:true}).waitFor();
     await back(true);
     assert.equal(await page.locator('#records button.card').count(), 1);
+    await page.click('#more summary');
     await page.click('#trend');
     assert.match(await page.locator('#screen summary').innerText(), /均值 \d+\.\d 次\/分$/);
     assert.deepEqual(errors, []);

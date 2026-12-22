@@ -320,7 +320,7 @@ async function begin(kind,planned){
       if(stop.disabled&&ticks>=1){
         stop.disabled=false;stop.textContent=clip.source?'结束并查看':'结束并保存';
       }
-      info.textContent='剩余 '+clock(Math.ceil((planned-ticks)/10))+'  ·  '+(frame[1]==null?'正在获取心率':Math.round(frame[1])+' 次/分');
+      info.textContent='剩余 '+clock(Math.ceil((planned-ticks)/10))+'  ·  '+(frame[1]==null?'正在获取心率':formatRate(frame[1]));
       status.textContent=(stateText[frame[0]]||'分析中')+' · '+(clip.source?'公开回放':'模拟信号');
       paint(clip,ticks);
       drawTrack('track',clip.frames.slice(0,planned),ticks);
@@ -359,7 +359,7 @@ async function showReport(item,clip){
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');
   tag(card,'small',(src?'公开回放':'模拟测量')+' · '+m.seconds+' 秒'+(ticks<item.planned?' · 提前结束':''));
   renderScreening(tag(card,'section','','screening'),{...m,source:src?'公开回放':'模拟测量'});
-  if(Number.isFinite(m.rate))tag(card,'p','平均心率 '+Math.round(m.rate)+' 次/分','report-rate');
+  if(Number.isFinite(m.rate))tag(card,'p','平均心率 '+formatRate(m.rate),'report-rate');
   const info=tag(card,'details','','signal-details');
   tag(info,'summary','查看波形与信号质量');
   const grid=tag(info,'div','','grid');

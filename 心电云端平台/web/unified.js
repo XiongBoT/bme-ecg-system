@@ -253,7 +253,8 @@ window.UnifiedHealth = (() => {
     const label=element('span','','等待另一端登录并确认…');
     const cancel=action('停止',()=>closeTransfer());
     banner.append(label,cancel);
-    shell.querySelector('.day-zone').before(banner);
+    shell.querySelector('.topbar').after(banner);
+    const conflicts=new Map();
     function send(type,body={}){
       if(valid()&&!peer.closed)peer.postMessage({channel:'ecg-desktop-v1',type,...body},origin);
     }
@@ -287,10 +288,15 @@ window.UnifiedHealth = (() => {
           const key=item.type+':'+(item.id||item.day);
           const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(item)));
           const hash=btoa(String.fromCharCode(...new Uint8Array(bytes)));
+          if(conflicts.get(key)===hash)continue;
+          conflicts.delete(key);
           if(saved[key]?.hash!==hash)changes.push({key,hash,item,base:saved[key]?.revision||null});
         }
         if(!valid())return;
-        if(!changes.length){status(Object.keys(saved).length,0);busy=false;return}
+        for(const key of conflicts.keys()){
+          if(!all.some(item=>item.type+':'+(item.id||item.day)===key))conflicts.delete(key);
+        }
+        if(!changes.length){status(Object.keys(saved).length,conflicts.size);busy=false;return}
         label.textContent='正在补传 '+changes.length+' 项…';
         send('batch',{dest,profile,changes});
       }catch{retry()}
@@ -310,7 +316,8 @@ window.UnifiedHealth = (() => {
             const saved=JSON.parse(localStorage.getItem(receiptKey)||'{}');
             for(const r of msg.receipts)saved[r.key]={hash:r.hash,revision:r.revision};
             localStorage.setItem(receiptKey,JSON.stringify(saved));
-            status(Object.keys(saved).length,msg.blocked);
+            for(const r of msg.blocked)conflicts.set(r.key,r.hash);
+            status(Object.keys(saved).length,conflicts.size);
             busy=false;if(msg.failed)retry();
           }catch{retry()}
         }
@@ -319,7 +326,8 @@ window.UnifiedHealth = (() => {
       if(msg.type!=='batch'||busy||!approved||msg.dest!==user||msg.profile!==view?.profile())return;
       linked=true;busy=true;
       const receipts=[];
-      let blocked=0,failed=false;
+      const blocked=[];
+      let failed=false;
       try{
         for(const row of msg.changes){
           if(!valid()||view?.profile()!==msg.profile)return;
@@ -333,11 +341,11 @@ window.UnifiedHealth = (() => {
             if(!result.revision)throw Error('未确认');
             receipts.push({key:row.key,hash:row.hash,revision:result.revision});
           }catch(err){
-            if([409,422].includes(err.status)){blocked++;continue}
+            if([409,422].includes(err.status)){blocked.push({key:row.key,hash:row.hash});continue}
             failed=true;break;
           }
         }
-        status(receipts.length,blocked);
+        status(receipts.length,blocked.length);
         if(failed)retry();
         if(receipts.length&&valid()){void refresh();void today()}
       }finally{
