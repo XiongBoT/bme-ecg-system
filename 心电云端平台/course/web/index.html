@@ -47,10 +47,11 @@
 </div>
 <div class="report-insight" role="status"><div id="personal-result"></div>
 <details id="insights" hidden><summary id="insights-mode">本地解读</summary>
-<p id="insights-text" style="white-space:pre-line"></p><small id="insights-hint"></small> <button id="ask-ai" type="button" hidden>获取 AI 健康建议</button></details>
+<p id="insights-text" style="white-space:pre-line"></p><small id="insights-hint"></small></details>
+<button id="ask-ai" type="button" hidden>获取 AI 健康建议</button>
 <div id="comparison" hidden></div><div id="recommendation"></div></div>
 <div id="summary" class="summary"></div>
-<article id="overview" class="card">
+<details id="overview" class="card"><summary>查看波形与信号质量</summary>
 <div class="row"><h2>本次信号</h2><span class="muted" id="report-source"></span></div>
 <div class="row overview-time"><span>00:00</span><span id="overview-end"></span></div>
 <canvas id="overview-track" aria-label="全程信号状态"></canvas>
@@ -59,7 +60,7 @@
 <div class="row"><b>波形片段</b><span id="snippet-time" class="muted"></span></div>
 <canvas id="snippet" aria-label="滤波后的波形片段"></canvas>
 <div class="row"><span class="muted">滤波后 · ADC 计数</span><button id="inspect-snippet">查看心搏与滤波过程</button></div>
-</article>
+</details>
 <div id="review-content" hidden>
 <article class="card review">
 <div class="row"><h2>波形与心搏定位</h2><select id="stage" aria-label="滤波阶段"><option value="filtered">完整滤波 · 40 Hz 低通后</option><option value="hp">第 1 步 · 0.5 Hz 高通后</option><option value="notch">第 2 步 · 50 Hz 陷波后</option></select></div>

@@ -241,3 +241,19 @@
   body.local-studio #login-form .brandmark{display:none}
   body.local-studio #login-form{padding:14px 18px}
 }
+
+#workspace-shell.unified .health-home .health-actions>#quick-sim:not([hidden]){flex:1 0 auto;min-height:42px;padding-inline:14px;font-size:15px}
+#workspace-shell.unified .health-home:has(#quick-sim:not([hidden])) #health-measure-open{flex:0 0 auto;padding-inline:12px}
+#workspace-shell.unified .health-home .more-tools>div{max-height:60vh;overflow-y:auto}
+:host .hl-shell .journal-fields .field .row-wrap{display:flex;flex-wrap:wrap;gap:4px}
+:host .hl-shell .journal-fields .field .btn-sm{padding:4px 2px;min-height:32px;min-width:0;flex:1;white-space:nowrap;font-size:12px}
+@media(max-width:360px){
+  #workspace-shell.unified .health-home .health-actions>#quick-sim:not([hidden]){padding-inline:6px;font-size:14px}
+  #workspace-shell.unified .health-home .health-actions{flex-wrap:wrap}
+}
+
+#workspace-shell.unified[data-section=records][data-mobile-view=records] footer{display:none}
+#workspace-shell.unified .record-with-report{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;margin-bottom:8px}
+#workspace-shell.unified .record-with-report .session{width:100%;margin:0;border-radius:12px 0 0 12px;min-width:0}
+#workspace-shell.unified .read-report{font-size:13px;font-weight:550;line-height:1.4;background:#e2f3ec;border:1px solid #c7e5dd;border-left:0;border-radius:0 12px 12px 0;padding:8px;color:#076355;cursor:pointer}
+#workspace-shell.unified .read-report:hover{background:#cce9df}

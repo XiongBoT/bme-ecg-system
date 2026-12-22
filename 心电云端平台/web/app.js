@@ -107,7 +107,7 @@ function renderList() {
     const filtered = Object.entries(state.filters).some(([k,v]) => v && k !== 'trashed');
     p.textContent = filtered ? '没有符合条件的记录。可展开“搜索与筛选”，重置条件后再试。' :
       state.filters.trashed === 'true' ? '回收站为空。移入这里的记录可在清理前恢复。' :
-      state.studio ? '还没有测量记录。点「发起测量」开始，结束后报告会保存在这里。' :
+      state.studio ? '还没有测量记录。从上方发起测量，结束后报告会自动保存在这里。' :
       '还没有测量记录。在树莓派选择本人账号，完成测量后点击“上传并分析”，再刷新这里。';
     parent.append(p); return;
   }
@@ -129,7 +129,17 @@ function renderList() {
       selectSession(s.session_id);renderList();
       if (typeof MobileUI === 'undefined' || !MobileUI.openResult()) {loadWave();loadAnalysis();}
     };
-    parent.append(button);
+    // Keep record tools on the row, with a direct path to the report alongside it.
+    if (globalThis.UnifiedHealth?.active() && state.filters.trashed!=='true' && !s.trashed_at &&
+        s.source!=='unknown' && s.upload_status==='complete' && s.sample_count>0 && s.sample_count<=108000) {
+      const row=document.createElement('div'), report=document.createElement('button');
+      row.className='record-with-report';
+      report.type='button'; report.className='read-report'; report.textContent='看报告 ›';
+      report.setAttribute('aria-label',title.textContent+' '+sub.textContent+' 查看报告');
+      report.onclick=()=>openStudio(s.session_id);
+      row.append(button,report);
+      parent.append(row);
+    } else parent.append(button);
     if (focused === s.session_id) button.focus({preventScroll:true});
   }
 }

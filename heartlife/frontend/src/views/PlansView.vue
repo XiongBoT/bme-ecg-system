@@ -1,5 +1,6 @@
 <script setup lang="ts">
 const embedded = !!window.healthShell
+import { dailyChoices } from '../utils/quickPlan'
 import QuickPlan from '../components/QuickPlan.vue'
 const quick = ref<InstanceType<typeof QuickPlan>>()
 import { computed, onMounted, reactive, ref, type Component } from 'vue'
@@ -267,6 +268,28 @@ async function toggleCheckin(item: TodayItem) {
   }
 }
 
+const starters = computed(() => dailyChoices(plans.value))
+async function addDaily(title: string) {
+  if (creating.value || loading.value || !starters.value.includes(title)) return
+  creating.value = true
+  statusMessage.value = ''
+  try {
+    await submitPlanCreate({
+      title, days: [1,2,3,4,5,6,7], reminder_enabled: false, reminder_time: null,
+      template_key: title === '健康日记' ? 'quick-journal' : undefined,
+    })
+    statusMessage.value = '已添加「' + title + '」'
+    await loadAll()
+  } catch {
+    // A lost response need not mean a failed write. Never replay a POST automatically.
+    await loadAll()
+    if (!initialLoadFailed.value && starters.value.includes(title))
+      errorMessage.value = '未确认添加结果，请检查连接和计划列表。'
+  } finally {
+    creating.value = false
+  }
+}
+
 async function quickAddTemplate(tpl: PlanTemplate) {
   if (creating.value) return
   creating.value = true
@@ -431,12 +454,12 @@ onMounted(() => {
         <LoadingState v-if="loading && todayItems.length === 0" :count="2" @retry="loadAll" />
 
         <EmptyState
-          v-else-if="todayItems.length === 0"
+          v-else-if="todayItems.length === 0 && (!embedded || !starters.length)"
           title="今天还没有待执行的计划"
           description="点击上方「添加计划」即可开始。"
         />
 
-        <ul v-else class="hl-plan-list">
+        <ul v-else-if="todayItems.length" class="hl-plan-list">
           <li
             v-for="item in todayItems"
             :key="getPlanId(item)"
@@ -487,6 +510,13 @@ onMounted(() => {
             </button>
           </li>
         </ul>
+        <div v-if="embedded && !loading && starters.length && !todayItems.length" class="stack-sm">
+          <p class="hl-muted text-sm">点一下添加每日计划</p>
+          <div class="row-wrap">
+            <button v-for="title in starters" :key="title" type="button" class="btn btn-soft btn-sm"
+              :disabled="creating" @click="addDaily(title)">＋ {{ title }}</button>
+          </div>
+        </div>
       </section>
 
       <details class="hl-card" :open="!auth.localWorkbench">
@@ -587,7 +617,7 @@ onMounted(() => {
           description="创建后可随时在这里调整执行星期、提醒时间或暂停计划。"
         />
 
-        <ul v-else class="hl-plan-list">
+        <ul v-else-if="todayItems.length" class="hl-plan-list">
           <li v-for="pl in plans" :key="pl.id" class="hl-manage-item stack-sm">
             <template v-if="editingPlanId === pl.id">
               <div class="field">

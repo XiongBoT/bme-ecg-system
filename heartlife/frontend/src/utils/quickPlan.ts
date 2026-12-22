@@ -16,3 +16,8 @@ export function planBody(title: string, time: string, days: number[]) {
   if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) throw new Error('请选择有效时间')
   return {title:title.trim(), weekdays:[...days].sort(), reminder_enabled:!!time, reminder_time:time||null}
 }
+
+export function dailyChoices(plans: {title: string}[]) {
+  const known = new Set(plans.map(plan => plan.title.trim()))
+  return ['晚饭后散步', '健康日记', '按时饮水'].filter(name => !known.has(name))
+}

@@ -7,7 +7,7 @@ import HomeView from '../src/views/HomeView.vue'
 import JournalView from '../src/views/JournalView.vue'
 import PlansView from '../src/views/PlansView.vue'
 import { useAuthStore } from '../src/stores/auth'
-import { setCsrfToken } from '../src/api/client'
+import { api, setCsrfToken } from '../src/api/client'
 
 function makeTestRouter(initialPath = '/') {
   const Dummy = { template: '<div>page</div>' }
@@ -198,6 +198,41 @@ describe('UI-03 Warm Companion Home, Journal & Habit Plans Suite', () => {
     expect(wrapper.text()).toContain('0 / 1')
     expect(wrapper.findAll('button').some((b) => b.text().includes('完成打卡'))).toBe(true)
     expect(wrapper.find('[role="alert"]').text()).toContain('服务暂时不可用')
+  })
+
+  it('keeps diary drafts in the current embedded session and checks for newer entries', async () => {
+    vi.stubGlobal('healthShell', { phone: true })
+    try {
+      let saved = 12
+      vi.spyOn(api, 'get').mockImplementation(async (url) =>
+        String(url).includes('/me/journals/') ? { activity_minutes: saved } : { items: [] })
+      async function visit() {
+        const router = makeTestRouter('/journal')
+        await router.isReady()
+        const page = mount(JournalView, { global: { plugins: [router] } })
+        await flushPromises()
+        return page
+      }
+      let page = await visit()
+      await page.get('#journal-activity').setValue('35')
+      page.unmount()
+      page = await visit()
+      expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('35')
+      page.unmount()
+      saved = 24
+      page = await visit()
+      expect(page.text()).toContain('恢复草稿')
+      expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('24')
+      expect(page.get('#journal-activity').element.matches(':disabled')).toBe(true)
+      page.unmount()
+      setActivePinia(createPinia())
+      page = await visit()
+      expect(page.text()).not.toContain('恢复草稿')
+      expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('24')
+      page.unmount()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('blocks edits and submission until the selected journal day finishes loading', async () => {

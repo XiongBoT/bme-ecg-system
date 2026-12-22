@@ -15,13 +15,18 @@
       return false;
     }
     if(location.hostname!=='workbench.invalid')return false;
-    if (window.UnifiedHealth?.back()) return true;
+    if (byId('studio-root')?.hidden && window.UnifiedHealth?.back()) return true;
     const menu=document.querySelector('.more-tools[open]');
     if(menu){menu.open=false;return true}
     const host=byId('studio-root');
     if(host&&!host.hidden&&host.shadowRoot){
       const el=id=>host.shadowRoot.getElementById(id);
       const study=el('study'),back=el('back'),close=el('closeStudio');
+      if(study&&!study.hidden){
+        if(study.classList.contains('technical')){el('summary-mode').click();return true}
+        const fold=study.querySelector('details[open]');
+        if(fold){fold.open=false;return true}
+      }
       if(study&&!study.hidden&&back&&!back.hidden){back.click();return true}
       if(close?.disabled)return 'busy';
       if(close){close.click();return true}

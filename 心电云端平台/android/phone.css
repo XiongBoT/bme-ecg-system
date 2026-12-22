@@ -43,3 +43,13 @@ nav svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;st
 .screening strong{display:block;margin-bottom:4px}
 .screening div+div,.screening details{margin-top:5px}
 .screening summary{font-weight:600}
+
+#measure{flex:1 0 auto;min-height:42px}
+#options{flex:0 0 auto}
+#more{position:relative}
+#more summary,.signal-details summary{cursor:pointer;color:#08695c;padding:9px 0;font-weight:550}
+#more>div{position:absolute;right:0;top:100%;display:grid;gap:6px;padding:8px;background:white;border-radius:12px;box-shadow:0 5px 20px #15382926;min-width:136px;z-index:3}
+.intro small{display:block;margin-top:9px;color:#42635d}
+.screening b{margin-right:.55em}
+#records>p{color:#52716c;text-align:center;margin:26px 0}
+.signal-details input{width:100%}

@@ -162,3 +162,16 @@ progress::-webkit-progress-value{background:var(--mint)}
 #personal-result details{margin:6px 0 0}
 #personal-result summary{cursor:pointer;font-weight:600}
 #personal-result p{margin:4px 0}
+
+#overview>summary{font-size:15px;font-weight:600;cursor:pointer;color:#17695e}
+#overview[open]>summary{margin-bottom:14px}
+#ask-ai{display:block;background:#096f63;color:white;border:none;margin-top:8px;font-size:14px;padding:9px 15px}
+#ask-ai[hidden]{display:none}
+#personal-result b,.screening b{margin-right:.55em;font-weight:600}
+#study:not(.technical) .summary .tile small{overflow-wrap:anywhere}
+@media screen and (max-width:720px){
+  #study .heading small{display:none}
+  #study .report-switch button{padding:6px 10px;font-size:13px}
+  #study #overview{padding:12px}
+}
+@media print{#ask-ai{display:none}}

@@ -78,6 +78,7 @@ test('old device response cannot replace a reopened dialog',async()=>{
 });
 test('uncertain retry preserves parameters across reopen and ignores double submit',async()=>{
   const h=await measurementHarness();await h.element('health-measure-open').onclick();h.element('measurement-confirm').checked=true;
+  h.element('measurement-duration').value='180';
   const calls=[];let reject;
   h.context.jsonRequest=async(_,method,payload)=>{calls.push(payload);return new Promise((_,r)=>reject=r);};
   const submit=()=>h.element('measurement-form').onsubmit({preventDefault(){}});
