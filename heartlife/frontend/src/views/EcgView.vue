@@ -198,7 +198,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="stack ecg-page">
-    <PageHeader title="我的心电记录" subtitle="查看本人测量摘要与趋势，授权后可发起测量。" back-to="/" back-label="返回首页">
+    <PageHeader title="我的心电记录" subtitle="查看本人的测量摘要与趋势。" back-to="/" back-label="返回首页">
       <template #actions>
         <a v-if="ecgUrl" :href="ecgUrl" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
           <ExternalLink :size="18" aria-hidden="true" />打开心电工作台
@@ -218,7 +218,7 @@ onBeforeUnmount(() => {
       </section>
       <section v-else-if="!link.enabled" class="hl-card stack-sm">
         <h2 class="section-title">心电摘要尚未开放</h2>
-        <p>目前可在独立心电工作台登录并查看记录。</p>
+        <p>请在工作台查看记录。</p>
       </section>
       <section v-else-if="!linked" class="hl-card stack-sm">
         <h2 class="section-title">心电测量与报告</h2>

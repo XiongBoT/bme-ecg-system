@@ -215,6 +215,16 @@ describe('explicitly authorized ECG measurement', () => {
     expect(wrapper.find('form').exists()).toBe(false)
   })
 
+  it('offers a permission recheck without referring users to retired account linking', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => Promise.resolve(response(
+      String(url).includes('/devices') ? { ...devices, measurement_allowed: false } : { ...envelope, measurements: [] }
+    )))
+    const wrapper = await mountPanel()
+    expect(wrapper.text()).not.toContain('重新关联')
+    expect(wrapper.text()).toContain('重新检查测量权限')
+    expect(wrapper.find('form').exists()).toBe(false)
+  })
+
   it('stops measurement controls when permission is revoked', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(response({ error: { code: 'ECG_MEASUREMENT_FORBIDDEN', message: '测量授权已撤销' } }, 403)))
     const wrapper = await mountPanel()
