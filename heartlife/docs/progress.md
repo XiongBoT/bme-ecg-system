@@ -1,5 +1,22 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 安卓功能回归 1.1.13
+
+2026-12-22，Android 15 专用模拟器、桌面 Edge、独立临时心伴和工作台，全部使用测试数据。首次解锁读取原加密档案，保存后以 IndexedDB 事务完成为准。强制停止及模拟器重启后核对笔记、日记、习惯和周报。联测版通过 Android 系统文件选择器写入个人 JSON，取消后可重试，实测文件内容与关联的电脑测试账号一致。未改动服务器接口。
+
+| 检查 | 结果 |
+| --- | --- |
+| 单机笔记与百科 | 旧包大小写检索、空结果和草稿断言失败。修复后覆盖切换页面、保存、删除、空输入反馈。 |
+| 单机档案 | 原来 WebView 强制停止后可能回到旧值。模拟写入中断的测试先失败，改为等待事务提交后通过。旧密文保留，旧版本读不到新事务写入的内容。 |
+| 周报和打卡 | 嵌入页图表实测高度为零，已补齐影子 DOM 中的图表及内部容器尺寸。计划列表原来缺少连续天数字段，参照服务端按应执行日计算。 |
+| 显示与无障碍 | Edge 的初次检查在恢复默认显示后立即读到 22px。改用 Playwright 等待实际 CSS 达到 18px，并在刷新后再次核对。无障碍、键盘、字号、对比度和动效检查通过。 |
+
+复测命令及退出码如下。心电平台目录使用独立 Python 3.12 环境，加入 tests 搜索路径和项目时区库。心伴后端使用原 Windows 联测包依赖与项目 pytest 8.3.4。前端使用 Node 26 并设置 `NODE_OPTIONS=--no-experimental-webstorage`。
+
+- 心电平台执行 `node --test tests/*.test.cjs`，209 项通过，退出 0。执行 `python -m unittest -v test_android_package test_coaching test_course_link test_heartlife_bridge test_heartlife_studio test_personal_cloud test_platform_studio`，53 项通过，退出 0。
+- 心伴 backend 执行 `python -m pytest -q`，133 项通过，退出 0。frontend 执行 `npm.cmd run test -- --run --maxWorkers=2 --minWorkers=1`，61 项通过，退出 0。使用临时 Edge 配置指向本机独立测试服务执行 `node node_modules/@playwright/test/cli.js test -c ../../work/edge.config.cjs --reporter=list`，11 项通过，退出 0。
+- 仓库根目录执行 `node 心电云端平台/android/tests/replay.cjs work/chart-final/assets`，两个工作台导出响应、旧档案迁移、周报图形尺寸、笔记和 24 条公开回放通过，退出 0。安装包、截图与限制见本机 `dist/安卓功能验收-1.1.13.md`。
+
 ## 云端同步复测 1.1.12
 
 2026-12-22，Android 15 模拟器、桌面 Edge、腾讯云 HTTPS 接口。使用两名临时普通用户，未使用真实心电或硬件。测试结束后通过应用接口清理本轮 3 条合成记录、解绑模拟设备并停用账号，启用账号数为 5。未运行真实采集或外部 AI。

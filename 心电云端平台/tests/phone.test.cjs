@@ -29,6 +29,24 @@ test('phone vault keeps profiles separate and rejects incorrect passwords',async
   await assert.rejects(next.change(s=>s.records.push(1)));
   assert.equal(next.state.records.length,0);
 });
+test('profile changes wait for durable commit and keep the last state on failure',async()=>{
+  const {unlock}=await import(file);
+  const data=new Map();
+  const disk={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+  const profile=await unlock(disk,'offline','test-pass-91',true);
+  let fail;
+  disk.setItem=()=>new Promise((_,reject)=>{fail=reject});
+  const result=profile.change(s=>s.posts.push('draft'));
+  const check=assert.rejects(result,/aborted/);
+  for(let i=0;!fail&&i<200;i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.equal(typeof fail,'function');
+  fail(Error('aborted'));
+  await check;
+  assert.deepEqual(profile.state.posts,[]);
+  disk.getItem=async k=>data.get(k);
+  const reopened=await unlock(disk,'offline','test-pass-91');
+  assert.deepEqual(reopened.state.posts,[]);
+});
 test('phone weekly report counts planned days and preserves missing entries',async()=>{
   const {weekly}=await import(file);
   const week=weekly({journals:{'2026-12-21':{activity_minutes:0}},plans:[{history:[{since:'2026-12-22',mask:127}],checks:['2026-12-22']}],records:[{kind:'sim'}]},'2026-12-21','2026-12-22');
@@ -56,7 +74,20 @@ test('local adapter serves the original journal and plan contracts without netwo
   const p=await read('me/plans','POST',{title:'日记',weekdays:[1,2,3,4,5,6,7]});
   await read('me/plans/'+p.id+'/checkins/'+today,'PUT');
   assert.equal((await read('me/today')).items[0].completed,true);
+  assert.equal((await read('me/plans')).items[0].streak,1);
+  assert.equal((await read('me/today')).items[0].streak,1);
+  await read('me/plans/'+p.id+'/checkins/'+today,'DELETE');
+  assert.equal((await read('me/plans')).items[0].streak,0);
   await assert.rejects(request('https://workbench.invalid/api/v1/me'));
+});
+test('streak skips rest days and unfinished today but stops at missed scheduled days',async()=>{
+  const {streak}=await import(file);
+  const p={history:[{since:'2026-12-14',mask:31}],checks:['2026-12-17','2026-12-18']};
+  assert.equal(streak(p,'2026-12-21'),2);
+  assert.equal(streak(p,'2026-12-22'),0);
+  p.history.push({since:'2026-12-21',mask:0},{since:'2026-12-22',mask:127});
+  p.checks.push('2026-12-22');
+  assert.equal(streak(p,'2026-12-22'),3);
 });
 test('paired transport retries a lost GET once and never repeats writes',async()=>{
   const vm=require('node:vm'),fs=require('node:fs');

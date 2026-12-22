@@ -11,6 +11,41 @@ window.UnifiedHealth = (() => {
   const paths = {journal:'/journal', plans:'/plans', discover:'/community'};
   const secondary = [['/community','社区'],['/knowledge','百科'],['/challenges','挑战']];
   const paired = location.hostname === 'workbench.invalid';
+  const nativeExport=document.documentElement.dataset.lifeExport==='android';
+  let exportPort, exporting=false;
+  if(nativeExport){
+    window.addEventListener('message',event=>{
+      if(event.data!=='ecg-save-profile'||event.ports.length!==1||exportPort)return;
+      exportPort=event.ports[0];
+    });
+    // The shared profile screen still clicks its browser-only blob link after success.
+    document.addEventListener('click',event=>{
+      const a=event.target;
+      if(a instanceof HTMLAnchorElement && a.protocol==='blob:' &&
+          /^heartlife-export-\d{4}-\d\d-\d\d\.json$/.test(a.download))event.preventDefault();
+    },true);
+  }
+  async function saveProfile(response,before){
+    const failure=message=>Response.json({error:{code:'export_failed',message}},{status:409});
+    if(!exportPort||exporting)return failure('暂时无法保存，请稍后重试。');
+    exporting=true;
+    try{
+      const data=await response.clone().json();
+      if(!active()||epoch!==before)return failure('账号已切换。');
+      const json=JSON.stringify(data,null,2);
+      if(new Blob([json]).size>8*1024*1024)return failure('资料较大，请在电脑端导出。');
+      const result=await new Promise(resolve=>{
+        exportPort.onmessage=e=>resolve(e.data);
+        exportPort.postMessage(json);
+      });
+      if(!active()||epoch!==before)return failure('账号已切换。');
+      if(result==='saved')return response;
+      if(result==='cancelled')return failure('已取消导出。');
+    }catch{
+      // Do not expose private data in error messages.
+    }finally{exportPort.onmessage=null;exporting=false}
+    return failure('导出失败，请检查文件位置和可用空间。');
+  }
   let initialized=false, epoch=-1, view, pending, current='', last='', shadow, panel, drawer, status, slide;
   const active = () => epoch===state.epoch && state.ready;
   function element(tag, name, label) {
@@ -86,6 +121,8 @@ window.UnifiedHealth = (() => {
     const response=await fetch(url,{...init,headers,cache:'no-store'});
     if(!active()||epoch!==before)throw Error('账号已切换');
     if(response.status===401&&!url.endsWith('/auth/workbench'))failure();
+    if(nativeExport&&response.ok&&['/api/v1/me/export','/api/life-ui/me/export'].includes(url))
+      return saveProfile(response,before);
     return response;
   }
   async function mount(path, before){

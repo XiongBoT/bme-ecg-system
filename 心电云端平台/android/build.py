@@ -35,6 +35,8 @@ def prepare_assets(destination: Path):
         if name.endswith('.html'):
             html=source.read_text(encoding='utf-8')
             html=html.replace('<html lang="zh-CN">','<html lang="zh-CN" data-native-app="android">')
+            if name=='index.html':
+                html=html.replace('<html ', '<html data-life-export="android" ',1)
             html=re.sub(r'<script src="/assets/pwa.js" defer></script>','',html)
             html=re.sub(r'<link rel="manifest"[^>]*>','',html)
             html=html.replace('</head>','<style>.app-access,#account-install,#login-download,#nav-download{display:none!important}</style></head>')
@@ -133,7 +135,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="16"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.12"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="17"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.13"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')

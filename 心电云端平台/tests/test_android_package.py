@@ -19,6 +19,17 @@ installer=importlib.util.module_from_spec(sdk_spec)
 sdk_spec.loader.exec_module(installer)
 
 class AndroidPackageTests(unittest.TestCase):
+    def test_json_saver_is_enabled_only_on_bundled_workbenches(self):
+        marker='data-life-export="android"'
+        self.assertNotIn(marker,(ROOT/'web/index.html').read_text(encoding='utf8'))
+        with tempfile.TemporaryDirectory() as temp:
+            dest=Path(temp)
+            builder.prepare_assets(dest)
+            builder.prepare_link(dest)
+            for page in ['index.html','linked.html']:
+                self.assertIn(marker,(dest/'web'/page).read_text(encoding='utf8'))
+            self.assertNotIn(marker,(dest/'web/device-manager.html').read_text(encoding='utf8'))
+
     def test_linked_assets_are_opt_in_and_do_not_replace_the_cloud_page(self):
         with tempfile.TemporaryDirectory() as temp:
             dest=Path(temp)

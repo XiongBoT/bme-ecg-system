@@ -223,6 +223,19 @@
   :host .hl-shell .hl-profile-hero .row-wrap .btn{padding-inline:8px}
 }
 
+/* vue-echarts installs its host styles on document, outside the embedded shadow root. */
+:host .hl-shell .hl-echart{display:block}
+:host .hl-shell .hl-echart>.echarts-host{width:100%;height:100%}
+@media(max-width:480px){
+  :host .hl-shell .hl-chart-box+.table-wrap .data-table :is(th,td){
+    padding:8px 2px;
+    text-align:center;
+    line-height:1.45;
+    overflow-wrap:anywhere;
+  }
+  :host .hl-shell .hl-chart-box+.table-wrap .data-table td:first-child{width:24%}
+}
+
 /* Keep both account actions above the fold in the compact workbench. */
 @media (max-width:720px) {
   body.local-studio #login-panel{padding:14px;min-height:100svh}

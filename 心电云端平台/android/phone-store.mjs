@@ -8,11 +8,37 @@ function base64(buffer){
   for(let i=0;i<a.length;i+=16384)parts.push(String.fromCharCode(...a.subarray(i,i+16384)));
   return btoa(parts.join(''));
 }
+// The WebView can defer flushing localStorage until the app enters the
+// background. Only acknowledge a save after the IndexedDB transaction commits.
+export function profileStorage(){
+  const opened=new Promise((resolve,reject)=>{
+    const request=indexedDB.open('ecg-phone',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('profiles');
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(Error('无法打开本机档案，请检查可用空间'));
+  });
+  async function transaction(mode,operation){
+    const db=await opened;
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('profiles',mode,{durability:'strict'});
+      const request=operation(tx.objectStore('profiles'));
+      tx.oncomplete=()=>resolve(request.result);
+      tx.onabort=()=>reject(tx.error||Error('本机保存未完成'));
+    });
+  }
+  return {
+    async getItem(slot){
+      const value=await transaction('readonly',store=>store.get(slot));
+      return value??localStorage.getItem(slot);
+    },
+    setItem:(slot,value)=>transaction('readwrite',store=>store.put(value,slot))
+  };
+}
 export async function unlock(disk,name,password,create=false){
   if(!name.trim()||password.length<8)throw Error('请输入名称和至少 8 位密码');
   const subtle=crypto.subtle;
   const slot='phone.v1.'+base64(await subtle.digest('SHA-256',bytes.encode(name.trim())));
-  const saved=JSON.parse(disk.getItem(slot)??'null');
+  const saved=JSON.parse((await disk.getItem(slot))??'null');
   if(create&&saved)throw Error('此名称已有档案，请解锁');
   if(!create&&!saved)throw Error('未找到本机档案，请检查名称');
   const salt=saved?binary(saved.salt):random(16);
@@ -31,7 +57,7 @@ export async function unlock(disk,name,password,create=false){
       const result=fn(next);
       const iv=random(12);
       const data=await subtle.encrypt(params(iv),key,bytes.encode(JSON.stringify(next)));
-      disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
+      await disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
       state=next;
       return result;
     });
@@ -62,6 +88,21 @@ function due(p,day){
   const weekday=new Date(day+'T12:00:00').getDay()||7;
   const schedule=p.history.filter(h=>h.since<=day).pop();
   return !!(schedule?.mask & (1<<(weekday-1)));
+}
+export function streak(plan,today){
+  if(!plan.checks.length||!plan.history.length)return 0;
+  const completed=new Set(plan.checks);
+  const first=plan.history[0].since;
+  const cursor=new Date(today+'T12:00:00');
+  let count=0;
+  for(let day=today;day>=first;day=dateOf(cursor)){
+    if(due(plan,day)){
+      if(completed.has(day))count++;
+      else if(day!==today)break;
+    }
+    cursor.setDate(cursor.getDate()-1);
+  }
+  return count;
 }
 export function weekly(state,start,today){
   const cursor=new Date(start+'T12:00:00'),days=[];
@@ -106,7 +147,7 @@ export function lifeRequest(vault,name,origin=location.origin){
     if(key==='me/notifications'||key==='plan-templates')return reply({items:[]});
     if(key==='me/weekly-report')return reply(weekly(state,params.get('week_start'),today));
     if(key==='me/today')return reply({date:today,items:state.plans.filter(p=>due(p,today))
-      .map(p=>({...p,plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
+      .map(p=>({...p,streak:streak(p,today),plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
     if(section==='journals'){
       if(!id)return reply({items:Object.values(state.journals).filter(e=>e.local_date>=params.get('from')&&e.local_date<=params.get('to'))});
       if(!/^\d{4}-\d\d-\d\d$/.test(id))return reply({},400);
@@ -115,7 +156,7 @@ export function lifeRequest(vault,name,origin=location.origin){
       return reply(state.journals[id]||{recorded:false});
     }
     if(section==='plans'){
-      if(method==='GET')return reply({items:state.plans});
+      if(method==='GET')return reply({items:state.plans.map(p=>({...p,streak:streak(p,today)}))});
       return write(s=>{
         let p=s.plans.find(p=>p.id===id);
         if(!id&&method==='POST'){

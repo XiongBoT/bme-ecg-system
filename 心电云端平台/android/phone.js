@@ -1,5 +1,5 @@
 import {bindPlots} from '/studio-assets/plots.js';
-import {unlock,summary,lifeRequest,dateOf,formatRate} from './phone-store.mjs';
+import {unlock,profileStorage,summary,lifeRequest,dateOf,formatRate} from './phone-store.mjs';
 
 const $=id=>document.getElementById(id);
 const {drawWave,drawTrack,teal,clock,stateText}=bindPlots($);
@@ -76,7 +76,7 @@ $('unlock').onsubmit=async e=>{
   $('error').textContent='';
   try{
     catalog=await asset('index');
-    vault=await unlock(localStorage,name,$('password').value,create);
+    vault=await unlock(profileStorage(),name,$('password').value,create);
     $('password').value='';
     $('profile').textContent=name;
     $('avatar').textContent=Array.from(name)[0];
@@ -263,6 +263,8 @@ async function showReport(item,clip){
   }
   tag(screen,'small','课程算法回放，仅供学习。模拟和公开数据均不反映个人健康。');
 }
+// Keep unsaved text only in the current unlocked page. Locking reloads it.
+let noteDraft='',writingNote=false;
 function discover(){
   select('discover');
   const switches=tag(screen,'div','','row'),body=tag(screen,'div');
@@ -272,30 +274,53 @@ function discover(){
     if(topic==='百科'){
       const search=tag(body,'input');search.type='search';search.placeholder='搜索百科';search.setAttribute('aria-label','搜索百科');
       const results=tag(body,'section');
+      results.setAttribute('aria-live','polite');
       search.oninput=()=>{
         results.replaceChildren();
+        const query=search.value.trim().toLowerCase();
         for(const [label,[org,url],entries] of catalog.articles){
-          const matches=entries.filter(e=>(label+e.join('')).includes(search.value.trim()));
+          const matches=entries.filter(e=>(label+e.join('')).toLowerCase().includes(query));
           if(!matches.length)continue;
           const group=tag(results,'details','','card');
-          tag(group,'summary',label+' · '+matches.length);group.open=!!search.value;
+          tag(group,'summary',label+' · '+matches.length);group.open=!!query;
           for(const [title,intro,exercise] of matches){
             const part=tag(group,'details');tag(part,'summary',title);
             tag(part,'p',intro);tag(part,'p',exercise);tag(part,'small',org+' · '+url);
           }
         }
+        if(!results.childElementCount)tag(results,'p','未找到相关内容，请换个关键词。');
       };
       search.oninput();
     }else{
       tag(body,'p','本机交流笔记仅自己可见，不会自动发布。');
       const input=tag(body,'textarea');input.placeholder='写下今天的观察';input.maxLength=1000;
-      button(body,'保存笔记',async()=>{
-        if(!input.value.trim())return;
-        await vault.change(s=>s.posts.unshift(input.value.trim()));render(topic);
+      input.value=noteDraft;
+      const feedback=tag(body,'div');
+      feedback.setAttribute('role','status');
+      input.oninput=()=>{noteDraft=input.value;feedback.textContent=''};
+      async function changeNote(change,savedDraft){
+        if(writingNote)return;
+        writingNote=true;
+        try{
+          await vault.change(change);
+          if(noteDraft===savedDraft)noteDraft='';
+          $('notice').textContent='';
+        }catch{
+          problem();return;
+        }finally{writingNote=false}
+        if(input.isConnected)render(topic);
+      }
+      button(body,'保存笔记',()=>{
+        const draft=input.value;
+        if(!draft.trim()){
+          feedback.textContent='请先填写笔记内容。';
+          input.focus();return;
+        }
+        return changeNote(s=>s.posts.unshift(draft.trim()),draft);
       },'primary');
       for(const [i,text] of vault.state.posts.entries()){
         const card=tag(body,'div','','card');tag(card,'p',text);
-        button(card,'删除',async()=>{if(confirm('删除这条笔记？')){await vault.change(s=>s.posts.splice(i,1));render(topic)}},'link');
+        button(card,'删除',()=>{if(confirm('删除这条笔记？'))return changeNote(s=>s.posts.splice(i,1))},'link');
       }
       for(const [label,,entries] of catalog.articles){
         const card=tag(body,'details','','card');tag(card,'summary','讨论 · '+label);

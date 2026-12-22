@@ -26,6 +26,7 @@ public final class LinkActivity extends Activity {
         return "workbench.invalid".equals(uri.getAuthority()) && ("/".equals(path)||"/heartlife-connect".equals(path));
     }
     private final ExecutorService pool=Executors.newFixedThreadPool(4);
+    private final ProfileExport profileExport=new ProfileExport(this,pool);
     private LinearLayout root;
     private WebView web;
     private WebMessagePort channel;
@@ -354,11 +355,13 @@ public final class LinkActivity extends Activity {
                     Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon) {
+                profileExport.close();
                 if(channel!=null){channel.close();channel=null;}
             }
             @Override public void onPageFinished(WebView v,String url) {
                 Uri current=Uri.parse(url);
                 if (offline || !allowedPage(current) || channel!=null || isDestroyed()) return;
+                if ((ORIGIN+"/").equals(url) && url.equals(v.getUrl()))profileExport.attach(v,ORIGIN);
                 boolean life="heartlife.invalid".equals(current.getAuthority());
                 WebMessagePort[] pair=web.createWebMessageChannel();
                 channel=pair[0];
@@ -401,7 +404,13 @@ public final class LinkActivity extends Activity {
         } catch(org.json.JSONException ignored) {}
     }
 
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        profileExport.result(request,result,data);
+    }
+
     @Override protected void onDestroy() {
+        profileExport.close();
         timer.removeCallbacks(check);
         checks.shutdownNow();
         pool.shutdownNow();

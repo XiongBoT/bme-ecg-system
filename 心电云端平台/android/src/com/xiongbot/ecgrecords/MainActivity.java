@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private final Object credentialLock=new Object();
     private int credentialGeneration=0;
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ProfileExport profileExport = new ProfileExport(this, io);
     private String exportSession, exportUser, exportCookie;
     private static final int SAVE_CSV = 14;
     private static final int MAX_EXPORT_BYTES = 128 * 1024 * 1024;
@@ -126,7 +127,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() { if(updateReminder!=null)updateReminder.onPause(); web.onPause(); web.pauseTimers(); CookieManager.getInstance().flush(); super.onPause(); }
     @Override protected void onResume() { super.onResume(); if (web != null) {web.onResume();web.resumeTimers();} if(updateReminder!=null)updateReminder.onResume(); }
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if(updateReminder!=null)updateReminder.onWindowFocusChanged(focused); }
-    @Override protected void onDestroy() { if(updateReminder!=null)updateReminder.close(); io.shutdownNow(); if(reportPrinter!=null)reportPrinter.close(); if(web != null) {web.stopLoading(); web.destroy();} super.onDestroy(); }
+    @Override protected void onDestroy() { profileExport.close(); if(updateReminder!=null)updateReminder.close(); io.shutdownNow(); if(reportPrinter!=null)reportPrinter.close(); if(web != null) {web.stopLoading(); web.destroy();} super.onDestroy(); }
 
     private String appVersion(){
         try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}
@@ -202,6 +203,13 @@ public final class MainActivity extends Activity {
     }
 
     private final class Client extends WebViewClient {
+        @Override public void onPageStarted(WebView view,String url,android.graphics.Bitmap icon) {
+            profileExport.close();
+        }
+        @Override public void onPageFinished(WebView view,String url) {
+            if (WebPolicy.recordPage(url) && url.equals(view.getUrl()))
+                profileExport.attach(view,WebPolicy.ORIGIN);
+        }
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             String url = request.getUrl().toString();
             if (!WebPolicy.trusted(url)) return errorResponse(403, "Blocked", "仅允许连接项目服务器");
@@ -273,6 +281,7 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
+        profileExport.result(request,result,data);
         if (request != SAVE_CSV) return;
         String sid=exportSession, user=exportUser, cookie=exportCookie; clearExport();
         if (result!=RESULT_OK || data==null || data.getData()==null) return;
