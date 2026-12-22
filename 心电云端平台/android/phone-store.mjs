@@ -51,7 +51,7 @@ export async function unlock(disk,name,password,create=false){
     const plain=await subtle.decrypt(params(binary(saved.iv)),key,binary(saved.data));
     state=JSON.parse(new TextDecoder().decode(plain));
   }
-  const change=fn=>{
+  const change=(fn,notify=true)=>{
     const pending=queue.then(async()=>{
       const next=JSON.parse(JSON.stringify(state));
       const result=fn(next);
@@ -59,7 +59,7 @@ export async function unlock(disk,name,password,create=false){
       const data=await subtle.encrypt(params(iv),key,bytes.encode(JSON.stringify(next)));
       await disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
       state=next;
-      if(changed)changed();
+      if(notify&&changed)changed();
       return result;
     });
     queue=pending.catch(()=>{});
@@ -91,8 +91,11 @@ export function phoneSync(vault,send){
     if(!account)return [];
     return documents(vault.state).map(item=>{
       const key=item.type+':'+(item.id||item.day),receipt=account.receipts[key];
-      return {item,key,body:JSON.stringify(item),receipt};
-    }).filter(row=>row.body!==row.receipt?.body);
+      const body=JSON.stringify(item);
+      // A legacy mutable receipt did not record later in-flight requests.
+      const recheck=item.type!=='ecg'&&receipt?.body===body&&!receipt.confirmed;
+      return {item,key,body,receipt,recheck};
+    }).filter(({body,receipt,recheck})=>recheck||receipt?.attempt||receipt?.conflict||body!==receipt?.body);
   };
   const conflicts=()=>pending().filter(row=>row.body===row.receipt?.conflict);
   async function enable({owner,profile,username}){
@@ -111,21 +114,49 @@ export function phoneSync(vault,send){
   async function drain(){
     const account=binding(),start=epoch;
     if(!account?.active)return;
+    const active=()=>epoch===start&&binding()?.active;
+    const post=(item,base)=>send({owner:account.owner,profile:account.profile,item,base});
     for(const row of pending()){
-      if(epoch!==start||!binding().active)return;
-      const {key,item,body,receipt}=row;
+      if(!active())return;
+      const {key,item,body,receipt,recheck}=row;
       if(receipt?.conflict===body)continue;
-      if(!pending().some(r=>r.key===key&&r.body===body))continue;
+      const current=()=>pending().some(r=>r.key===key&&r.body===body);
+      if(!current())continue;
+      let base=receipt?.revision??null;
+      // A timeout can hide a successful commit. Only compare the old content,
+      // never replay a superseded edit as a write.
+      if(receipt?.attempt&&receipt.attempt!==body){
+        try{
+          const {revision}=await post(JSON.parse(receipt.attempt),'verify-only');
+          if(!revision)return 503;
+          base=revision;
+        }catch(e){
+          if(![409,422].includes(e.status))return e.status||503;
+        }
+        if(!active())return;
+        if(!current())continue;
+      }
+      // Keep the in-flight version in the encrypted vault before sending.
+      // Immutable ECG records already have a stable idempotency key.
+      if(!recheck&&item.type!=='ecg'&&receipt?.attempt!==body){
+        try{
+          await vault.change(s=>{s.sync.receipts[key]={revision:base,attempt:body}},false);
+        }catch{return 507}
+        if(!active())return;
+        if(!current())continue;
+      }
       let next;
       try{
-        const {revision}=await send({owner:account.owner,profile:account.profile,item,base:receipt?.revision??null});
+        const {revision}=await post(item,recheck?'verify-only':base);
         if(!revision)throw Error('未收到同步确认');
-        next={body,revision};
+        next={body,revision,confirmed:true};
       }catch(e){
         if(![409,422].includes(e.status))return e.status||503;
-        next={...receipt,conflict:body};
+        next={revision:base,conflict:body};
       }
-      await vault.change(s=>{s.sync.receipts[key]=next});
+      try{
+        await vault.change(s=>{s.sync.receipts[key]=next});
+      }catch{return 507}
     }
   }
   function flush(){

@@ -57,6 +57,47 @@ class PlatformStudioTests(unittest.TestCase):
             self.assertEqual(c.post(url,json={'draft':None}).status_code,200)
             self.assertIsNone(c.get(url).json()['draft'])
 
+    def test_desktop_progress_survives_restart_and_rejects_stale_or_foreign_writers(self):
+        from course import ai_setup
+        creds=self.register()
+        client=self.client
+        uid=client.get('/api/auth/me').json()['user']['id']
+        path='/api/studio/desktop-receipts/'+'a'*64
+        empty={'version':None,'receipts':{}}
+        self.assertEqual(client.get(path).json(),empty)
+        data={'journal:2026-11-25':{'revision':None,'attempt':{
+            'hash':'h1','item':{'type':'journal','day':'2026-11-25','entry':{'note':'private-note'}}}}}
+        payload={'owner':uid,'version':None,'receipts':data}
+        with patch.object(ai_setup,'protect',side_effect=lambda value,decrypt=False:value[::-1]):
+            self.assertEqual(client.post(path,json=dict(payload,owner='other')).status_code,403)
+            saved=client.post(path,json=payload)
+            self.assertEqual(saved.status_code,200,saved.text)
+            version=saved.json()['version']
+            self.assertTrue(version)
+            self.assertEqual(client.post(path,json=payload).status_code,409)
+            self.assertEqual(client.get(path[:-1]+'b').json(),empty)
+            with TestClient(workbench(self.root),base_url='http://127.0.0.1:52222') as new:
+                token=new.post('/api/auth/login',json=creds).json()['csrf_token']
+                self.assertEqual(new.get(path).json(),{'version':version,'receipts':data})
+                self.assertEqual(new.post(path,json=payload).status_code,403)
+                new.headers['X-CSRF-Token']=token
+                updated=new.post(path,json=dict(payload,version=version,receipts={}))
+                self.assertEqual(updated.status_code,200)
+                self.assertEqual(client.get(path).json()['receipts'],{})
+            client.cookies.clear()
+            self.register('other')
+            self.assertEqual(client.get(path).json(),empty)
+
+    def test_desktop_progress_cannot_fall_back_to_plaintext(self):
+        from course import ai_setup
+        self.register()
+        uid=self.client.get('/api/auth/me').json()['user']['id']
+        path='/api/studio/desktop-receipts/'+'b'*64
+        with patch.object(ai_setup,'protect',side_effect=OSError('disk full')):
+            r=self.client.post(path,json={'owner':uid,'version':None,'receipts':{}})
+        self.assertEqual(r.status_code,503)
+        self.assertIsNone(self.client.get(path).json()['version'])
+
     def test_compact_replay_defers_intermediate_filters(self):
         self.register()
         path='/api/studio/case/sim/600'

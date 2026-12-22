@@ -35,9 +35,12 @@ def test_offline_data_is_scoped_idempotent_and_conflict_safe(client):
         return client.post('/api/v1/me/offline',json=dict(profile=uid,base=base,item=item))
     journal=dict(type='journal',day=day,entry=dict(sleep_minutes=411))
     assert send(journal,uid='another').status_code==403
+    assert send(journal,'verify-only').status_code==409
     first=send(journal).json()['revision']
+    assert send(journal,'verify-only').json()['revision']==first
     assert send(journal).json()['revision']==first
     journal['entry']['sleep_minutes']=450
+    assert send(journal,'verify-only').status_code==409
     assert send(journal).status_code==409
     second=send(journal, first).json()['revision']
     path='/api/v1/me/journals/'+day
@@ -47,11 +50,14 @@ def test_offline_data_is_scoped_idempotent_and_conflict_safe(client):
     assert client.get(path).json()['sleep_minutes']==501
     plan=dict(type='plan',id='fac1f641-2675-4992-88f7-663176305341',title='散步',
               history=[dict(since=day,mask=127)],checks=[day],weekdays=[1,2,3,4,5,6,7],active=True)
+    assert send(plan,'verify-only').status_code==409
     rev=send(plan).json()['revision']
+    assert send(plan,'verify-only').json()['revision']==rev
     assert send(plan).json()['revision']==rev
     assert len(client.get('/api/v1/me/plans').json()['items'])==1
     assert client.get('/api/v1/me/today').json()['items'][0]['completed']
     plan['checks']=[]
+    assert send(plan,'verify-only').status_code==409
     assert send(plan,rev).is_success
     assert not client.get('/api/v1/me/today').json()['items'][0]['completed']
     exported=client.get('/api/v1/me/desktop-items').json()
