@@ -45,7 +45,7 @@ def prepare_assets(destination: Path):
         for linked in re.findall(r'(?:src|href)="/assets/([^"?#]+)"',(destination/'web'/name).read_text(encoding='utf-8')):
             if not (destination/'web'/linked).is_file(): raise ValueError('Unpackaged asset: '+linked)
 
-def prepare_link(destination: Path, companion=False):
+def prepare_link(destination: Path, companion=False, phone=False):
     web=destination/'web'
     html=(web/'index.html').read_text(encoding='utf-8').replace(' data-native-app="android"','')
     html=html.replace('</head>', '<style>.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
@@ -71,6 +71,12 @@ def prepare_link(destination: Path, companion=False):
         (web/'linked-connect.html').write_text(connect.replace('<head>','<head>'+loader),encoding='utf8')
         linked=web/'linked.html'
         linked.write_text(linked.read_text(encoding='utf8').replace('<head>','<head><meta name="paired-life" content="1">'),encoding='utf8')
+    if phone:
+        from phone_data import prepare
+        offline = destination/'phone'
+        prepare(offline)
+        for file in ('phone.html','phone.css','phone.js','phone-store.mjs'):
+            shutil.copyfile(ROOT/file,offline/file)
     studio=destination/'studio-assets'
     studio.mkdir()
     for name in ('studio.js','studio.css','personal.js','plots.js'):
@@ -79,6 +85,7 @@ def prepare_link(destination: Path, companion=False):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--phone',action='store_true',help='Use the course Python environment to add standalone Android profiles and verified PhysioNet replays')
     parser.add_argument('--companion',action='store_true',help='Include local HeartLife in the paired build')
     parser.add_argument('--linked',action='store_true',help='Build independent classroom pairing APK')
     parser.add_argument('--sdk',type=Path,default=os.getenv('ANDROID_HOME'))
@@ -96,7 +103,8 @@ def main():
     build=Path(tempfile.mkdtemp(prefix='build-',dir=work))
     assets=build/'assets';prepare_assets(assets)
     if args.companion and not args.linked: parser.error('--companion requires --linked')
-    if args.linked: prepare_link(assets,args.companion)
+    if args.phone and not args.companion: parser.error('--phone requires --companion and --linked')
+    if args.linked: prepare_link(assets,args.companion,args.phone)
     if args.prepare_only:
         print('Prepared exact app assets:',assets)
         return
@@ -119,7 +127,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="9"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.5"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="10"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.6"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
@@ -174,6 +182,7 @@ def main():
         names=archive.namelist()
         assert 'classes.dex' in names and 'AndroidManifest.xml' in names
         assert not any('fixture' in n or 'preview' in n or 'credentials' in n for n in names)
+        assert ('assets/phone/index.json' in names)==args.phone
         assert 'assets/web/mobile.js' in names
         assert 'assets/web/pwa.js' not in names
         assert ('assets/web/linked.html' in names)==args.linked

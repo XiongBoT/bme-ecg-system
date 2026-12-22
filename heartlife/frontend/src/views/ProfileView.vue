@@ -450,7 +450,7 @@ onMounted(() => {
           <p v-if="auth.user?.bio" class="hl-muted text-sm user-content" style="margin: 0">
             {{ auth.user.bio }}
           </p>
-          <p v-else class="hl-muted text-sm" style="margin: 0">
+          <p v-else-if="!embedded" class="hl-muted text-sm" style="margin: 0">
             在这里管理您的个人资料、字号对比度偏好、亲友关怀授权与账号安全。
           </p>
         </div>
@@ -466,7 +466,7 @@ onMounted(() => {
           <span>查看公开主页</span>
         </RouterLink>
 
-        <RouterLink to="/notifications" class="btn btn-secondary btn-sm">
+        <RouterLink v-if="!embedded" to="/notifications" class="btn btn-secondary btn-sm">
           <Bell :size="18" aria-hidden="true" />
           <span>消息通知</span>
           <HlBadge v-if="auth.unreadCount > 0" variant="accent" class="tabular">
@@ -484,7 +484,7 @@ onMounted(() => {
     <!-- Accessible Flat Wrapping Tablist (>=48px targets, zero mobile horizontal overflow) -->
     <div class="hl-profile-tabs" role="tablist" aria-label="个人中心栏目">
       <button
-        v-for="t in PROFILE_TABS"
+        v-for="t in PROFILE_TABS.filter(t => !embedded || t.key !== 'display')"
         :key="t.key"
         type="button"
         role="tab"

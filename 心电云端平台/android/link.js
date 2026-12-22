@@ -33,6 +33,8 @@
       if(page&&page!=='records'&&byId('nav-records')){byId('nav-records').click();return true}
       const filters=byId('filter-panel');
       if(filters?.open&&window.matchMedia('(max-width: 720px)').matches){filters.open=false;return true}
+      const reset=byId('health-clear');
+      if(reset&&!reset.hidden){reset.click();return true}
     }
     return false;
   };
@@ -64,6 +66,7 @@
       throw Error('联测只连接已配对的工作台');
     const port = await ready;
     const {signal} = options;
+    const messageMethod=(options.method||'GET').toUpperCase();
     const id = ++next;
     const message = JSON.stringify({id, path:url.pathname+url.search, method:options.method||'GET',
       csrf:new Headers(options.headers).get('X-CSRF-Token')||'', body:options.body||''});
@@ -74,7 +77,14 @@
       pending.set(id, msg => {
         pending.delete(id);
         signal?.removeEventListener('abort',abort);
-        if (!msg.status) return reject(Error('电脑未连接，请检查网络或重新配对'));
+        if (!msg.status) {
+          // Retry one failed read after a short Wi-Fi interruption. Never replay writes.
+          if(!options.retried && messageMethod==='GET' && !signal?.aborted){
+            setTimeout(()=>resolve(window.fetch(path,{...options,retried:true})),700);
+            return;
+          }
+          return reject(Error('电脑未连接，请检查网络或在连接管理中重新连接'));
+        }
         const headers = {'Content-Type':'application/json'};
         if (msg.user) headers['X-ECG-User'] = msg.user;
         const life=location.hostname==='heartlife.invalid';

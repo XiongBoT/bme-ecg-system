@@ -14,6 +14,18 @@ from course.app import create_app
 
 
 class PublicReplayTests(TestCase):
+    def test_expanded_catalog_provenance(self):
+        self.assertGreaterEqual(len(catalog.PUBLIC), 13)
+        self.assertEqual(len(set(c.record for c in catalog.PUBLIC.values())), len(catalog.PUBLIC))
+        for key, clip in catalog.PUBLIC.items():
+            source = catalog.provenance(key, 600)
+            db = key.split('_')[0]
+            self.assertIn(db, ('nsrdb', 'svdb', 'afdb'))
+            self.assertEqual(source['database'], db.upper())
+            self.assertIn('/' + db + '/', source['source'])
+            self.assertIn(clip.record, clip.label)
+            self.assertEqual(bool(source['afib']), key == 'afdb')
+
     def test_decode_signed_channel_without_second_channel_leakage(self):
         raw = bytes([255, 255, 200, 0, 240, 251, 1, 240, 252, 255, 240, 253])
         np.testing.assert_array_equal(catalog.decode(raw, 128, 128), [2047, 2048, 2049, 2303])

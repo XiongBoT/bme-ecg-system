@@ -195,7 +195,7 @@ def build(out, heartlife_env=None, public_ecg=False):
     public_files = copy_public_ecg(out) if public_ecg else {}
     if public_files:
         intro = ('公开回放请双击“离线备用.cmd”，或登录后点“更多 → 波形回放”。在数据来源中切换数据库。'
-                 '本包包含三段公开心电，来源与许可见“公开心电来源.md”。不写入个人记录。\n\n' + intro)
+                 '本包包含十三段公开心电，来源与许可见“公开心电来源.md”。不写入个人记录。\n\n' + intro)
     (out/'使用说明.txt').write_text(intro +
         '心电健康助手　|　电脑与手机共用一个工作台\n\n'
         '完整解压 Windows 压缩包。以下启动方式选一种即可。运行期间请保留命令窗口，退出时按 Ctrl+C。\n'
@@ -230,6 +230,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('destination',type=Path)
     parser.add_argument('--heartlife-env',type=Path,help='心伴专用 Python 3.12 虚拟环境')
-    parser.add_argument('--public-ecg', action='store_true', help='仅附带 SHA-256 固定的三段 PhysioNet 公开心电')
+    parser.add_argument('--public-ecg', action='store_true', help='仅附带 SHA-256 固定的十三段 PhysioNet 公开心电')
     args=parser.parse_args()
     build(args.destination.resolve(),args.heartlife_env,args.public_ecg)

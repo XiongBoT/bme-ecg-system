@@ -168,3 +168,62 @@
 @media print{.unified :is(.health-avatar,.health-switch,.sub-back,.mobile-nav,.desktop-nav){display:none!important}:host .no-print{display:none!important}}
 :host .hl-shell .hl-dialog-content{z-index:71}
 @media(prefers-reduced-motion:no-preference){.health-drawer[open]{animation:enter-drawer .18s ease-out}@keyframes enter-drawer{from{transform:translateX(-100%)}}}
+/* Shared account preferences and compact secondary screens. */
+:host([data-size=large]) .hl-shell{font-size:17px;--hl-body:17px;--hl-caption:15px;--hl-reading:18px}
+:host([data-size=large]) .hl-shell :is(.btn,.input,.select,.text-sm,.fold-line,.textarea){font-size:16px}
+:host([data-contrast=high]) .hl-shell{--hl-text:#071f18;--hl-text-muted:#244037;--hl-brand:#005345;--hl-border:#647e74}
+#workspace-shell.unified .page-actions #health-clear{color:#086b62;background:#e3f3ed;border:0}
+@media(max-width:720px){
+  :host .hl-shell h1{font-size:19px}
+  :host .hl-shell .hl-profile-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;background:#e5eee9;border-radius:12px;padding:4px}
+  :host .hl-shell .hl-profile-tabs button{font-size:13px;min-height:38px;padding:4px 1px;border:0;border-radius:9px;background:none;white-space:normal}
+  :host .hl-shell .hl-profile-tabs [aria-selected=true]{background:white;color:var(--hl-brand)}
+  :host .hl-shell .hl-profile-hero{gap:8px;padding-block:10px}
+  :host .hl-shell .hl-profile-hero h1{font-size:17px}
+  :host .hl-shell .hl-article-card{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;align-items:start;padding:12px}
+  :host .hl-shell .hl-article-cover-link{aspect-ratio:1;width:72px;border:0;border-radius:10px}
+  :host .hl-shell .hl-article-content{padding:0;gap:6px}
+  :host .hl-shell .hl-article-content h2{font-size:16px}
+  :host .hl-shell .hl-article-content p{font-size:13px}
+  :host .hl-shell .hl-dialog-content,:host .hl-shell dialog{max-height:85dvh;overflow:auto;overscroll-behavior:contain}
+  :host .hl-shell .btn{font-size:13px;padding:7px 10px}
+  :host .hl-shell .hl-today-row{padding:10px;gap:6px}
+  #workspace-shell.unified .page-heading:has(#records-heading) .page-actions{gap:3px}
+  #workspace-shell.unified .page-actions #health-clear{padding:6px;font-size:12px}
+  #workspace-shell.unified .result-shortcuts{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex-wrap:nowrap}
+  #workspace-shell.unified .result-shortcuts a{white-space:nowrap;flex:1;text-align:center;padding:7px 5px;border-radius:9px}
+  #workspace-shell.unified .record-header{margin-block:0;padding-block:0;gap:8px}
+  #workspace-shell.unified #filter-panel{padding:12px}
+  #workspace-shell.unified #filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #workspace-shell.unified #filters :is(label,select,input){min-width:0;font-size:13px;width:100%}
+  #workspace-shell.unified #filters :is(input,select){min-height:38px;padding:6px}
+  #workspace-shell.unified #filters #filter-error{grid-column:1/-1}
+  body.local-studio dialog:not(.health-drawer){max-height:88dvh;overflow-y:auto;overscroll-behavior:contain;border-radius:16px;font-size:14px;padding:15px}
+  body.local-studio dialog:not(.health-drawer) :is(button,.button,select,input:not([type=checkbox])){min-width:0;font-size:14px;min-height:39px;padding:7px 10px;border-radius:10px}
+  body.local-studio dialog :is(h2,h3){font-size:16px}
+  body.local-studio dialog :is(p,label){font-size:13px;line-height:1.55}
+  body.local-studio #personal-content{display:flex;gap:8px;flex-wrap:wrap}
+  body.local-studio #personal-content :is(h3,p){flex-basis:100%;margin:2px 0}
+  body.local-studio #personal-content .button{width:auto;flex-grow:1}
+  body.local-studio #personal-content #start-sim{flex-basis:100%}
+  body.local-studio .health-drawer{padding-block:14px 22px}
+  body.local-studio .health-drawer .account-group{padding-block:4px}
+  body.local-studio .health-drawer .account-group .button{min-height:41px}
+  html[data-health-text=large] body.local-studio :is(.button,.session-title,.health-drawer .account-group .button){font-size:16px!important}
+}
+@media(max-width:720px){
+  body.local-studio #preferences-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px;margin:12px 0}
+  body.local-studio #preferences-form label{display:grid;gap:6px;min-width:0;margin:0;min-height:0}
+  body.local-studio #preferences-form select{width:100%}
+  body.local-studio #preferences-form button{grid-column:1/-1;justify-self:stretch}
+  body.local-studio #preferences-dialog:has(#forget-login[hidden]) hr{display:none}
+  #workspace-shell.unified:has(#filter-panel[open]) :is(.health-home,#personal-strip){display:none!important}
+  #workspace-shell.unified #filter-panel{scroll-margin-block:60px 72px;padding:0}
+  #workspace-shell.unified #filters{padding:13px}
+  #workspace-shell.unified #filter-panel summary{padding:10px 13px}
+  body.local-studio #trends-dialog :is(.health-controls,.health-stats){gap:8px;margin:10px 0}
+  body.local-studio #trends-dialog .health-stats dd{font-size:18px}
+  :host .hl-shell .hl-profile-hero>div{min-width:0;flex:0 1 auto}
+  :host .hl-shell .hl-profile-hero h1{overflow-wrap:anywhere}
+  :host .hl-shell .hl-profile-hero .row-wrap .btn{padding-inline:8px}
+}

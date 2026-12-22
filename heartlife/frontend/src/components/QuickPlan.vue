@@ -40,6 +40,7 @@ async function save(pause=false){
   }catch(e){error.value=(e as Error).message}
   finally{busy.value=false}
 }
+const availablePresets = window.healthShell?.phone ? presets.slice(1) : presets
 defineExpose({open})
 </script>
 <template>
@@ -49,7 +50,7 @@ defineExpose({open})
         <button class="btn btn-ghost" type="button" :disabled="busy" @click="panel?.close()">取消</button></div>
       <fieldset class="stack" :disabled="busy">
         <div v-if="!id" class="row-wrap">
-          <button v-for="p in presets" :key="p[0]" type="button" class="btn btn-sm" :class="title===p[0]?'btn-primary':'btn-soft'" @click="title=p[0];time=p[1]">{{ p[0] }}</button>
+          <button v-for="p in availablePresets" :key="p[0]" type="button" class="btn btn-sm" :class="title===p[0]?'btn-primary':'btn-soft'" @click="title=p[0];time=p[1]">{{ p[0] }}</button>
         </div>
         <label class="stack-sm">计划名称<input v-model="title" required maxlength="80" class="input" placeholder="选择习惯或自定义名称"></label>
         <div class="days" aria-label="执行星期">

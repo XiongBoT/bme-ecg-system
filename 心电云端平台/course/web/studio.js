@@ -13,6 +13,10 @@ if(bridge){
     $('watch').querySelector('small').textContent=bridge.live.device_id?'同步测量 · '+bridge.live.device_id:'同步测量';
   }
   $('localLabel').hidden=true;
+  if(bridge.paired){
+    $('closeStudio').textContent='‹ 返回';
+    $('full').hidden=true;
+  }
   $('closeStudio').hidden=false;
   $('closeStudio').onclick=()=>bridge.exit(savedId);
   $('nav').querySelector('[data-page="history"]').hidden=true;
@@ -421,8 +425,14 @@ $('back').onclick=$('again').onclick=()=>viewing?bridge.exit(savedId):task(()=>g
 $('print').onclick=()=>window.print();
 $('full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{notice('请使用 F11 切换全屏。')}};
 document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'},{signal:life.signal});
-$('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
+$('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':bridge?.paired?'22vh':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
 $('expert').textContent='切换简洁视图';
+if(bridge?.paired && window.matchMedia('(max-width: 720px)').matches){
+  expert=false;
+  $('rawPanel').hidden=true;
+  $('clean').style.height='22vh';
+  $('expert').textContent='专业视图';
+}
 $('scale').onchange=$('showR').onchange=drawWatch;
 $('stage').onchange=inspect;
 $('seek').oninput=e=>selectPoint(+e.target.value,false);

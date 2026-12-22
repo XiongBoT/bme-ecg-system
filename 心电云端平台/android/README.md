@@ -95,6 +95,12 @@ java -cp work/update-tests com.xiongbot.ecgrecords.UpdateCheckStateTest
 
 构建检查只验证 APK 文件。JVM 可运行 LinkClientTest，带参数时从标准输入接收测试进程的回环配对码。实际扫码、系统网络权限和设备 WebView 仍须真机验收。
 
+## 手机单机与联测版 1.1.6（10）
+
+使用带课程算法依赖的 Python 环境，在心电云端平台目录运行 `python -m course.public_ecg` 准备 13 个已校验的公开片段。构建根路径的 HeartLife 前端。构建 APK 时追加 `--linked --companion --phone`，显式指定原联测签名目录。仅当已打包单机资源时才显示此入口。构建时预计算 360 Hz 滤波波形、质量帧、已确认心搏与分类时刻。禁止读取个人实采文件作为手机素材。
+
+单机 WebView 使用独立的 phone.invalid 源，禁止外部页面和网络 API，无 Java 配对消息端口。名称选择加密档案，密码仅用于本机派生密钥。锁定后需重新解锁。手机模式与电脑模式不交换数据，卸载或遗忘密码无法恢复。电脑联测用「连接管理」主动重连或断开，重启服务仍需重新配对。
+
 ## 一体联测版 1.1.5（9）
 
 联测 APK 使用 `--linked --companion`，配套相同构建的 Windows 便携包。左侧右滑或头像可打开个人菜单，底栏包括心电、日记、计划、发现和我的。本机登录后从本地资产加载生活视图，独立的生活会话仍由 LinkClient 按路径管理。顶部「连接管理」用于确认断开。

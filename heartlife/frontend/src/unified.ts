@@ -10,6 +10,7 @@ export function embeddedRoute(path: string) {
 }
 
 export interface LocalShell {
+  phone?: boolean
   request: typeof fetch
   permissions: () => void
   navigate: (tab: string, path: string, date?: string) => void

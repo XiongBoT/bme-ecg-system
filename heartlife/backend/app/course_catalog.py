@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.core.security import generate_token, hash_password
 from app.db.models import Article, ArticleRevision, User, Post, PostTag, Comment
-from app.seed import sync_article_fts
+from app.seed import seed_challenges, sync_article_fts
 
 REFERENCES = {
     'ecg': ('MedlinePlus · 心电图', 'https://medlineplus.gov/lab-tests/electrocardiogram/'),
@@ -162,7 +162,11 @@ RR 间期怎么看|两个相邻 R 峰的时间距离可用毫秒表示。|选择
 
 def populate(db):
     """Course-only, idempotent. Reserved accounts have no known credentials or operator roles."""
+    # Existing installations may already contain the articles but no challenges.
+    now = datetime.now(timezone.utc)
+    seed_challenges(db, now.date(), now)
     if db.scalar(select(Article.id).where(Article.slug == 'course-15-09')):
+        db.commit()
         return
     # Keep the original rehearsal's featured posts first in that isolated profile.
     now = (datetime(2026, 11, 24, tzinfo=timezone.utc)

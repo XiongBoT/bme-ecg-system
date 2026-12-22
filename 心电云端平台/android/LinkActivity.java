@@ -15,6 +15,7 @@ import org.json.JSONObject;
 /** Only packaged files run in this view. The LAN endpoint supplies JSON, never scripts. */
 public final class LinkActivity extends Activity {
     private static final String ORIGIN="https://workbench.invalid";
+    private static final String PHONE="https://phone.invalid";
     private static final String LIFE="https://heartlife.invalid";
     private static boolean allowedPage(Uri uri) {
         if (!"https".equals(uri.getScheme())) return false;
@@ -48,13 +49,19 @@ public final class LinkActivity extends Activity {
         TextView title=new TextView(this);
         title.setText("心电健康助手");
         title.setTextColor(Color.rgb(8,110,99));
-        title.setTextSize(22);
+        title.setTextSize(20);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("连接同一网络下的电脑，即可查看心电、日记和计划。");
+        welcome.setText("连接电脑可同步测量与记录。手机单机使用独立的本机档案。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
+        try (InputStream ignored=getAssets().open("phone/index.json")) {
+            Button phone=new Button(this);
+            phone.setText("手机单机 · 无需电脑");
+            phone.setOnClickListener(v -> open(null));
+            root.addView(phone);
+        } catch(IOException absent) {welcome.setText("连接电脑可同步测量与记录。");}
         Button cloud=new Button(this);
         cloud.setText("云端工作台 · 使用原项目账号");
         cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
@@ -62,11 +69,11 @@ public final class LinkActivity extends Activity {
         local.setText("连接电脑");
         local.setTextColor(Color.rgb(8,110,99));
         local.setPadding(0,dp(24),0,0);
-        local.setTextSize(18);
+        local.setTextSize(16);
         root.addView(local);
         TextView instructions=new TextView(this);
-        instructions.setText("\n电脑解压后启动「启动手机联测」。手机和电脑连接同一可信网络。\n\n用手机本地扫码工具复制电脑上的配对文本，粘贴到下方。每次重启电脑服务都要重新配对。请勿使用他人提供的配对码。\n");
-        instructions.setTextSize(16);
+        instructions.setText("\n电脑启动「启动手机联测」，连接同一可信网络。复制本次配对文本，粘贴后核对指纹。请勿使用他人的配对码。\n");
+        instructions.setTextSize(14);
         root.addView(instructions);
         EditText input=new EditText(this);
         input.setHint("粘贴 ECG1 开头的配对文本");
@@ -114,9 +121,21 @@ public final class LinkActivity extends Activity {
     }
 
     private void confirmDisconnect() {
-        new AlertDialog.Builder(this).setTitle("断开电脑联测？")
-            .setMessage("电脑地址 "+clientAddress+"\n断开后需重新配对和登录。正在进行的测量会在电脑上继续。")
+        if(clientAddress==null){
+            web.evaluateJavascript("window.phoneBusy && window.phoneBusy()", result -> {
+                if ("true".equals(result)) {
+                    Toast.makeText(this,"请先结束测量或等待保存",Toast.LENGTH_SHORT).show();return;
+                }
+                new AlertDialog.Builder(this).setTitle("离开手机单机？")
+                    .setMessage("已保存的数据留在手机上，未保存的输入将丢失。")
+                    .setNegativeButton("取消",null).setPositiveButton("返回选择",(d,w)->recreate()).show();
+            });
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("连接管理")
+            .setMessage("电脑地址 "+clientAddress+"\n重新连接会刷新页面。断开后需重新配对。正在进行的测量会在电脑上继续。")
             .setNegativeButton("继续联测",null)
+            .setNeutralButton("重新连接",(d,w)->web.reload())
             .setPositiveButton("断开",(dialog,which)->recreate()).show();
     }
 
@@ -132,7 +151,7 @@ public final class LinkActivity extends Activity {
             if(isDestroyed() || isFinishing() || !Objects.equals(start,web.getUrl()))return;
             if("true".equals(result))return;
             if(JSONObject.quote("busy").equals(result)){
-                Toast.makeText(this,"请先结束当前回放或等待加载完成",Toast.LENGTH_SHORT).show();
+                Toast.makeText(this,"请先结束测量或回放，或等待加载完成",Toast.LENGTH_SHORT).show();
                 return;
             }
             if(web.canGoBack())web.goBack();
@@ -142,7 +161,8 @@ public final class LinkActivity extends Activity {
     @Override public void onBackPressed(){navigateBack();}
 
     private void open(LinkClient client) {
-        clientAddress=client.address;
+        final boolean offline=client==null;
+        clientAddress=offline?null:client.address;
         ((ViewGroup)root.getParent()).removeView(root);
         root.removeAllViews();
         setContentView(root);
@@ -154,13 +174,13 @@ public final class LinkActivity extends Activity {
         back.setOnClickListener(v->navigateBack());
         bar.addView(back);
         TextView connected=new TextView(this);
-        connected.setText("●  已连接电脑");
+        connected.setText(offline?"手机单机":"电脑联测");
         connected.setGravity(Gravity.CENTER);
         connected.setTextColor(Color.rgb(8,110,99));
-        connected.setContentDescription("电脑联测 "+client.address);
+        connected.setContentDescription(offline?"手机单机":"电脑联测 "+client.address);
         bar.addView(connected,new LinearLayout.LayoutParams(0,-2,1));
         Button close=new Button(this);
-        close.setText("连接管理");
+        close.setText(offline?"切换模式":"连接管理");
         close.setOnClickListener(v->confirmDisconnect());
         bar.addView(close);
         for (Button button : new Button[]{back, close}) {
@@ -185,16 +205,18 @@ public final class LinkActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){
-                return !r.isForMainFrame() || !allowedPage(r.getUrl());
+                return !r.isForMainFrame() || (offline ? !(PHONE+"/").equals(r.getUrl().toString()) : !allowedPage(r.getUrl()));
             }
             @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest req){
                 Uri u=req.getUrl();
                 String path=u.getPath();
                 boolean life="heartlife.invalid".equals(u.getAuthority());
-                if ("https".equals(u.getScheme()) && (life || "workbench.invalid".equals(u.getAuthority()))
+                if ("https".equals(u.getScheme()) && (offline ? "phone.invalid".equals(u.getAuthority()) : life || "workbench.invalid".equals(u.getAuthority()))
                         && path!=null && "GET".equals(req.getMethod())) {
                     String file=null;
-                    if (req.isForMainFrame() && allowedPage(u))
+                    if (offline && req.isForMainFrame() && "/".equals(path)) file="phone/phone.html";
+                    else if (offline && path.matches("/phone/([a-z0-9_-]+[.]json|phone[.](css|js)|phone-store[.]mjs)")) file=path.substring(1);
+                    else if (req.isForMainFrame() && allowedPage(u))
                         file=life ? "life/index.html" : "/".equals(path) ? "web/linked.html" : "web/linked-connect.html";
                     else if ("/assets/link.js".equals(path)) file="web/link.js";
                     else if (!life && ("/life-assets/app.js".equals(path) || "/life-assets/app.css".equals(path)))
@@ -205,7 +227,7 @@ public final class LinkActivity extends Activity {
                         file=path.substring(1);
                     else if (!life && path.startsWith("/assets/")) file=WebPolicy.asset(path);
                     if (file!=null && (req.isForMainFrame()||!file.endsWith(".html"))) {
-                        String mime=file.endsWith(".css")?"text/css":file.endsWith(".js")?"application/javascript":
+                        String mime=file.endsWith(".css")?"text/css":file.endsWith(".json")?"application/json":(file.endsWith(".js")||file.endsWith(".mjs"))?"application/javascript":
                             file.endsWith(".png")?"image/png":"text/html";
                         try {
                             return new WebResourceResponse(mime,"UTF-8",200,"OK",
@@ -221,7 +243,7 @@ public final class LinkActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v,String url) {
                 Uri current=Uri.parse(url);
-                if (!allowedPage(current) || channel!=null || isDestroyed()) return;
+                if (offline || !allowedPage(current) || channel!=null || isDestroyed()) return;
                 boolean life="heartlife.invalid".equals(current.getAuthority());
                 WebMessagePort[] pair=web.createWebMessageChannel();
                 channel=pair[0];
@@ -234,7 +256,7 @@ public final class LinkActivity extends Activity {
             }
         });
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
-        web.loadUrl(ORIGIN+"/");
+        web.loadUrl((offline?PHONE:ORIGIN)+"/");
     }
 
     private void respond(LinkClient client,WebMessagePort sender,String payload,boolean life) {

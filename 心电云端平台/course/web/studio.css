@@ -120,3 +120,29 @@ progress::-webkit-progress-value{background:var(--mint)}
   #study .report-switch button{min-height:38px;font-size:14px}
 }
 @media print{.report-switch,#inspect-snippet,#report-journal{display:none!important}}
+@media screen and (max-width:720px){
+  :host{--mint:#08796a;--ink:#193e33;--line:#dce9e2;--soft:#557568;background:#f2f7f5;font-size:14px}
+  :host .bar{padding:6px 0;min-height:48px;gap:4px;flex-wrap:nowrap}
+  :host .bar #closeStudio{order:-1;min-height:38px}
+  :host .bar .brand,:host .heading small{display:none}
+  :host .bar nav{order:0;flex:1;width:auto;justify-content:flex-end;gap:5px}
+  :host .bar nav button{font-size:13px;padding:8px 5px;min-height:38px}
+  :host .heading{gap:6px;margin:10px 0}
+  :host h1,:host #study #report-heading{font-size:18px;line-height:1.4}
+  :host h2{font-size:16px}
+  :host .card,:host .tile{padding:12px;border-radius:14px;box-shadow:none}
+  :host .tile strong,:host #study .tile strong{font-size:18px}
+  :host .tile small{font-size:12px}
+  :host button,:host select{min-height:39px;font-size:13px;padding:7px 10px}
+  :host #kind{width:100%;max-width:100%;min-width:0}
+  :host .setup label{min-width:0;display:grid;grid-template-columns:1fr;gap:4px}
+  :host .setup .group{flex:1 0 100%}
+  :host .setup .group button{flex:1}
+  :host .setup #play,:host .setup #example{flex:1}
+  :host .report-insight{font-size:14px;line-height:1.55;padding:10px 12px}
+  :host #study .heading{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start}
+  :host .heading .actions{gap:5px}
+  :host .heading .actions:has(>button:not([hidden]) ~ button:not([hidden])){grid-column:1/-1}
+  :host #study .report-switch{margin:8px 0}
+  :host #study #subtitle{font-size:12px;overflow-wrap:anywhere}
+}

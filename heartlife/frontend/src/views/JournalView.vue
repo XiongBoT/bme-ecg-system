@@ -51,6 +51,7 @@ const TACTILE_MOOD_OPTIONS: Array<{ value: MoodValue; label: string }> = [
 
 const todayStr = computed(() => formatLocalDateToday(auth.user?.timezone))
 const embedded = !!window.healthShell
+const phone = window.healthShell?.phone
 const monthOpen = ref(!embedded)
 const extrasOpen = ref(!embedded)
 const route = embedded ? useRoute() : null
@@ -306,7 +307,7 @@ onMounted(() => {
       subtitle="如实记录睡眠、活动与心情，空白未填项将保持“未记录”，不会按 0 计入统计。"
     >
       <template #actions>
-        <RouterLink v-if="auth.publicConfig.ecg_integration_enabled" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
+        <RouterLink v-if="phone || auth.publicConfig.ecg_integration_enabled" :to="{ path: '/ecg', query: { date: selectedDate } }" class="btn btn-soft btn-sm">当天心电记录</RouterLink>
         <RouterLink to="/weekly-report" class="btn btn-secondary btn-sm">
           <CalendarCheck :size="18" aria-hidden="true" />
           <span>{{ embedded ? '周报' : '查看健康周报' }}</span>

@@ -182,3 +182,23 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | 便携版 | `runtime/python.exe -B -X utf8 showcase/showcase.py --verify` 首次退出 1，自动恢复会话期间头像尚未就绪。调整初始化时序后退出 0。12 月 22 日双窗口复跑退出 0，11 条模拟心电、0 条实采、9 天日记，验证周报、日记、社区、百科和报告。最终交付目录运行 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。Windows 压缩包、APK 和使用说明的 SHA-256 全部匹配。APK 签名证书与 1.1.4 一致。 |
 
 四套主测试共 682 项通过、8 项跳过，另有 2 项展示打包测试通过。联测范围为本机浏览器、Java 客户端和模拟信号。新版尚未在安卓实体手机安装，未验证硬件采集或部署线上服务。交付路径见[版本与交付状态](../../docs/版本与交付状态.md)。
+
+## 2026-12-22 · #101 手机单机、公开回放与小屏复查
+
+手机单机复用日记、计划、周报、波形绘制、百科和课程算法。手机独立档案加密保存在本机，电脑联测仍由工作台验证本人授权。以下用户操作均使用临时测试账号。
+
+| 范围 | 命令与结果 |
+| --- | --- |
+| 公开数据 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_public_ecg.py -k expanded` 退出 1，原目录只有 3 段。补充带固定校验值的 NSRDB 和 SVDB 各 5 段，按库名保留来源链接。`python -B -X utf8 -m unittest discover -s tests -p test_public_ecg.py -v` 退出 0，7 项通过。实际读取 13 段，每段验证 1、3、5 分钟报告。 |
+| 手机适配 · 仓库根目录 | `node --test 心电云端平台/tests/phone.test.cjs` 首次退出 1，缺少手机模块。补实现后修复空存储和接口路径截取。新增接口用例首次失败，最终退出 0，5 项通过。检查密码错误、档案隔离、存储失败、按观测时刻截断、日记与打卡、周报空值、GET 只重试一次及写入不重试。 |
+| 平台回归 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -v` 退出 0，302 项中 294 通过、8 项可选研究依赖跳过。`node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，201 项通过。 |
+| 生活模块 · heartlife/backend | 联测发现普通账号的挑战列表为空。`../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q tests/test_course_catalog.py --tb=short` 退出 1。复用课堂挑战初始化逻辑，已有百科库补齐缺失活动。全量 `../../work/hl-env/Scripts/python.exe -B -X utf8 -m pytest -q --tb=short` 退出 0，132 项通过，有一条测试依赖弃用提醒。 |
+| 生活模块 · heartlife/frontend | 设置 `NODE_OPTIONS=--no-experimental-webstorage`。`node node_modules/vue-tsc/bin/vue-tsc.js -b`、`node node_modules/vite/bin/vite.js build`、`node node_modules/vitest/vitest.mjs run` 均退出 0，61 项通过。构建有分块大小提示，部分对话框测试提示缺少描述。 |
+| 构建与原生连接 | 在心电云端平台用课程环境执行 `python -B -X utf8 -m course.package_windows ../work/suite116b --heartlife-env ../work/hl-env --public-ecg` 和 `python -B -X utf8 android/build.py --linked --companion --phone --sdk D:/workspace/bme-android-sdk --jdk <JDK> --signing-dir <原联测签名目录> --build-root <临时目录>`，均退出 0。联测 1.1.6（10）与 1.1.5 证书一致。重新编译 Java 测试，仓库根目录 `work/suite116b/runtime/python.exe -B -X utf8 work/one-tls.py <java.exe> work/116-java` 退出 0，验证配对、独立会话、单次登录票据和注销。 |
+| APK 单机 · 仓库根目录 | `node work/116-phone.cjs` 首次退出 1，日记载入时本机请求路径多出斜杠，修正后退出 0。设置 PACK=1 后 `node work/116b-phone.cjs`、`node work/116b-timing.cjs` 均退出 0。用最终 APK 资源、隔离浏览器验证提前结束、整分钟计时、3 和 5 分钟加速时钟自动结束、报告、日记、计划、周报、公开回放、回收站、锁定及重新解锁。检查 320、360、375、390、430 像素宽度。 |
+| 联测 · 仓库根目录 | `node work/116b-compact.cjs`、`node work/116b-legacy.cjs` 退出 0。使用 APK 静态资源、模拟消息端口和实际便携版回环服务，375 × 625 可用视口检查设备、趋势、设置、筛选、回收站、日记、计划、社区、挑战、百科、同任务波形、提前结束、报告、个人资料和周报。设置与筛选操作在首屏可达。原有 10 条记录在切换前可见，确认后旧档案失去权限，当前档案保留测量权和日记，撤销与账号隔离通过。 |
+| 双窗口与交付 · 仓库根目录 | `python -B -X utf8 -m unittest discover -s tools -p test_showcase_package.py` 退出 0，2 项通过。使用 `tools/showcase/package_showcase.py` 加入排练资源后，执行 `work/health116b-run/runtime/python.exe -B -X utf8 work/health116b-run/showcase/showcase.py --verify` 退出 0，11 条模拟、0 条实采、9 天日记，社区、百科、报告和周报可用。`python -B -X utf8 work/116-deliver.py` 初次导入路径冲突、随后误报依赖库中的私钥头常量，修正导入与匹配后退出 0，核对压缩包、签名 APK 资源、13 段公开信号、2 种模拟信号和 135 篇阅读材料。 |
+
+四套主测试合计 688 项通过、8 项跳过，另有 2 项打包工具测试通过。联测临时脚本及账号仅留开发机。未修改实际个人授权，未实连外部 AI、部署公网或接入真实硬件。安卓实体手机安装、系统返回与网络切换留到最后验收。
+
+最终目录 `dist/心电健康助手-1.1.6/` 内 Windows 压缩包、APK、使用说明三项 SHA-256 复核一致。解压目录运行 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。旧交付移至 `dist/历史版本/`，保留回退能力。

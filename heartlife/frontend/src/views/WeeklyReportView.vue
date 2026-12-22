@@ -110,6 +110,7 @@ function goToCurrentWeek() {
   selectedWeekStart.value = currentMonday.value
 }
 
+const canPrint = !['phone.invalid', 'workbench.invalid'].includes(window.location.hostname)
 function triggerPrint() {
   if (typeof window !== 'undefined' && typeof window.print === 'function') {
     window.print()
@@ -131,7 +132,7 @@ onBeforeUnmount(() => { sequence += 1; controller?.abort() })
         <button
           type="button"
           class="btn btn-secondary btn-sm no-print"
-          @click="triggerPrint"
+          v-if="canPrint" @click="triggerPrint"
         >
           <Printer :size="19" aria-hidden="true" />
           <span>打印周报</span>

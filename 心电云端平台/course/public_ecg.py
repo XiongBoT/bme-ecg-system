@@ -33,12 +33,32 @@ class Excerpt:
 
 
 PUBLIC = {
-    'nsrdb': Excerpt('公开 · 正常窦律库', '16265', 128, 0,
+    'nsrdb': Excerpt('公开 · 正常窦律库 16265', '16265', 128, 0,
                      '973a0e2bebd7b90192142887470642a309fead9adc451b476dfd922ce547553d'),
-    'svdb': Excerpt('公开 · 室上性心律失常库', '800', 128, 0,
+    'svdb': Excerpt('公开 · 室上性心律失常库 800', '800', 128, 0,
                     '62979363829d09f758cd2e66909c02baf32ddc072460d413cd4809d2c0d29ce0'),
-    'afdb': Excerpt('公开 · 房颤库', '04015', 250, 390,
+    'afdb': Excerpt('公开 · 房颤库 04015', '04015', 250, 390,
                     'fb1b64246e4c96f2d423c97b886a7b959ae96af9402c310ecfb7015f471ff32f'),
+    'nsrdb_16272': Excerpt('公开 · 正常窦律库 16272', '16272', 128, 0,
+                         '881d44a1b4e18d34be21de8ca7c56f5142d4b06b98a701cdf079887aea804338'),
+    'nsrdb_16273': Excerpt('公开 · 正常窦律库 16273', '16273', 128, 0,
+                         '5cab597fd00dba8202e637512867e8d59359f6848a2cdb53bf232e07013f02ed'),
+    'nsrdb_16420': Excerpt('公开 · 正常窦律库 16420', '16420', 128, 0,
+                         '1847fafa74b43046b259b7e15697e61554408202b86aeafa3e5c1fcf5cb00028'),
+    'nsrdb_16483': Excerpt('公开 · 正常窦律库 16483', '16483', 128, 0,
+                         'ce88d87f3c5f447417f5fed6f626fe6b38003a7d498f31e79187c654f7bc4cca'),
+    'nsrdb_16539': Excerpt('公开 · 正常窦律库 16539', '16539', 128, 0,
+                         'cdced6850ab62ee474e645cc83a6fd77820116f2875bbb31cbedb1b52725332f'),
+    'svdb_801': Excerpt('公开 · 室上性心律失常库 801', '801', 128, 0,
+                         '75ada69383e4ba3a2ff8123556245a08feca7d7e9d28aa8c9e0ee8632093f066'),
+    'svdb_802': Excerpt('公开 · 室上性心律失常库 802', '802', 128, 0,
+                         'eb6369d9c8e040ff7e7298264d08cd82b09e2fc78be1882b2b97de95788180e7'),
+    'svdb_803': Excerpt('公开 · 室上性心律失常库 803', '803', 128, 0,
+                         'd0023477b33e367e6627bd802980a360ec76dda58aba6e3812b36c09d6e76ae8'),
+    'svdb_804': Excerpt('公开 · 室上性心律失常库 804', '804', 128, 0,
+                         'cca54a13cb87171b9ba0effd4e4b630465cdda713e00d4a682db2b838a3de23b'),
+    'svdb_805': Excerpt('公开 · 室上性心律失常库 805', '805', 128, 0,
+                         '62140f3a5327996ca549b98951458aca2d7c3a5f6d24625801ae5b598227c115'),
 }
 
 # AFDB 1.0.0, 04015.atr. Absolute half-open sample spans marked (AFIB.
@@ -66,9 +86,9 @@ def provenance(kind, ticks):
             end = min(ticks / 10, b / clip.hz - clip.start)
             if start < end:
                 spans.append([round(start, 3), round(end, 3)])
-    return dict(database=kind.upper(), record=clip.record, hz=clip.hz,
+    return dict(database=kind.partition('_')[0].upper(), record=clip.record, hz=clip.hz,
                 offset=clip.start, channel='ECG1', afib=spans,
-                source=f'https://physionet.org/content/{kind}/1.0.0/',
+                source=f'https://physionet.org/content/{kind.partition("_")[0]}/1.0.0/',
                 license='ODC-By 1.0')
 
 
@@ -98,7 +118,7 @@ def download():
             clip.read()
             print(kind, clip.record, '已校验')
             continue
-        url = f'https://physionet-open.s3.amazonaws.com/{kind}/1.0.0/{clip.record}.dat'
+        url = f'https://physionet-open.s3.amazonaws.com/{kind.partition("_")[0]}/1.0.0/{clip.record}.dat'
         start = 3 * clip.start * clip.hz
         end = start + clip.size - 1
         request = Request(url, headers={'Range': f'bytes={start}-{end}'})

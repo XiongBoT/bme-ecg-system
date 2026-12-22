@@ -143,6 +143,7 @@ window.UnifiedHealth = (() => {
   function consent(){
     if(!link||!active())return;
     const review=by('health-review');
+    if(review.open)return;
     const replace=link.linked&&!link.local_login, revoke=link.linked&&!replace;
     by('health-scope').hidden=revoke;
     by('health-allow').checked=replace&&link.measurement_allowed;
@@ -184,16 +185,25 @@ window.UnifiedHealth = (() => {
     const close=shadow?.querySelector('.hl-dialog-close');
     if(close&&!panel.hidden){close.click();return true}
     if(drawer.open){closeDrawer();return true}
+    if(!panel.hidden && ['plans','journal'].some(tab=>current.startsWith('/'+tab))){
+      const expanded=shadow.querySelector('details[open]');
+      if(expanded){expanded.open=false;return true}
+    }
     if(panel.hidden)return false;
     if(/^\/(knowledge|community)\//.test(current))void open('/'+current.split('/')[1]);
     else if(current==='/weekly-report')void open('/journal');
     else if(current.startsWith('/users/'))void open('/community');
+    else if(/^\/(me|notifications)(?:[?/]|$)/.test(current)){records();showDrawer()}
     else records();
     return true;
   }
   function setup(){
     initialized=true;
-    window.healthShell={request,navigate,permissions:showDrawer};
+    window.healthShell={request,navigate,permissions:async()=>{
+      await refreshLink();
+      if(active()&&link&&!by('health-consent').disabled)consent();
+      else if(active())showDrawer();
+    }};
     panel=element('section','health-page');
     panel.hidden=true;
     const discover=element('div','health-switch');discover.id='health-discover';
@@ -202,6 +212,12 @@ window.UnifiedHealth = (() => {
     }
     status=element('p','health-status');status.setAttribute('role','status');
     const host=element('div','');host.id='life-host';shadow=host.attachShadow({mode:'open'});
+    const prefs=()=>{
+      host.dataset.size=document.documentElement.dataset.healthText||'standard';
+      host.dataset.contrast=document.documentElement.dataset.healthContrast||'standard';
+    };
+    prefs();
+    new MutationObserver(prefs).observe(document.documentElement,{attributes:true,attributeFilter:['data-health-text','data-health-contrast']});
     const sub=action('‹ 返回',back,'sub-back');sub.id='health-subback';
     panel.append(discover,sub,status,host);
     shell.querySelector('main').after(panel);
@@ -249,6 +265,22 @@ window.UnifiedHealth = (() => {
     by('health-measure-open').after(by('live-resume'));
     by('health-trends-open').after(shell.querySelector('.more-tools'));
     by('filters-toggle').textContent='筛选';
+    const clear=action('清除筛选',()=>by('reset-filters').click());
+    clear.id='health-clear';clear.hidden=true;
+    by('filters-toggle').before(clear);
+    by('filter-panel').addEventListener('toggle',()=>{
+      if(by('filter-panel').open&&window.matchMedia('(max-width: 720px)').matches)
+        by('filter-panel').scrollIntoView({block:'nearest'});
+    });
+    const syncFilter=()=>{
+      clear.hidden=by('filter-summary').textContent==='全部记录';
+      by('records-heading').textContent=by('trash-filter').value==='true'?'回收站':clear.hidden?'最近记录':'筛选结果';
+    };
+    new MutationObserver(syncFilter).observe(by('filter-summary'),{subtree:true,childList:true,characterData:true});
+    if(paired){
+      by('preview-report').hidden=true;
+      by('forget-login').hidden=true;
+    }
     by('refresh').querySelector('span').textContent='刷新';
     by('filter-panel').open=false;
     for(const [id,label] of [['annotation-panel','波形片段标注'],['review-panel','人工复核']]){
@@ -284,6 +316,7 @@ window.UnifiedHealth = (() => {
     by('companion-start').hidden=true;
     by('health-avatar').textContent=state.user.username.slice(0,1).toUpperCase();
     by('records-heading').textContent='最近记录';
+    by('health-clear').hidden=true;
     by('study-record').textContent='测量报告与解读';
     by('preview-report').textContent='打印预览';
     by('health-home-title').textContent='心电测量';
