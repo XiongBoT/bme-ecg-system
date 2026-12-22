@@ -14,6 +14,17 @@
 | 交付检查 | 根目录 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 与 `java -cp work/134-java com.xiongbot.ecgrecords.WebPolicyTest` | 均 0，工具 38 通过，1 项符号链接跳过。安卓访问规则 57 项通过 |
 | 同步提示 | 根目录 `node 心电云端平台/android/tests/replay.cjs work/134-assets` | 初次 1，桌面导航遮住提示。复用 `60a4fd1` 的 3 条样式后重跑 0。检查 320、390、721、900、1366 像素窗口、打印隐藏和 24 条公开报告 |
 
+### 1.1.19 成品复测
+
+程序提交 `270dbdc`。在工作区根目录运行下列隔离脚本。Windows 包、APK 和部署包的文件与[交付台账](../../docs/版本与交付状态.md)对应。模拟器使用专门的可丢弃测试会话，不涉及实体手机。
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 成品校验 | `python work/134-deliver.py` | 临时检验脚本缩进错误退出 1，修复脚本后退出 0。核对两个包的资源、签名材料排除、旧入口移除、公开数据、解压件及校验值 |
+| 手机与工作台 | `node 心电云端平台/android/tests/replay.cjs work/134-final-assets/assets`、`node work/134-pair.cjs`、`python work/test134retry.py` | 均 0。24 份公开报告、草稿恢复、换端口、丢回执核对、双方冲突和旧档案保留通过 |
+| 云端隔离包 | `node work/134-fast.cjs`、`node work/134-counts.cjs` | 均 0。延迟登录后连续切换、6 项挑战、打卡撤销与恢复、周报和两账号隔离通过 |
+| 正式服务与模拟器 | `python work/qa134.py discovery`、`python work/134-upgrade.py`、`python work/133-mobile.py`、`python work/132-logout.py exit` | 均 0。升级后保留 1.1.18 离线档案与报告，云端菜单无旧关联入口，社区、百科与挑战可用，退出成功 |
+
 ## 2026-12-22 日记、计划与周报独立验收
 
 基于 1.1.18 的 `fd85186`、验收说明 `139ca91` 和补传恢复候选 `1e05c2d`。本轮仅在独立分支进行。使用合成账号、临时数据库、回环地址随机端口、无头 Edge 及公开回放。没有连接生产服务、安装 APK 或操作已有模拟器。
