@@ -1,5 +1,22 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-22 云端发现与统一登录入口 · #106
+
+任务在独立开发分支完成。下表均为本次实际执行，工作目录为对应子项目。前端使用 Node 直接运行本机依赖，未在线下载。后端测试使用临时库。
+
+| 阶段 | 命令 | 退出码与证据 |
+| --- | --- | --- |
+| 发布行为 | `python -m pytest -q tests/test_public_catalog.py` | 红 1，3 项失败。绿 0，3 项通过。验证首发、重复执行、下架保护及署名冲突回滚 |
+| 旧入口 | `node node_modules/vitest/vitest.mjs run tests/ecg-integration.spec.ts` | 红 1，3 项失败。移除独立页面创建关联、切换和快捷登录设置，保留已有授权撤销 |
+| 失效提示 | `node node_modules/vitest/vitest.mjs run tests/ecg-measurement-weekly.spec.ts` | 红 1，1 项仍引导重新关联。改为检查设备权限 |
+| 前端全量 | `node node_modules/vitest/vitest.mjs run` 和 `node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit` | 分别为 0 和 0。10 个文件共 65 项通过，仍有原有对话框可访问性提示 |
+| 后端全量 | `python -m pytest -q` | 0，137 项通过，1 条弃用提醒 |
+| 工作台 | `node --test tests/*.test.cjs` | 0，218 项通过。旧页面和个人菜单的两项约束已覆盖 |
+| 跨端回归 | `node work/133-daily.cjs` 和 `python work/133-isolation.py`（仓库根目录，临时脚本） | 最终分别 0、0。HTTPS 隔离包两账户，25 个话题、57 篇文章、6 项挑战分页去重，移动视口检索 e0103 并阅读，宽屏查看当天进度和退出。退出保留历史状态，第二账号无参与记录。旧地址 303 回首页且丢弃参数 |
+| 挑战进度 | `node work/133-counts.cjs`（仓库根目录，临时脚本） | 首次 1，计划尚未加载完。等待可用操作后重跑 0。三种行为各记入 3 天与 7 天挑战，撤销打卡只退回两项，恢复后周报与 6 项进度一致，另一账号为空 |
+
+**跨项目复测**　心电平台 `python -B -X utf8 -m unittest discover -s tests -p 'test_*.py' -v` 初次退出 1，发现单独打包时缺少统一登录组件。将其加入共用清单，独立运行 `test_pwa.py` 4 项通过。全量重跑退出 0，共 324 项，316 通过，8 项可选依赖跳过。Android 独立编译后运行 `java -cp work/133-java com.xiongbot.ecgrecords.WebPolicyTest` 退出 0，57 项通过。新版联测 APK 签名、对齐、资源与清单自检均通过。
+
 ## 统一登录与离线补传 1.1.16
 
 2026-12-22，安卓联测包 `f6af42c`，腾讯云服务端修订 `4ac2dcc`。使用测试账号和合成信号，未接入硬件。参见[操作说明](../../docs/手机端与安卓安装包.md#开启离线补传)和[上线记录](../../docs/统一部署.md#独立版本上线记录)。

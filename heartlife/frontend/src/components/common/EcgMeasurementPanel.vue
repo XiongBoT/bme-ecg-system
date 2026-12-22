@@ -98,7 +98,7 @@ async function refresh() {
     ])
     if (!current(ctx) || seq !== readSequence) return
     if (!deviceData.measurement_allowed || !measurementData.measurement_allowed) {
-      handleError(new ApiClientError(403, 'ECG_MEASUREMENT_FORBIDDEN', '测量授权已失效，请重新关联。'))
+      handleError(new ApiClientError(403, 'ECG_MEASUREMENT_FORBIDDEN', '目前无法发起测量。请在工作台检查设备是否可用，再重新检查测量权限。'))
       return
     }
     const newlyUploaded = measurementData.measurements.some((item) => item.status === 'completed' && measurements.value.some((old) => old.id === item.id && old.status !== 'completed'))
