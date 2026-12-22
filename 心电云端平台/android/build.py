@@ -79,7 +79,7 @@ def prepare_link(destination: Path, companion=False, phone=False):
             shutil.copyfile(ROOT/file,offline/file)
     studio=destination/'studio-assets'
     studio.mkdir()
-    for name in ('studio.js','studio.css','personal.js','plots.js'):
+    for name in ('studio.js','studio.css','personal.js','plots.js','screening.js'):
         shutil.copyfile(PROJECT/'course'/'web'/name,studio/name)
 
 
@@ -133,7 +133,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="14"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.10"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="17"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.14"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')

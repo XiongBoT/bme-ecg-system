@@ -39,16 +39,20 @@ class PlatformStudioTests(unittest.TestCase):
         sid = c.post(f'/api/studio/save/{uuid4()}/sim/600/3000').json()['session_id']
         path = '/api/studio/record/'+sid
         with patch('course.insights.configuration', return_value=('https://example.test/chat/completions', 'mock', 'token')), \
-                patch('course.insights.recommend', return_value='repeat') as call:
+                patch('course.insights.recommend', return_value='睡前留一点时间放松。若出现心慌，记下持续时间。') as call:
             insight = c.get(path).json()['insight']
-            payload = dict(consent=True, target=insight['target'])
+            payload = dict(consent=True, target=insight['target'], scope='patient-v3')
             def send(**changes):
                 return c.post(path+'/coaching', json=dict(payload, **changes))
-            for invalid in [dict(consent=1), dict(consent=False), dict(extra='data'), dict(target=None)]:
+            self.assertEqual(c.post(path+'/coaching', json=dict(consent=True, target=insight['target'])).status_code, 403)
+            for invalid in [dict(scope='screening-v1'),dict(scope='report-v2'), dict(consent=1), dict(consent=False), dict(extra='data'), dict(target=None)]:
                 self.assertEqual(send(**invalid).status_code, 403)
             self.assertIn('本地解读', send(target='stale').json()['mode'])
             call.assert_not_called()
-            self.assertEqual(send().json()['mode'], 'AI 辅助解读')
+            answer = send().json()
+            self.assertEqual(answer['mode'], 'AI 辅助解读')
+            self.assertIn('睡前留一点时间放松', answer['text'])
+            self.assertIn('就医提醒', answer['text'])
             call.assert_called_once()
             call.reset_mock()
             self.assertEqual(c.post('/api/sessions/'+sid+'/trash').status_code, 200)
@@ -56,6 +60,29 @@ class PlatformStudioTests(unittest.TestCase):
             self.register('another')
             self.assertEqual(send().status_code, 404)
             call.assert_not_called()
+
+    def test_public_coaching_recomputes_and_rejects_other_sources(self):
+        self.register()
+        c = self.client
+        path = '/api/studio/summary/mitdb_105/3000'
+        result = dict(ticks=3000, quality=.98, counts=dict(N=385,S=2,V=14),
+                      stats=dict(intervals=412,mean_rate_bpm=83.5,successive_pairs=411,prr50_percent=9.25),
+                      public_source=dict(database='MITDB',record='105',offset=0))
+        with patch('course.platform.inputs',return_value=()), patch('course.platform.process'), \
+                patch('course.platform.report',return_value=result), \
+                patch('course.insights.configuration',return_value=('https://example.test/chat/completions','mock','key')), \
+                patch('course.insights.recommend',return_value='测试') as call:
+            insight = c.get(path).json()['insight']
+            payload = dict(consent=True,scope=insight['scope'],target=insight['target'])
+            for kind in ('sim','real','private'):
+                self.assertEqual(c.post(path.replace('mitdb_105',kind)+'/coaching',json=payload).status_code,403)
+            self.assertEqual(c.post(path+'/coaching',json=dict(payload,metrics={})).status_code,403)
+            self.assertEqual(c.post(path+'/coaching',json=dict(payload,consent=False)).status_code,403)
+            self.assertIn('本地', c.post(path+'/coaching',json=dict(payload,target='stale')).json()['mode'])
+            call.assert_not_called()
+            self.assertEqual(c.post(path+'/coaching',json=payload).json()['mode'],'AI 辅助解读')
+            call.assert_called_once()
+            self.assertEqual(call.call_args.args[1],insight['metrics'])
 
     def test_same_task_on_two_clients_and_single_early_record(self):
         first = self.client

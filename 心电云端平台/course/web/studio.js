@@ -1,4 +1,5 @@
 'use strict';
+import {renderScreening,consentText} from './screening.js';
 import {bindPlots} from './plots.js';
 
 export function mountStudio(root,bridge=null){
@@ -243,29 +244,47 @@ function openReport(){
   const flat=data.frames.slice(0,limit).some(f=>f[0]==='flat');
   const prior=data.previous;
   const insight=$('insights'),ask=$('ask-ai'),recordId=savedId;
+  const report=summary,review=src?report.insight:data.insight;
+  const endpoint=src?'summary/'+data.kind+'/'+report.ticks:recordId?'record/'+recordId:null;
   if(insight){
-    insight.hidden=!data.insight;
+    ask.disabled=false;
+    ask.onclick=null;
+    const requestLabel='获取 AI 健康建议';
+    insight.hidden=!review;
     insight.open=false;
-    if(data.insight){
+    if(review){
       const show=result=>{
-        const ready=!!(result.provider&&result.target&&recordId);
+        const ready=!!(result.provider&&result.target&&endpoint&&bridge&&consentText(result));
         $('insights-mode').textContent=result.mode+(ready&&result.mode==='本地解读'?' · 可用 AI':'');
-        $('insights-text').textContent=result.text;
+        const body=$('insights-text');
+        body.replaceChildren();
+        insight.classList.toggle('online',result.mode==='AI 辅助解读');
+        for(const paragraph of result.text.split('\n\n')){
+          const line=document.createElement('span');
+          const split=paragraph.indexOf('　');
+          if(split>0){
+            const heading=document.createElement('strong');
+            heading.textContent=paragraph.slice(0,split);
+            line.append(heading);
+          }
+          line.append(paragraph.slice(split+1));
+          body.append(line);
+        }
         $('insights-hint').textContent=ready?result.provider+' · '+result.model:(result.hint||'');
         ask.hidden=!ready||result.mode==='AI 辅助解读';
       };
-      show(data.insight);
+      ask.textContent=requestLabel;
+      show(review);
       ask.onclick=async()=>{
-        const {provider,model,metrics:m,target}=data.insight;
-        if(!target||!m||!confirm('仅本次发送至 '+provider+'（'+model+'）\n'+
-          m.source+' · 总时长 '+m.seconds+' 秒 · 有效 '+m.usable_seconds+' 秒\n质量 '+m.quality_percent+'% · 平均心率 '+m.mean_bpm+' 次/分\n'+
-          '不发送账号、日记或波形。服务可能计费，继续吗？'))return;
-        ask.disabled=true;
+        const {target,scope}=review;
+        const prompt=consentText(review);
+        if(!target||!prompt||!confirm(prompt))return;
+        ask.disabled=true;ask.textContent='正在生成解读…';
         try{
-          const result=await bridge.request('record/'+recordId+'/coaching','POST',{consent:true,target});
-          if(savedId===recordId&&!life.signal.aborted)show(result);
-        }catch{notice('暂时无法在线解读，已保留本地结果。')}
-        finally{ask.disabled=false}
+          const result=await bridge.request(endpoint+'/coaching','POST',{consent:true,target,scope});
+          if(summary===report&&savedId===recordId&&!life.signal.aborted)show(result);
+        }catch{if(summary===report)notice('暂时无法在线解读，已保留本地结果。')}
+        finally{if(summary===report){ask.disabled=false;ask.textContent=requestLabel}}
       };
     }
   }
@@ -279,17 +298,20 @@ function openReport(){
   if(src){
     const spans=src.afib.map(([a,b])=>a+'–'+b+' 秒').join('、');
     $('recommendation').textContent=spans?'原库人工标注的房颤区间（相对本段起点）为 '+spans+'。N / S / V 是模型逐搏分类，不能用于判断房颤。':
-      '库名说明数据来源。逐搏分类仅用于复核本段波形。';
+      '';
   }
-  $('personal-result').textContent=(src?'公开回放不计入个人趋势及周报。':'')+(data.interrupted?'已恢复部分记录。':limit<planned?'提前结束。':'')+
-    '本段共 '+fix(seconds)+' 秒，可用于统计的信号有 '+fix(usable)+' 秒。'+
-    (rr.mean_rate_bpm==null?'能用的连续心搏不足，暂不显示平均心率。':('平均心率 '+fix(rr.mean_rate_bpm)+' 次/分。'))+
-    (flat?'检测到平直信号，已跳过受影响的区间。':'')+
-    (!real?'合成信号不能反映你的身体状况。':'心搏分类用于复核波形，不能据此判断疾病。');
+  const section=$('personal-result');
+  const source=src?'公开回放':!real?'模拟测量':data.origin==='serial'?'本人实采':'历史回放';
+  renderScreening(section,{source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
+    intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)});
+  if(src)section.querySelector('details').append('公开回放不计入个人趋势及周报。');
   const missing=Object.entries(beats.reduce((acc,p)=>{if(p.reason)acc[p.reason]=(acc[p.reason]||0)+1;return acc},{}))
     .map(([reason,count])=>reason+' '+count+' 搏').join('，');
   $('classes').innerHTML=real?`<b>心搏关联</b>　${s.matched} 搏已匹配 · ${beats.length-s.matched} 搏无对应分类 · 模型主动拒绝 ${s.rejected} 搏。分类需要连续上下文和后续心搏，${missing||"记录首尾可能无输出"}。两条路径按 ±50 ms 一对一关联。`:'合成信号不参与模型分类。';
   $('end').textContent=clock(sampleCount()/360);$('seek').max=sampleCount()-1;
+  if(src&&data.kind==='mitdb_105'&&limit===3000){
+    $('classes').append(' 原库前五分钟标注 417 搏，其中室性早搏 12 搏。课程模型仅统计已分类心搏，需逐搏核对。');
+  }
   $('explain').innerHTML=`<b>如何理解本次结果</b><br>360 Hz · 0.5 Hz 高通 → 50 Hz 陷波 → 40 Hz 低通。独立纵轴按窗口缩放，数值为 ADC 计数，未经电极电压标定。<br>通过率按质量合格且完成预热的采样点数计算。心率按有效 RR 总时长加权，平滑曲线采用最近最多 5 个有效间期的中位数。信号不可用时停止统计。<br>${real?'CardioEdgeAI 的 N 类包含束支阻滞，不代表临床正常。S、V 结果需复核。':'合成信号的滤波曲线用于教学，检测采用项目原有模拟路径。'} RR 变化仅描述这一段记录，未确认正常搏，不能用来评定健康等级。`;
   active=beats.findIndex(p=>p.model);
   if(active<0&&beats.length)active=Math.min(3,beats.length-1);

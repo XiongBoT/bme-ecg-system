@@ -42,12 +42,24 @@ export async function unlock(disk,name,password,create=false){
   return {change,get state(){return state}};
 }
 
+function intervalChanges(seen){
+  let pairs=0,changes=0;
+  for(let i=1;i<seen.length;i++){
+    const a=seen[i-1].rr,b=seen[i].rr;
+    if(!(a>0&&b>0))continue;
+    pairs++;
+    if(Math.abs(a-b)>50)changes++;
+  }
+  return {pairs,changes};
+}
+
 export function summary(clip,ticks){
   const end=ticks*36,seen=clip.peaks.filter(p=>p.seen<=end),rr=seen.filter(p=>p.rr>0);
   const classes={N:0,S:0,V:0};
   for(const [at,label] of clip.labels)if(at<=end)classes[label]++;
   const valid=clip.frames[ticks-1][3];
   return {rate:rr.length?Math.round(600000*rr.length/rr.reduce((a,p)=>a+p.rr,0))/10:null,
+    intervals:rr.length,...intervalChanges(seen),
     seconds:ticks/10,usable:valid/360,quality:100*valid/end,count:seen.length,classes};
 }
 

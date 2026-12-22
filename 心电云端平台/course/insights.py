@@ -1,17 +1,76 @@
-"""Single-report coaching. The provider may rank safe actions, never invent measurements."""
+"""Patient-facing coaching for a single report, with local safety guidance."""
 import hashlib
 import json
 import os
+import re
 from urllib.parse import urlsplit
 
 from http.client import HTTPSConnection, HTTPException
 
-ACTIONS = {
-    'repeat': '下次可在相同条件下记录相同时长，便于对照两次波形。',
-    'journal': '在当天日记补充测量时的活动和休息情况，保留变化发生的背景。',
-    'review': '查看专业分析中的心搏位置与质量色带，核对节律变化处是否伴随信号干扰。',
-    'context': '保留测量时间、当时感受和原始波形，方便后续向专业人员说明情况。',
-}
+# These statements stay local. A provider cannot decide urgency or override them.
+FOLLOW_UP = '心慌反复出现或越来越频繁，请预约就医。'
+URGENT = ('心慌持续不缓解，或伴胸痛、气短、晕厥或快要晕倒，请立即呼叫当地急救服务。'
+          '即使上述急症已缓解，也请尽快就医。')
+LOCAL_ADVICE = '尽量保持规律作息，睡前少喝咖啡或浓茶。\n若出现心慌，记下开始时间、持续多久和当时在做什么，就诊时告诉医生。'
+
+PROMPT = (
+    '用门诊医生向普通人解释检查结果的口吻，温和直接，让人读完知道可能发生了什么、现在怎么做。'
+    '不冒充医生，不下诊断。只返回简体中文 JSON 对象，interpretation、factors、daily、follow_up 四个字符串。'
+    '每段一到两句，三十至八十个汉字。不要小标题、数字、英文、列表、链接或符号格式。'
+    '只谈人可能遇到的问题，不讨论数据来源、准确性、算法、标注、分类、质控、波形或技术核对。'
+    '不假定有症状，不推断年龄、病史或是否静息，不给用药、风险分级或治疗决定。急救提醒由应用单独提供。'
+    '公开回放仅为教学，描述这种情况的一般含义，不能说读者有病，不称呼你或您。实采也仅是短时记录。'
+    'interpretation 先回答可能是什么问题。s_beats 或 v_beats 大于零时，用“可能有早搏”或“可能是早搏”开头，'
+    '解释心脏比预期提前跳动，有人会觉得漏跳或突然重跳一下，也有人没有感觉。说明仅凭短时记录无法判断严重程度。'
+    '两项都为零或缺失时不要提早搏，结合平均心率和心跳间隔描述能看出什么、不能排除什么。'
+    '模拟来源必须明确写模拟信号无法代表个人情况。不能用间隔变化推断具体疾病。'
+    'factors 说出睡眠不足、压力或过量咖啡因等可能诱因，明确单凭这段记录无法确定原因。'
+    'daily 给一个现在就能做的具体步骤，如少喝浓咖啡或保证睡眠，并建议记下心慌发生的时间、持续多久和当时在做什么。'
+    'follow_up 明确说若心慌反复或越来越频繁，应带记录看医生。说明医生可考虑心电图或动态心电图，解释它能帮助弄清什么。'
+)
+
+SECTIONS = (('interpretation', '可能是什么情况'), ('factors', '可能的诱因'),
+            ('daily', '现在怎么做'), ('follow_up', '什么时候就医'))
+# Measurements and counts are rendered locally. Reject diagnostic, medication,
+# emergency or reassurance claims in every field, including the follow-up.
+UNSAFE = re.compile(
+    r'模型|算法|原库|数据库|标注|误判|误报|准确率|复核|核对|逐搏|原图|分类|波形|数据集|参考值对比|'
+    r'(?<!不能)(?<!无法)确诊|诊断为|认定|证实|肯定|一定是|患有|(?<!也)就是|导致了|毫无|完全正常|心脏正常|健康无|没事|放心|'
+    r'没有风险|无风险|低风险|高风险|危险性|无害|良性|恶性|无大碍|不严重|不必|不需|无需|不用|不宜就医|'
+    r'不建议|别去|推迟|等待|拖延|暂缓|自行|救护|急救|急诊|胸痛|晕厥|呼吸困难|'
+    r'用药|药|剂量|处方|治疗|手术|服用|服下|停服|口服|注射|吃|阿司匹林|安定片|补充剂|停用|'
+    r'心梗|心肌|冠心|房颤|心衰|室速|心脏病|心脏骤停|猝死|休克|必须|立即|禁止|'
+    r'多喝咖啡|多喝浓茶|增加咖啡|剧烈|跑步|锻炼|饮酒|酒精|吸烟|熬夜到|憋气|屏气|节食|禁食|'
+    r'[零二三四五六七八九十百千万两]+[次搏对秒片粒毫克]|百分之'
+)
+
+
+def advice_text(result, metrics):
+    """Validate four educational paragraphs before passing plain text to the UI."""
+    if not isinstance(result, dict) or set(result) != {key for key, _ in SECTIONS}:
+        raise ValueError('invalid advice shape')
+    for sentence in result.values():
+        if (not isinstance(sentence, str) or not re.fullmatch(r'[\u4e00-\u9fff，。、；：？（）]{10,110}', sentence)
+                or UNSAFE.search(sentence) or (metrics['source'] == '公开回放' and re.search('你|您', sentence))):
+            raise ValueError('invalid advice')
+    finding, factors, daily, follow = (result[k] for k, _ in SECTIONS)
+    marked = metrics.get('s_beats', 0) or metrics.get('v_beats', 0)
+    if (not re.search('心跳|心搏|间隔|心率|节律|异位|早搏|模拟|模型', finding)
+            or (metrics['source'] == '模拟' and '模拟' not in finding)
+            or (marked and ('早搏' not in finding or not re.search('疑似|可能|考虑', finding)
+                            or not re.search('提前|早跳|抢先|早了', finding)))
+            or (not marked and any(re.search('异位|早搏', line) for line in result.values()))
+            or not re.search('可能|有时|或许|有关', factors)
+            or not re.search('不能|无法|不足以|不代表|难以|不可确定|没法|并非|不等于|尚不|未必', factors)
+            or not re.search('作息|入睡|睡眠|睡觉|起床|早睡|睡前|放松|就寝|咖啡|浓茶|休息', daily)
+            or re.search('波形|信号|质量|少睡|晚睡|增加摄入|通宵|多饮|大量喝', daily)
+            or not re.search('记下|记录|记好|记住|记一记|写下', daily)
+            or not re.search('时间|持续|多久|活动|做什么', daily)
+            or not re.search('反复|频繁|多次|经常|频率|加重|越来越|频发', follow)
+            or ('医生' not in follow and '医师' not in follow)
+            or '心电图' not in follow):
+        raise ValueError('unexpected advice topic')
+    return '\n\n'.join(title+'　'+result[key] for key, title in SECTIONS)
 
 
 PRESET = ('https://api.deepseek.com/chat/completions', 'deepseek-flash')
@@ -47,12 +106,11 @@ def recommend(config, metrics):
     url, model, key = config
     target = urlsplit(url)
     body = dict(model=model, messages=[
-        dict(role='system', content='仅为记录管理推荐一项行动。模拟记录只选 review 或 repeat。'
-             '只返回 JSON 对象，唯一字段 action 的值为以下一个键。'+json.dumps(ACTIONS,ensure_ascii=False)),
+        dict(role='system', content=PROMPT),
         dict(role='user', content=json.dumps(metrics, ensure_ascii=False))])
     if target.hostname == 'api.deepseek.com':
-        body.update(thinking={'type':'disabled'}, response_format={'type':'json_object'}, max_tokens=96)
-    client = HTTPSConnection(target.hostname, target.port or 443, timeout=10)
+        body.update(thinking={'type':'disabled'}, response_format={'type':'json_object'}, max_tokens=650)
+    client = HTTPSConnection(target.hostname, target.port or 443, timeout=20)
     try:
         client.request('POST', target.path, json.dumps(body).encode(),
                        {'Authorization':'Bearer '+key, 'Content-Type':'application/json'})
@@ -66,13 +124,7 @@ def recommend(config, metrics):
         content = json.loads(raw)['choices'][0]['message']['content']
         if not isinstance(content, str):
             raise ValueError('invalid content')
-        result = json.loads(content)
-        if not isinstance(result, dict) or set(result) != {'action'}:
-            raise ValueError('invalid response')
-        action = result['action']
-        if action not in ACTIONS or (metrics['source'] != '实采' and action not in ('repeat','review')):
-            raise ValueError('invalid action')
-        return action
+        return advice_text(json.loads(content), metrics)
     finally:
         client.close()
 
@@ -80,31 +132,63 @@ def recommend(config, metrics):
 PROVIDER_ERRORS = (HTTPException, LookupError, ValueError, TypeError, OSError, RecursionError)
 
 
-def coaching(info, kind, consent=False, target=None):
-    seconds = round(info['ticks']/10, 1)
+SCOPE = 'patient-v3'
+
+
+def coaching(info, kind, consent=False, target=None, *, record_id=''):
+    """Only the public catalog route may opt in to educational case review."""
+    src = info.get('public_source')
+    public = kind == 'public' and bool(src)
+    if not public and (kind not in ('real', 'sim', 'flat') or src):
+        return dict(mode='本地解读', text='回放仅用于学习，不提供个人健康判断。', provider=None)
+    seconds = info.get('seconds', info['ticks']/10)
     quality = info['quality']
-    usable = round(seconds*quality, 1)
-    rate = info['stats']['mean_rate_bpm']
-    source = '实采' if kind == 'real' else '模拟'
+    usable = seconds*quality
+    stats = info['stats']
+    rate = stats['mean_rate_bpm']
+    real = kind == 'real'
     mode = '本地解读'
-    if rate is None or usable < 10 or quality < .8:
-        return dict(mode=mode, text='可用信息有限，暂不提供在线解读。请先查看信号质量，选择稳定片段再分析。', provider=None)
-    choice = 'review' if kind != 'real' or quality < .95 else 'journal'
+    context = ('短时初筛不能排除心脏疾病，以下建议不提供诊断。' if real
+               else '模拟记录，仅供健康教育，不提供诊断。')
+    care = FOLLOW_UP+'\n'+URGENT
+    if public:
+        context = '公开回放，仅解释这类情况，不代表你的健康状况。'
+        care = URGENT
+    if rate is None or usable < 10 or quality < .8 or stats.get('intervals', 0) < 5:
+        return dict(mode=mode, text=context+'\n本次信息有限，暂不提供在线建议。\n'+care, provider=None)
+    advice = LOCAL_ADVICE
     config = configuration()
-    metrics = dict(source=source, seconds=seconds, usable_seconds=usable,
-                   quality_percent=round(quality*100), mean_bpm=round(rate))
+    pairs = stats['successive_pairs']
+    metrics = dict(source='实采' if real else '模拟', seconds=round(seconds, 1),
+                   usable_seconds=round(usable, 1), quality_percent=round(quality*100),
+                   mean_bpm=round(rate, 1), rr_pairs=pairs,
+                   rr_over_50ms=round((stats['prr50_percent'] or 0)*pairs/100))
+    if real or public:
+        counts = info['counts']
+        metrics.update(classified=sum(counts[k] for k in 'NSV'), s_beats=counts['S'], v_beats=counts['V'])
+        if public:
+            metrics['source'] = '公开回放'
+            if not metrics['classified']:
+                return dict(mode=mode, text=context+'暂未完成分类。', provider=None)
+        if counts['S'] or counts['V']:
+            advice = ('这段记录可能有早搏，也就是心脏提前跳了一下。有些人会觉得漏跳了一拍，也有人没有感觉。'
+                      '仅凭短时记录不能判断原因或严重程度。\n'+LOCAL_ADVICE)
+            care = '心慌反复或越来越频繁时，请带记录就医，医生可评估是否需要做动态心电图。\n'+URGENT
+        elif not public and (rate < 60 or rate > 100):
+            care = '若在安静休息时仍反复出现类似心率，请咨询医生。\n'+care
     extra = dict(provider=None, hint='可在电脑端运行“配置AI解读.cmd”启用在线解读。')
     if config:
         url, model, _ = config
-        binding = hashlib.sha256(json.dumps([url, model, metrics]).encode()).hexdigest()
-        extra = dict(provider=urlsplit(url).netloc, model=model, target=binding, metrics=metrics)
+        binding = hashlib.sha256(json.dumps([SCOPE, record_id, url, model, metrics]).encode()).hexdigest()
+        extra = dict(provider=urlsplit(url).netloc, model=model, scope=SCOPE, target=binding, metrics=metrics)
         if consent and target != binding:
             mode = '本地解读（配置或指标已变化，请重新打开报告）'
             extra = dict(provider=None)
         elif consent:
             try:
-                choice = recommend(config, metrics)
+                advice = recommend(config, metrics)
                 mode = 'AI 辅助解读'
+                care = URGENT
             except PROVIDER_ERRORS:
                 mode = '本地解读（在线服务暂不可用）'
-    return dict(mode=mode, text=ACTIONS[choice]+' 仅用于记录管理，不提供诊断。', **extra)
+    return dict(mode=mode, text='\n\n'.join((context, advice, '就医提醒　'+care)), **extra)
