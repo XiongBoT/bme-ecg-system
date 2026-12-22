@@ -83,7 +83,7 @@ $('unlock').onsubmit=async e=>{
     $('avatar').textContent=Array.from(name)[0];
     $('unlock').hidden=true;
     $('app-phone').hidden=false;
-    window.healthShell={request:lifeRequest(vault,name),navigate,permissions:menu,phone:true};
+    window.healthShell={request:lifeRequest(vault,name),navigate,phone:true};
     home();
   }catch(e){
     $('error').textContent=e.name==='OperationError'?'密码不正确或本机档案损坏':e.name==='QuotaExceededError'?'本机空间不足':e.message;
@@ -164,7 +164,7 @@ function choices(parent,options){
 function replay(){
   detail('公开心电回放');
   const card=tag(screen,'div','','card');
-  const kind=choices(tag(card,'label','PhysioNet · 13 条公开记录'),Object.entries(catalog.labels).filter(([k])=>!['sim','flat'].includes(k)));
+  const kind=choices(tag(card,'label','PhysioNet · ' + (Object.keys(catalog.labels).length-2) + ' 条公开记录'),Object.entries(catalog.labels).filter(([k])=>!['sim','flat'].includes(k)));
   const length=choices(tag(card,'label','时长'),[[600,'1 分钟'],[1800,'3 分钟'],[3000,'5 分钟']]);
   const actions=tag(card,'div','','row');
   button(actions,'开始回放',()=>begin(kind.value,+length.value),'primary');
@@ -253,7 +253,7 @@ async function showReport(item,clip){
   tag(insight,'p',m.usable<10||m.quality<80||!m.rate?'有效信息有限，请先查看质量色带，再选择稳定片段。':'平均值来自有效心搏间期。拖动波形下方的滑块，可以核对心搏位置和质量色带。');
   if(src){
     tag(card,'p','逐搏分类 · '+Object.entries(m.classes).map(([k,v])=>k+' '+v).join('　'));
-    tag(card,'small',src.source+' · '+src.record+' · ECG1 · '+src.hz+' → 360 Hz · '+src.license);
+    tag(card,'small',src.source+' · '+src.record+' · '+src.channel+' · '+src.hz+' → 360 Hz · '+src.license);
     for(const [a,b] of src.afib)if(a<m.seconds)tag(card,'p','原库 AFIB 标注 '+a+' – '+Math.min(b,m.seconds)+' 秒');
   }else{
     button(card,'移入回收站',()=>modify(item,'trash'),'link');

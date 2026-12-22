@@ -17,6 +17,8 @@ class Excerpt:
     hz: int
     start: int
     digest: str
+    channel: str = 'ECG1'
+    zero: int = 0
 
     @property
     def size(self):
@@ -59,6 +61,28 @@ PUBLIC = {
                          'cca54a13cb87171b9ba0effd4e4b630465cdda713e00d4a682db2b838a3de23b'),
     'svdb_805': Excerpt('公开 · 室上性心律失常库 805', '805', 128, 0,
                          '62140f3a5327996ca549b98951458aca2d7c3a5f6d24625801ae5b598227c115'),
+    'mitdb_100': Excerpt('公开 · 心律失常库 100', '100', 360, 0,
+                         '8e208304c4baa005bbb76bf26731275d4bcd40fb12b93fa7a45750d6a4fcf27c', 'MLII', 1024),
+    'mitdb_101': Excerpt('公开 · 心律失常库 101', '101', 360, 0,
+                         '9eb275ea8f4329b9321472fff2e77ab59eb10af29bb09b0493ebeed5fcf23a96', 'MLII', 1024),
+    'mitdb_103': Excerpt('公开 · 心律失常库 103', '103', 360, 0,
+                         '68a4dc5178c4a9a34737cd3e720f944d443f671ee9571cd470599bf12a0b3a70', 'MLII', 1024),
+    'mitdb_105': Excerpt('公开 · 心律失常库 105', '105', 360, 0,
+                         'ab8aa612016b9820276ad20edbffc70d1300cda9dff568a78cc17732da2212f1', 'MLII', 1024),
+    'edb_e0103': Excerpt('公开 · 欧洲 ST-T 库 e0103', 'e0103', 250, 0,
+                         'c9125c24d8af83dc1a763be30c6592d27502673b8a7c33442f21de262e2e68d1', 'V4'),
+    'edb_e0104': Excerpt('公开 · 欧洲 ST-T 库 e0104', 'e0104', 250, 0,
+                         '5c2ff8b6bf6214cb1ca33e0fbff1d920f69cfff5af70af9d09f3f97980259a6c', 'MLIII'),
+    'edb_e0105': Excerpt('公开 · 欧洲 ST-T 库 e0105', 'e0105', 250, 0,
+                         'f2642aef04667a0fde9948229fcbe4ab088a15869c7ff41ef9c7f0a1437590eb', 'MLIII'),
+    'edb_e0106': Excerpt('公开 · 欧洲 ST-T 库 e0106', 'e0106', 250, 0,
+                         '127c9d238dc257093454675f29922832cc4048f1210c2cd13b193c2a530541d9', 'MLIII'),
+    'ltdb_14046': Excerpt('公开 · 长程心电库 14046', '14046', 128, 0,
+                         '13428b8727ae7b2281e39e0e6e82199090d5e4c54178f228b0ba50459f58cf30'),
+    'ltdb_14134': Excerpt('公开 · 长程心电库 14134', '14134', 128, 0,
+                         'c6f25d1b320a9ff0100bd117d5fbc6b605c0cd2c61e4557c4bd98d7cd70060c6'),
+    'ltdb_14149': Excerpt('公开 · 长程心电库 14149', '14149', 128, 0,
+                         '2edce35000fbf2591a4a964137090af5b31ed89c4c298fcbba5cfc992b98ba7b'),
 }
 
 # AFDB 1.0.0, 04015.atr. Absolute half-open sample spans marked (AFIB.
@@ -87,18 +111,19 @@ def provenance(kind, ticks):
             if start < end:
                 spans.append([round(start, 3), round(end, 3)])
     return dict(database=kind.partition('_')[0].upper(), record=clip.record, hz=clip.hz,
-                offset=clip.start, channel='ECG1', afib=spans,
+                offset=clip.start, channel=clip.channel, afib=spans,
                 source=f'https://physionet.org/content/{kind.partition("_")[0]}/1.0.0/',
                 license='ODC-By 1.0')
 
 
-def decode(payload, hz, target):
-    # ECG1 occupies the first byte and the low nibble of the second byte.
+def decode(payload, hz, target, zero=0):
+    # The first channel occupies the first byte and the low nibble of the second byte.
     frames = np.frombuffer(payload, dtype=np.uint8).reshape(-1, 3)
     values = frames[:, 0].astype(np.int32) + ((frames[:, 1].astype(np.int32) & 15) << 8)
     values[values >= 2048] -= 4096
     if np.any(values == -2048):
         raise ValueError('公开片段含缺失采样')
+    values -= zero
     divisor = gcd(hz, target)
     signal = resample_poly(values.astype(float), target // divisor, hz // divisor, padtype='line')
     # Preserve sample counts. NSRDB and AFDB specify no calibrated gain.

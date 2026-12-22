@@ -104,7 +104,7 @@ function enterWorkspace(payload) {
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
     const companion=$('companion-start');
-    companion.hidden=!state.heartlifeUrl;
+    companion.hidden=state.localStudio||!state.heartlifeUrl;
     if(state.heartlifeUrl){
       companion.href='/heartlife-connect';
       companion.textContent='连接心伴';

@@ -8,6 +8,9 @@ from app.db.models import Article, ArticleRevision, User, Post, PostTag, Comment
 from app.seed import seed_challenges, sync_article_fts
 
 REFERENCES = {
+    'mitdb': ('PhysioNet · MIT-BIH 心律失常库', 'https://physionet.org/content/mitdb/1.0.0/'),
+    'edb': ('PhysioNet · 欧洲 ST-T 库', 'https://physionet.org/content/edb/1.0.0/'),
+    'ltdb': ('PhysioNet · MIT-BIH 长程心电库', 'https://physionet.org/content/ltdb/1.0.0/'),
     'ecg': ('MedlinePlus · 心电图', 'https://medlineplus.gov/lab-tests/electrocardiogram/'),
     'rate': ('AHA · 心率与脉搏', 'https://www.heart.org/en/health-topics/high-blood-pressure/the-facts-about-high-blood-pressure/all-about-heart-rate-pulse'),
     'rhythm': ('NHLBI · 心律失常', 'https://www.nhlbi.nih.gov/health/arrhythmias'),
@@ -158,14 +161,66 @@ RR 间期怎么看|两个相邻 R 峰的时间距离可用毫秒表示。|选择
 心电助手能排除急症吗|家用短时记录无法排除紧急情况。|不要为了完成测量耽误求助。
 陪伴者能做什么|识别警示信号有助于及时呼叫救援。|请按急救调度人员指引行动。
 提前准备求助信息|准确描述地点有助于联系救援。|了解所在地的急救号码，中国大陆可拨 120。'''),
+('心律失常库读图','mitdb','''从 100 号记录认识心电图|MIT-BIH 心律失常库的记录用编号区分。100 是原始记录号，与心率数值无关。|选择 100，先读来源栏，再到报告里找平均心率。
+为什么是 MLII|这组回放选取第一通道 MLII，即改良的 II 导联。导联描述观察电活动的方向。|切换到欧洲 ST-T 库的 V4，先比较标签，再观察波形轮廓。
+一秒里有多少个点|这组记录每秒采样 360 次，一分钟对应每个通道 21,600 个采样点。|算一算五分钟的采样点数，再比较报告里的心搏数。
+怎样观察相邻心搏|在相同时间尺度下，两个相邻 R 峰之间的距离反映这一段的时间间隔。|在 101 号波形上找三个连续标记，比较前后两段间隔。
+两条导联在哪里|原始文件保存两路同步信号。为了沿用单通道分析流程，回放只显示第一路。|展示时先说明通道选择，避免把本页当成完整多导联检查。
+记录号越大病情越重吗|编号用于索引原始文件，无法据此排列健康状况。|任选 103 和 105，比较它们相同时间长度内的波形。
+五分钟覆盖整份记录吗|心律失常库的原记录约半小时。这里保留的是开头五分钟。|在介绍分析结果时标明所选的起止时间。
+为什么要分清标注和预测|原库提供专家标注。这里显示的逐搏分类由本地算法计算，两者来源不同。|记录一个感兴趣的时刻，到原始资料中查看对应标注。
+如何复现一次回放|明确数据库、记录号、导联和开始时间，才能再次定位相同的信号。|记下 MITDB、100、MLII 和起点零秒，重新打开一分钟报告。'''),
+('欧洲 ST-T 库','edb','''e0103 和 e0104 的导联一样吗|本次选取的 e0103 第一导联是 V4，e0104 是 MLIII，观察方向发生了变化。|依次打开两条记录，指出来源栏中发生变化的字段。
+ST-T 库研究什么|欧洲 ST-T 库收集了用于研究 ST 段和 T 波变化的动态心电片段。|在来源页找出原始标注的研究对象，再看看本地报告提供了哪些指标。
+库名能说明眼前这段信号吗|记录进入专题数据库，并不意味着每个时间段都存在该库关注的变化。|描述所见时写清时间范围，避免仅凭库名下判断。
+250 Hz 与 360 Hz 怎么读|欧洲 ST-T 库原始采样率为 250 Hz，工作台将采样网格统一到每秒 360 点。|用一秒钟举例，说明额外的计算点来自重采样。
+为什么看不到原库的全部标记|本次只截取波形，欧洲 ST-T 库中的专家事件标注没有随片段导入。|需要核对事件边界时请查阅原库说明和相应标注文件。
+波峰更高能说明什么|观察方向、记录设备和显示尺度都会影响屏幕上的高度。这里保留数字计数。|比较 e0103 和 e0105 时先看导联，避免直接比较绝对振幅。
+如何选两段同导联信号|e0104、e0105、e0106 的第一导联标签都是 MLIII，适合练习控制观察条件。|从中选两条，把回放时长都设为一分钟。
+原始两小时与五分钟|欧洲 ST-T 库每条记录约两小时，当前展示的五分钟只占其中一小部分。|在时间轴上标出这段回放占整条记录的比例。
+心搏类别能解释 ST 段吗|逐搏分类与 ST 段变化分析关注不同特征。当前报告没有输出 ST 段诊断。|介绍报告时分别说明波形来源、心搏标记和分析范围。'''),
+('长程记录观察','ltdb','''长程心电为何只播五分钟|MIT-BIH 长程心电库的原始记录跨越数小时。课程回放从每条记录开头截取五分钟。|先播 14046 一分钟，再切到五分钟观察覆盖范围。
+整段平均值会漏掉什么|一个平均值可以概括整体节奏，却无法显示每一处局部变化。|对照 14134 的一分钟和五分钟报告，在波形中找变化发生的时间。
+128 Hz 对应多长的间隔|原记录每秒采样 128 次，相邻采样点约相隔 7.8 毫秒。|比较 128 Hz 和 360 Hz 的原始采样间距。
+怎样避免把不同人的记录连起来|14046、14134、14149 对应独立的原始文件，记录号没有连续时间的含义。|展示时把它们分别打开，每次报出当前文件编号。
+从哪里开始计时|本组回放起点与原记录开头对齐。播放器的一分钟表示从起点经过的时间。|定位到第 30 秒，在笔记中同时写下文件编号和秒数。
+换一个时间窗会怎样|较短的时间窗更容易看清单个心搏，较长的时间窗可以观察节奏如何变化。|选择 14149，先看相邻几搏，再看完整报告。
+重采样能恢复所有细节吗|重新计算采样点可统一处理流程，原记录未采到的高频信息无法由此恢复。|对照来源栏，分别读出原始和处理后的采样率。
+有效时长为什么要单列|一段回放有固定长度，算法实际能利用多少信号还取决于质量筛查。|在同一份报告中对照所选时长与有效时长。
+怎样整理长程观察笔记|给每条观察附上来源、时间和通道，后续才有机会回到相同的位置复核。|写下一行“LTDB 14149，ECG1，前 60 秒”，请同学复现。'''),
+('睡眠日记实践','sleep','''昨晚几点上床，几点睡着|上床到入睡之间也有一段时间。区分这两个时刻有助于理解自己的记录。|今晚记下上床时间，明早补上大致入睡时间。
+夜里短暂醒来怎么记|睡眠日记可以记录夜间醒来的情况，帮助回顾一晚的睡眠是否连贯。|早上按记忆记下大概次数，无需在夜里反复看表。
+午睡放在哪一栏|白天小睡也属于睡眠日记中值得记录的信息。混在夜间睡眠里会丢失时间线索。|在日记备注中写下午睡的起点和大致时长。
+最后一杯咖啡是什么时候|咖啡因可能影响入睡。记录饮用时间能帮助回顾睡前的日常习惯。|在日记中补上最后一杯含咖啡因饮料的时间。
+周末晚起怎样回顾|起床时间是睡眠日记的一部分。单看一周总时长容易忽略作息的变化。|对照一个工作日和一个休息日的起床时间。
+晨起感受如何写得具体|睡眠质量还涉及醒来后是否感到休息充分。相同睡眠时长的感受也可能不同。|用一句话描述起床后的精力，和昨晚的时长放在一起。
+运动时间也值得记录吗|睡眠日记可以包含白天的运动情况，方便回顾一整天的活动安排。|把散步结束时间写进当天日记，次日补充晨起感受。
+忘记一晚该怎么办|空白表示没有记录，填成零小时会改变对整周睡眠的理解。|只补记能够确认的部分，在备注里标明哪些时间是估计值。
+一周日记能回答哪些问题|连续记录有助于描述睡眠习惯，仅凭一周的同时变化无法确定因果。|选一个反复出现的现象写进周末总结，持续困扰时可带记录咨询医生。'''),
 ]
+
+DISCUSSIONS = {
+    'mitdb': ('第一次看到 100，我还在找单位。你们最容易看混哪两个数字？', '切换导联后，大家先看轮廓还是先看节奏？',
+              '我算出一分钟有两万多个点，怎么跟同学解释采样点和心搏的区别？', '如果只截一小段波形，你会保留几个峰？',
+              '介绍单通道回放时，怎样说明原始数据有两路？', '想做一组对照，除了记录号还要写下什么？'),
+    'edb': ('两条曲线看起来很不一样，大家会先核对什么？', '想把 ST-T 库介绍给第一次听说它的同学，第一步看哪里？',
+            '演示时怎么避免把库名直接读成结论？', '来源栏里有两个采样率，哪个数字应该写在记录表上？',
+            '想找事件开始的那一秒，大家会查哪份文件？', '把截图放大后波峰高了，怎么做比较才有意义？'),
+    'ltdb': ('如果只有两分钟介绍长程记录，大家打算选哪一段？', '只展示一个平均数会漏掉哪些细节？',
+             '一个采样间隔有多短？有没有适合在课堂上讲的算法？', '做对照图时，怎样标记才能避免把三条线误读为一条？',
+             '大家习惯在截图上写时刻，还是写离开头有多远？', '同一份报告，你会先看整体还是先看局部？'),
+    'sleep': ('躺下看书的半小时，大家会算进睡眠吗？', '我不想半夜亮屏看时间，第二天还能怎么记？',
+              '午休和晚上的睡眠，大家习惯怎么分开写？', '最近在记下午茶，除了喝了什么还可以记什么？',
+              '周末多睡一会儿，回顾时你们会比较哪两个时间点？', '每天都写“还好”有点难回顾，大家怎么描述起床后的感觉？'),
+}
+
 
 def populate(db):
     """Course-only, idempotent. Reserved accounts have no known credentials or operator roles."""
     # Existing installations may already contain the articles but no challenges.
     now = datetime.now(timezone.utc)
     seed_challenges(db, now.date(), now)
-    if db.scalar(select(Article.id).where(Article.slug == 'course-15-09')):
+    if db.scalar(select(Article.id).where(Article.slug == f'course-{len(TOPICS):02}-09')):
         db.commit()
         return
     # Keep the original rehearsal's featured posts first in that isolated profile.
@@ -188,12 +243,13 @@ def populate(db):
                  '翻看过去的笔记时，你最希望自己留下什么？', '这个话题还有哪些地方值得展开聊？')
     for n, (category, source, contents) in enumerate(TOPICS, 1):
         org, url = REFERENCES[source]
-        sources = json.dumps([dict(title=org,url=url,accessed_at='2026-12-21')],ensure_ascii=False)
-        review = json.dumps(dict(reviewer='课程资料整理',review_type='参考阅读',reviewed_at='2026-12-21',
+        reviewed = '2026-12-22' if n > 15 else '2026-12-21'
+        sources = json.dumps([dict(title=org,url=url,accessed_at=reviewed)],ensure_ascii=False)
+        review = json.dumps(dict(reviewer='课程资料整理',review_type='参考阅读',reviewed_at=reviewed,
                                  note='附原始参考资料，未作临床审核。'),ensure_ascii=False)
         for j, line in enumerate(contents.splitlines(), 1):
             title, summary, action = line.split('|')
-            stamp = now - timedelta(hours=(j-1)*15+n)
+            stamp = now - (timedelta(minutes=20+(j-1)*8+n-16) if n>15 else timedelta(hours=(j-1)*15+n))
             slug = f'course-{n:02}-{j:02}'
             body = summary+'\n\n'+action+'\n\n延伸阅读 · '+org
             if not db.scalar(select(Article.id).where(Article.slug==slug)):
@@ -216,8 +272,9 @@ def populate(db):
                 continue
             channel = ('运动与习惯' if source in ('move','food','mood','care') else
                        '睡眠与休息' if source=='sleep' else '心脏健康科普交流')
+            prompt = DISCUSSIONS[source][j-1] if n>15 else questions[idx]
             post=Post(author_id=author.id, category=channel, title=subject,
-                body='今天读到《'+title+'》。'+summary+'\n\n'+questions[idx],status='visible',
+                body='今天读到《'+title+'》。'+summary+'\n\n'+prompt,status='visible',
                 version=1,is_demo=True,created_at=stamp,updated_at=stamp)
             db.add(post)
             db.flush()

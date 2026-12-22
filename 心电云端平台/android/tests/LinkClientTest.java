@@ -48,6 +48,8 @@ public final class LinkClientTest {
             require(phone.send("/api/v1/auth/workbench","POST",entry.body,"").status==200);
             require(phone.send("/api/v1/me","GET","","").body.contains("@workbench-"));
             require(phone.send("/api/heartlife/link","GET","","").body.contains("\"linked\":false"));
+            LinkClient.Reply week=phone.send("/api/studio/my-week?week_start=2026-01-05&timezone=Asia%2FShanghai","GET","","");
+            require(week.status==200 && week.body.contains("\"total_records\":0"));
             LinkClient.Reply ticket=phone.send("/api/heartlife/open","POST","{}",match.group(1));
             require(ticket.status==200);
             require(phone.send("/api/v1/auth/workbench","POST",ticket.body,"").status==200);
@@ -57,6 +59,8 @@ public final class LinkClientTest {
         }
         require(phone.send("/api/auth/logout","POST","",match.group(1)).status==200);
         require(phone.send("/api/studio/personal","GET","","").status==401);
+        if ("companion".equals(args[0])) require(phone.send(
+            "/api/studio/my-week?week_start=2026-01-05&timezone=Asia%2FShanghai","GET","","").status==401);
         if ("companion".equals(args[0])) require(phone.send("/api/v1/me","GET","","").status==401);
         System.out.println("TLS + pairing + isolated account + CSRF + device + logout passed");
     }

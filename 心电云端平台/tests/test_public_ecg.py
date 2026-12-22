@@ -15,12 +15,12 @@ from course.app import create_app
 
 class PublicReplayTests(TestCase):
     def test_expanded_catalog_provenance(self):
-        self.assertGreaterEqual(len(catalog.PUBLIC), 13)
+        self.assertGreaterEqual(len(catalog.PUBLIC), 24)
         self.assertEqual(len(set(c.record for c in catalog.PUBLIC.values())), len(catalog.PUBLIC))
         for key, clip in catalog.PUBLIC.items():
             source = catalog.provenance(key, 600)
             db = key.split('_')[0]
-            self.assertIn(db, ('nsrdb', 'svdb', 'afdb'))
+            self.assertIn(db, ('nsrdb', 'svdb', 'afdb', 'mitdb', 'edb', 'ltdb'))
             self.assertEqual(source['database'], db.upper())
             self.assertIn('/' + db + '/', source['source'])
             self.assertIn(clip.record, clip.label)
@@ -33,6 +33,13 @@ class PublicReplayTests(TestCase):
             catalog.decode(bytes([0, 8, 0, 1, 0, 0]), 128, 128)
         for rate in (128, 250):
             self.assertEqual(len(catalog.decode(bytes(rate * 3 * 300), rate, 360)), 108000)
+
+    def test_leads_and_mit_baseline(self):
+        self.assertEqual(catalog.provenance('mitdb_100', 600)['channel'], 'MLII')
+        self.assertEqual(catalog.provenance('edb_e0103', 600)['channel'], 'V4')
+        self.assertEqual(catalog.provenance('edb_e0106', 600)['channel'], 'MLIII')
+        values = catalog.decode(bytes([0, 4, 0, 1, 4, 0]), 360, 360, zero=1024)
+        np.testing.assert_array_equal(values, [2048, 2049])
 
     def test_annotation_clipping(self):
         self.assertEqual(catalog.provenance('afdb', 200)['afib'], [])

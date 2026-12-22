@@ -12,7 +12,7 @@ export function embeddedRoute(path: string) {
 export interface LocalShell {
   phone?: boolean
   request: typeof fetch
-  permissions: () => void
+  myWeek?: (week: string, timezone?: string) => Promise<Omit<import('./types/ecg').EcgWeeklySummaryData, 'ecg_user' | 'expires_at'>>
   navigate: (tab: string, path: string, date?: string) => void
   mount?: (target: HTMLElement, ticket: string, initial: string) => Promise<{
     open: (path: string) => Promise<unknown>

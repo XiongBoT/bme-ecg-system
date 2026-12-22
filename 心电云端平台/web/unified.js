@@ -11,7 +11,7 @@ window.UnifiedHealth = (() => {
   const paths = {journal:'/journal', plans:'/plans', discover:'/community'};
   const secondary = [['/community','社区'],['/knowledge','百科'],['/challenges','挑战']];
   const paired = location.hostname === 'workbench.invalid';
-  let initialized=false, epoch=-1, view, pending, current='', last='', shadow, panel, drawer, status, link, slide;
+  let initialized=false, epoch=-1, view, pending, current='', last='', shadow, panel, drawer, status, slide;
   const active = () => epoch===state.epoch && state.ready;
   function element(tag, name, label) {
     const el=document.createElement(tag);
@@ -27,7 +27,6 @@ window.UnifiedHealth = (() => {
   function showDrawer(){
     if(!active()||drawer.open||!by('studio-root').hidden||shadow.querySelector('dialog[open],.hl-dialog-content'))return;
     drawer.showModal();drawer.scrollTop=0;
-    void refreshLink();
   }
   function mark(tab){
     shell.dataset.section=tab;
@@ -86,9 +85,9 @@ window.UnifiedHealth = (() => {
     if(response.status===401&&!url.endsWith('/auth/workbench'))failure();
     return response;
   }
-  async function mount(path, payload, before){
+  async function mount(path, before){
     const ticket=await (await api('/api/heartlife/open',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(payload)})).json();
+      body:JSON.stringify({login_only:true})})).json();
     if(!active()||before!==epoch)return;
     await import('/life-assets/app.js');
     if(!active()||before!==epoch)return;
@@ -101,7 +100,7 @@ window.UnifiedHealth = (() => {
     if(!active()||before!==epoch){mounted.destroy();return}
     view=mounted;
   }
-  async function open(path, renew=false, payload={login_only:true}){
+  async function open(path, renew=false){
     closeDrawer();
     if(!active())return;
     if(!paired && panel.hidden && !history.state?.healthPage)history.pushState({healthPage:true},'');
@@ -117,7 +116,7 @@ window.UnifiedHealth = (() => {
       if(!active()||before!==epoch)return;
       if(renew){view?.destroy();view=null}
       if(!view){
-        pending=mount(path,payload,before);
+        pending=mount(path,before);
         try{await pending}finally{if(epoch===before)pending=null}
       }
       if(!active()||before!==epoch)return;
@@ -128,50 +127,6 @@ window.UnifiedHealth = (() => {
       by('life-host').hidden=false;status.hidden=true;
       window.scrollTo(0,0);
     }catch(err){if(before===epoch && last===path)failure()}
-  }
-  async function refreshLink(){
-    const before=epoch;
-    by('health-consent').disabled=true;
-    try{
-      const data=await (await api('/api/heartlife/link')).json();
-      if(!active()||before!==epoch)return;
-      link=data;
-      by('health-consent').textContent=!link.local_login?'切换心电授权':link.linked?'管理心电授权':'周报心电授权';
-      by('health-consent').disabled=false;
-    }catch{if(before===epoch)by('health-consent').textContent='暂时无法读取授权'}
-  }
-  function consent(){
-    if(!link||!active())return;
-    const review=by('health-review');
-    if(review.open)return;
-    const replace=link.linked&&!link.local_login, revoke=link.linked&&!replace;
-    by('health-scope').hidden=revoke;
-    by('health-allow').checked=replace&&link.measurement_allowed;
-    by('health-explain').textContent=replace?
-      '将心电摘要授权切换到当前档案。旧档案将失去查看和测量权限，原日记和计划保留，不会合并。':
-      revoke?'当前档案可查看心电摘要'+(link.measurement_allowed?'、发起定时测量':'')+'。解除后仍可在心电页查看记录。':
-      '允许当前档案在私人周报中查看实采心电摘要。模拟记录仅显示在心电页。';
-    const submit=by('health-accept');
-    submit.textContent=replace?'确认切换':revoke?'解除授权':'允许同步';
-    submit.onclick=async()=>{
-      if(submit.disabled)return;
-      submit.disabled=true;
-      const before=epoch;
-      try{
-        if(revoke){
-          await api('/api/heartlife/link',{method:'DELETE'});
-          if(!active()||before!==epoch)return;
-          view?.destroy();view=null;records();
-        }else{
-          const payload={measurement_allowed:by('health-allow').checked};
-          if(replace)payload.replace_subject=link.subject_id;
-          await open('/weekly-report',true,payload);
-        }
-        if(active()&&before===epoch){review.close();closeDrawer();void refreshLink()}
-      }catch{by('health-explain').textContent='授权未更新，请关闭后重试。'}
-      finally{submit.disabled=false}
-    };
-    review.showModal();
   }
   function journal(stamp){
     const d=new Date(stamp||Date.now());
@@ -199,10 +154,13 @@ window.UnifiedHealth = (() => {
   }
   function setup(){
     initialized=true;
-    window.healthShell={request,navigate,permissions:async()=>{
-      await refreshLink();
-      if(active()&&link&&!by('health-consent').disabled)consent();
-      else if(active())showDrawer();
+    window.healthShell={request,navigate,myWeek:async(week,timezone)=>{
+      if(!active())throw Error('登录状态已变化');
+      const before=epoch;
+      const query=new URLSearchParams({week_start:week,timezone:timezone||'Asia/Shanghai'});
+      const data=await (await api('/api/studio/my-week?'+query)).json();
+      if(!active()||before!==epoch)throw Error('登录状态已变化');
+      return data;
     }};
     panel=element('section','health-page');
     panel.hidden=true;
@@ -243,11 +201,10 @@ window.UnifiedHealth = (() => {
     const close=action('×',closeDrawer,'drawer-close');close.setAttribute('aria-label','关闭个人菜单');
     const strip=shell.querySelector('.account-strip');
     const group=by('account-heartlife-group');
-    const permissions=action('周报心电授权',consent);permissions.id='health-consent';
     const item=(name,id)=>action(name,()=>{closeDrawer();by(id).click()});
     by('heartlife-entry').hidden=true;
     group.replaceChildren(by('heartlife-entry'),action('个人资料与家庭',()=>open('/me')),action('私人周报',()=>open('/weekly-report')),
-      action('消息',()=>open('/notifications')),item('设备与绑定','virtual-manage'),item('存储与回收','studio-storage'),permissions);
+      action('消息',()=>open('/notifications')),item('设备与绑定','virtual-manage'),item('存储与回收','studio-storage'));
     strip.querySelector('.account-grid').prepend(group);
     drawer.append(close,strip);
     drawer.addEventListener('click',e=>{
@@ -255,10 +212,6 @@ window.UnifiedHealth = (() => {
       if(e.target.closest('button,a')&&!group.contains(e.target))closeDrawer();
     });
     document.body.append(drawer);
-    const review=element('dialog','health-review');review.id='health-review';
-    review.innerHTML='<h2>心电授权</h2><p id="health-explain"></p><label id="health-scope"><input id="health-allow" type="checkbox">允许发起定时测量</label><div><button class="button secondary" type="button">取消</button><button id="health-accept" class="button primary" type="button"></button></div>';
-    review.querySelector('button').onclick=()=>review.close();
-    document.body.append(review);
     const tools=shell.querySelector('.more-tools>div');
     tools.prepend(by('open-studio'),by('virtual-manage'),by('trash-shortcut'));
     by('studio-storage').hidden=true;
@@ -325,8 +278,8 @@ window.UnifiedHealth = (() => {
   }
   function reset(){
     if(!initialized)return;
-    epoch=-1;link=null;current=last='';slide=null;
-    closeDrawer();by('health-review').close();
+    epoch=-1;current=last='';slide=null;
+    closeDrawer();
     for(const fold of shell.querySelectorAll('.health-annotations'))fold.open=false;
     view?.destroy();view=null;pending=null;shadow.replaceChildren();panel.hidden=true;
     by('health-avatar').textContent='';

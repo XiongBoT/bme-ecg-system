@@ -50,6 +50,23 @@ class HeartLifeBridgeTests(unittest.TestCase):
         client.headers['X-CSRF-Token'] = response.json()['csrf_token']
         return client
 
+    def test_personal_week_is_local_and_requires_no_grant(self):
+        url = '/api/studio/my-week?week_start=2026-01-05&timezone=Asia%2FShanghai'
+        self.assertEqual(self.a.get(url).status_code, 403)
+        self.app.state.heartlife.local_login = True
+        self.assertIn(self.machine.get(url).status_code, (401, 403))
+        with patch('heartlife_bridge.weekly_summary', return_value={'total_records': 4}) as calculate:
+            self.assertEqual(self.a.get(url+'&owner_id=other').json(), {'total_records': 4})
+            self.assertEqual(calculate.call_args.args[1], self.alice['id'])
+        data = self.b.get(url).raise_for_status().json()
+        self.assertEqual(data['total_records'], 0)
+        self.assertEqual(data['observed_days'], 7)
+        self.assertNotIn('ecg_user', data)
+        self.assertFalse(self.a.get('/api/heartlife/link').json()['linked'])
+        for invalid in ('2026-01-06', '2099-01-05', '2026-02-30'):
+            self.assertEqual(self.a.get(url.replace('2026-01-05', invalid)).status_code, 422)
+        self.assertEqual(self.a.get(url.replace('Asia%2FShanghai','../invalid')).status_code, 422)
+
     def test_local_login_ticket_and_lease_follow_grant_and_session(self):
         path = '/api/heartlife/open'
         redeem = '/api/heartlife/workbench-session'

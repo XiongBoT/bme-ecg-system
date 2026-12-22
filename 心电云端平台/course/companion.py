@@ -109,7 +109,7 @@ def companion(app, port):
             bridge.secret = secret
             bridge.enabled = True
             bridge.local_login = True
-            print('心伴  ·  仅本机访问  '+bridge.url+'/ecg', flush=True)
+            print('个人健康档案已就绪', flush=True)
             yield
         finally:
             child.stdin.close()

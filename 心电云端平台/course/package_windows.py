@@ -185,8 +185,7 @@ def build(out, heartlife_env=None, public_ecg=False):
                      ('仅心电工作台',''),('离线备用','--offline')]
         intro = ('一体版 · 心电、日记、计划、发现、我的共用一次登录。\n'
                  '心电页直接查看模拟记录。点“更多”可管理设备、打开回收站或回放公开数据。\n'
-                 '点头像或从左侧向右滑打开个人菜单。私人周报只统计实采心电，需要本人授权。\n'
-                 '已有旧关联时，可在个人菜单确认切换心电授权。旧档案保留，日记和计划不会合并。\n'
+                 '点头像或从左侧向右滑打开个人菜单。私人周报只统计本人的实采心电。\n'
                  '从测量报告点“当天日记”记录生活，点“当天心电记录”查看对应日期的记录。\n\n')
     for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
@@ -195,7 +194,7 @@ def build(out, heartlife_env=None, public_ecg=False):
     public_files = copy_public_ecg(out) if public_ecg else {}
     if public_files:
         intro = ('公开回放请双击“离线备用.cmd”，或登录后点“更多 → 波形回放”。在数据来源中切换数据库。'
-                 '本包包含十三段公开心电，来源与许可见“公开心电来源.md”。不写入个人记录。\n\n' + intro)
+                 '本包包含二十四段公开心电，来源与许可见“公开心电来源.md”。不写入个人记录。\n\n' + intro)
     (out/'使用说明.txt').write_text(intro +
         '心电健康助手　|　电脑与手机共用一个工作台\n\n'
         '完整解压 Windows 压缩包。以下启动方式选一种即可。运行期间请保留命令窗口，退出时按 Ctrl+C。\n'
@@ -230,6 +229,6 @@ if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('destination',type=Path)
     parser.add_argument('--heartlife-env',type=Path,help='心伴专用 Python 3.12 虚拟环境')
-    parser.add_argument('--public-ecg', action='store_true', help='仅附带 SHA-256 固定的十三段 PhysioNet 公开心电')
+    parser.add_argument('--public-ecg', action='store_true', help='仅附带 SHA-256 固定的二十四段 PhysioNet 公开心电')
     args=parser.parse_args()
     build(args.destination.resolve(),args.heartlife_env,args.public_ecg)

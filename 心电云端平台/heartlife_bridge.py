@@ -413,6 +413,22 @@ def add_routes(app, connect, identity, auth_enabled, devices, workflow):
             leases[digest(lease)] = (row['expires'], owner, csrf, None, subject, operation, profile_only)
         return dict(profile=subject, profile_only=profile_only, existing=subject!=profile(owner), operation=operation, nickname=row['username'], code=code, lease=lease)
 
+    @app.get('/api/studio/my-week')
+    def personal_week(week_start: date, timezone: str = Query(min_length=1, max_length=64)):
+        """The local account reads its own records. No grant or profile ID is accepted."""
+        require_local()
+        with closing(connect()) as db:
+            db.execute('BEGIN')
+            owner = user(db)['id']
+            try:
+                today = datetime.now(ZoneInfo(timezone)).date()
+            except (ValueError, ZoneInfoNotFoundError):
+                raise HTTPException(422, '时区无效')
+            if week_start.weekday() or week_start > today:
+                raise HTTPException(422, '请选择本周或以往周一')
+            return weekly_summary(db, owner, week_start.isoformat(), timezone,
+                                  min(7, (today - week_start).days + 1))
+
     @app.get('/api/heartlife/link')
     def link_status():
         with closing(connect()) as db:

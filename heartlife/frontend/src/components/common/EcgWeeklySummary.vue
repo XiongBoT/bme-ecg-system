@@ -8,7 +8,7 @@ import HealthMetricCard from './HealthMetricCard.vue'
 
 const props = defineProps<{ weekStart: string }>()
 const auth = useAuthStore()
-const summary = ref<EcgWeeklySummaryData | null>(null)
+const summary = ref<Omit<EcgWeeklySummaryData, 'ecg_user' | 'expires_at'> | null>(null)
 const loading = ref(false)
 const error = ref('')
 const unlinked = ref(false)
@@ -28,7 +28,9 @@ async function load() {
   if (!userId) return
   const current = () => seq === sequence && auth.user?.id === userId && props.weekStart === week
   try {
-    const data = await apiRequest<EcgWeeklySummaryData>('/me/ecg/weekly-summary', { params: { week_start: week }, signal: controller.signal })
+    const data = shell?.myWeek
+      ? await shell.myWeek(week, auth.user?.timezone)
+      : await apiRequest<EcgWeeklySummaryData>('/me/ecg/weekly-summary', { params: { week_start: week }, signal: controller.signal })
     if (current()) summary.value = data
   } catch (err) {
     if (!current() || (err instanceof Error && err.name === 'AbortError')) return
@@ -46,9 +48,8 @@ onBeforeUnmount(() => { sequence += 1; controller?.abort() })
     <p class="text-sm hl-muted">{{ weekStart }} 起的一周 · 仅统计个人实采，模拟测量不计入。仅本人可见，不加入家庭共享或生活周报打印。</p>
     <p v-if="loading" role="status">正在读取心电记录…</p>
     <div v-else-if="error" class="stack-sm">
-      <p role="status">{{ shell && unlinked ? '尚未开启实采心电周报。' : error }}</p>
-      <button v-if="shell && unlinked" class="btn btn-secondary" @click="shell.permissions()">周报心电授权</button>
-      <RouterLink v-else-if="unlinked" to="/ecg" class="btn btn-secondary">管理心电关联</RouterLink>
+      <p role="status">{{ error }}</p>
+      <RouterLink v-if="!shell && unlinked" to="/ecg" class="btn btn-secondary">管理心电关联</RouterLink>
       <button v-else type="button" class="btn btn-secondary" @click="load">重试心电周报</button>
     </div>
     <template v-else-if="summary">

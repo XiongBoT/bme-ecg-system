@@ -67,7 +67,7 @@ def synthetic(bpm=74):
 def inputs(kind):
     if kind in PUBLIC:
         clip = PUBLIC[kind]
-        return decode(clip.read(), clip.hz, FS), 3.3
+        return decode(clip.read(), clip.hz, FS, zero=clip.zero), 3.3
     if kind == 'real':
         path = source_path()
         if not path:
