@@ -7,6 +7,18 @@
     complete:'分析完成',ineligible:'条件不足，未得到有效结果',failed:'分析失败',
     stale:'结果需重新计算',not_configured:'服务未启用',unavailable:'暂时无法读取'};
   function analysisLabel(result){return result?statuses[result.analysis_status] || '状态待确认':'正在读取';}
+  function studioInfo(record){
+    const s=record.studio;
+    if(!s)return null;
+    const replay=s.kind==='real';
+    const measurement=!replay && !!(s.device||s.archived||s.example);
+    const kind=replay?'历史回放':s.archived?'电脑归档':s.example?'历史模拟':s.device?'模拟测量':'合成回放';
+    const source=replay?'文件回放':s.kind==='flat'?'平直干扰':'合成心电';
+    const device=s.archived?'电脑模拟终端':s.device||'工作台回放';
+    const label=measurement?'模拟测量':'回放';
+    const title=s.interrupted?'服务中断，已保存确认片段':label+(s.ticks<s.planned?'提前结束，已保存':'已完成');
+    return {kind,source,device,label,title,measurement};
+  }
   function describe(record,classification,physiology){
     if(!record)return {title:'正在读取记录',next:'请稍候。',tone:'neutral'};
     const own=result=>result?.session_id===record.session_id?result:null;
@@ -15,7 +27,7 @@
     if(record.upload_status!=='complete')return {...info,title:'记录尚未上传完成',next:'请在采集终端等待或重试上传，完成后刷新这里。已收到的数据仍可查看。'};
     if(record.source_status!=='complete')return {...info,tone:'attention',title:'上传完成，采集完整性需核对',next:'上传成功不代表采集完整。保留这条记录，检查设备后再测量。'};
     if(!record.sample_count)return {...info,tone:'attention',title:'未收到采样数据',next:'请在设备端检查连接并重新测量；没有数据不能判断结果正常。'};
-    if(record.studio)return {...info,title:record.studio.ticks<record.studio.planned?'回放提前结束，已保存':'回放已完成',next:'记录已归入当前账号。查看专业分析可逐搏定位，模拟与回放记录不计入实采趋势。'};
+    if(record.studio)return {...info,title:studioInfo(record).title,next:'记录已归入当前账号。查看专业分析可逐搏定位，模拟与回放记录不计入实采趋势。'};
     if(record.source!=='serial')return {...info,title:'模拟或回放记录',next:'此记录不作为本次人体测量结果。实际测量需在终端确认实采模式。'};
     const results=[classification,physiology],known=results.filter(Boolean);
     if(known.some(r=>r.analysis_status==='unavailable'))return {...info,title:'记录已上传，分析状态读取失败',next:'请重试读取结果。下方分别显示两个分析任务的状态。'};
@@ -44,5 +56,5 @@
     return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>心电测量记录</title><style>'+
       'body{font:15px/1.7 sans-serif;color:#203e46;margin:28px auto;padding:0 20px;max-width:760px}h1{font-size:24px}h2{font-size:18px}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid #dce8e5;padding:10px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{width:32%;font-weight:500}img{width:100%;height:auto;border:1px solid #dce8e5}p{overflow-wrap:anywhere}.note{font-size:12px;color:#526b62}tr,img{break-inside:avoid}</style></head><body><h1>心电测量记录</h1><p>'+escape(report.title)+'</p><table>'+rows+'</table><h2>波形片段</h2>'+wave+'<p>'+escape(report.range)+'</p><p class="note">'+escape(report.note)+'</p><p class="note">课程研究用途。N 类不代表临床正常，模型分数不是诊断概率。此报告仅整理已读取的数据，不替代完整原始记录。</p></body></html>';
   }
-  return {analysisLabel,describe,localDay,dateRange,duration,reportHTML};
+  return {analysisLabel,describe,studioInfo,localDay,dateRange,duration,reportHTML};
 });

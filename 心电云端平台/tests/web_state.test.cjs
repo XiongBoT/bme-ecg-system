@@ -32,6 +32,26 @@ function harness() {
     loadMobile(){vm.runInContext(fs.readFileSync(path.join(root,'mobile.js'),'utf8'),context);},
     loadExperience(){vm.runInContext(fs.readFileSync(path.join(root,'experience.js'),'utf8'),context);}};
 }
+test('a stalled progress poll cannot delay a queued stop for a minute',async()=>{
+  const h=harness(),calls=[];
+  h.context.api=async(path,options)=>{
+    calls.push([path,options.method,options.timeoutMs]);
+    return {json:async()=>({ok:true})};
+  };
+  const send=h.context.studioRequester(()=>true);
+  await send('live/abc');
+  await send('case/sim/1800');
+  await send('record/play_abc');
+  await send('save/abc/sim/150/600','POST');
+  assert.deepEqual(calls,[
+    ['/api/studio/live/abc','GET',4000],
+    ['/api/studio/case/sim/1800','GET',60000],
+    ['/api/studio/record/play_abc','GET',60000],
+    ['/api/studio/save/abc/sim/150/600','POST',60000],
+  ]);
+  await assert.rejects(h.context.studioRequester(()=>false)('live/abc'),/登录状态已变更/);
+  assert.equal(calls.length,4);
+});
 test('local help starts at the title and explains self-registration instead of managed enrollment',()=>{
   const h=harness();h.loadMobile();h.loadExperience();h.state.localStudio=true;
   h.element('help-dialog').scrollTop=120;
@@ -526,6 +546,27 @@ test('refresh failure retains timestamps but marks previously read content as st
   h.context.UserExperience.listFailed();h.context.UserExperience.detailFailed();
   assert.ok(h.element('records-updated').textContent.includes(before));assert.match(h.element('result-updated').textContent,/上次读取/);
   h.context.clearAccount();assert.doesNotMatch(h.element('records-updated').textContent,/更新失败/);
+});
+test('a synced simulated measurement keeps its origin in detail, summary and print',()=>{
+  const h=harness();h.loadMobile();h.loadExperience();h.state.selected='sim1';
+  const s={session_id:'sim1',device_id:'SIM-123',source:'demo',sample_count:21600,
+    studio:{device:'SIM-123',kind:'sim',planned:600,ticks:600,rate:74.83,peaks:72,quality:0.967},
+    source_status:'complete',upload_status:'complete',provenance:{kind:'unknown'}};
+  h.state.wave={session:s,points:[]};
+  h.context.renderProvenance(s);h.context.renderMeasurement(s);
+  assert.equal(h.element('provenance-kind').textContent,'模拟测量');
+  assert.equal(h.element('source').textContent,'合成心电');
+  assert.match(h.element('measurement-plan').textContent,/实测|已测量/);
+  assert.doesNotMatch(h.element('clock-note').textContent,/设备时钟/);
+  h.context.UserExperience.openReport();
+  const doc=h.context.UserExperience.printDocument();
+  for(const word of ['模拟测量已完成','74.8 次/分','SIM-123','合成心电'])assert.ok(doc.includes(word),word);
+  assert.doesNotMatch(doc,/本机回放|回放保存时间|本地合成/);
+  const info=h.context.ECGExperience.studioInfo;
+  assert.equal(info({studio:{kind:'real'}}).kind,'历史回放');
+  assert.equal(info({studio:{kind:'sim',example:true,device:'SIM-123'}}).kind,'历史模拟');
+  assert.equal(info({studio:{kind:'flat',archived:true}}).kind,'电脑归档');
+  assert.equal(info({source:'serial'}),null);
 });
 test('a report captures the selected window, and account switching destroys the snapshot',()=>{
   const h=harness();h.loadMobile();h.loadExperience();h.state.selected='one';h.state.user={id:'alice',username:'Alice'};

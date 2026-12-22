@@ -457,6 +457,18 @@ if(typeof window!=='undefined' && typeof location!=='undefined' && location.host
     if(!$('login-panel').hidden)connectionStatus();
   };
 }
+function studioRequester(current){
+  return async(path,method='GET',payload=null)=>{
+    if(!current())throw Error('登录状态已变更');
+    // The next successful progress poll retries any unconfirmed stop.
+    // A stale network connection must not hold it up like a large waveform.
+    const timeoutMs=method==='GET' && path.startsWith('live/') ? 4000 : 60000;
+    const options={method,timeoutMs};
+    if(payload){options.body=JSON.stringify(payload);options.headers={'Content-Type':'application/json'}}
+    return (await api('/api/studio/'+path,options)).json();
+  };
+}
+
 // Restored sessions must wait for all deferred navigation handlers.
 if(document.readyState==='interactive')document.addEventListener('DOMContentLoaded',initialize,{once:true});
 else initialize();
@@ -481,10 +493,7 @@ async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
-  const request=async(path,method='GET',payload=null)=>{
-    if(!current())throw Error('登录状态已变更');
-    return (await api('/api/studio/'+path,{method,timeoutMs:60000,...(payload?{body:JSON.stringify(payload),headers:{'Content-Type':'application/json'}}:{})})).json();
-  };
+  const request=studioRequester(current);
   try{
     const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
     if(!current())return;
