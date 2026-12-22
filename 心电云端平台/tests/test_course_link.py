@@ -36,6 +36,8 @@ class PairingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             pair = Pair('127.0.0.1', 12345, folder)
             html = pair.page().body.decode()
+            self.assertTrue('扫码连接电脑' in html)
+            self.assertIn('/pair/status', html)
             self.assertIn('width=device-width', html)
             self.assertIn('从剪贴板粘贴并核对', html)
             self.assertIn('一致，连接', html)
@@ -69,7 +71,15 @@ class PairingTests(unittest.TestCase):
                     with self.assertRaises(HTTPError) as caught:
                         read(path,token)
                     self.assertEqual(caught.exception.code,403)
+                self.assertEqual(pc.get('/pair/status').json(), {'state': 'waiting'})
+                with self.assertRaises(HTTPError):
+                    read('/pair/status', pair.token)
                 self.assertIn(b'"studio":true',read('/api/auth/config',pair.token))
+                self.assertEqual(pc.get('/pair/status').json(), {'state': 'online'})
+                pair.last_seen -= 31
+                self.assertEqual(pc.get('/pair/status').json(), {'state': 'idle'})
+                read('/health', pair.token)
+                self.assertEqual(pc.get('/pair/status').json(), {'state': 'online'})
                 with self.assertRaises(HTTPError) as err:
                     read('/api/sessions',pair.token)
                 self.assertEqual(err.exception.code,401)

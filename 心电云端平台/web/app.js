@@ -39,6 +39,10 @@ function connectionStatus(problem=null) {
   $('service').classList.toggle('off',!!problem);
 }
 function connectionProblem(error,status=0){
+  if(typeof location!=='undefined' && location.hostname==='workbench.invalid' && status!==401){
+    return {kind:'paired',title:status>=500?'电脑服务暂不可用':'正在重新连接电脑',
+      message:'请保持电脑联测窗口开启，确认手机与电脑在同一网络。若已重启服务，请在连接管理中断开并重新扫码。'};
+  }
   return ECGConnection.describeFailure(error,status,typeof navigator==='undefined'||navigator.onLine!==false);
 }
 function detailFeedback(message = '', retry = false) {

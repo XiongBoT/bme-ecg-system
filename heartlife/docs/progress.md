@@ -219,3 +219,17 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | 交付 · 根目录 | `python -B -X utf8 work/117-deliver.py` 退出 0，核对压缩包内容、公开片段哈希、APK 的 26 组信号数据与 171 篇文章、跨端静态资源和私有文件排查。修正使用说明中的“波形回放”入口并重新核对三个 SHA-256。正式目录 `runtime/python.exe -B -X utf8 -m course --check` 退出 0。 |
 
 临时验证脚本与运行数据放在忽略目录。以上均为本机软件测试，未在实体手机安装，未接入真实硬件或部署线上服务。
+
+## 2026-12-22 · #101 · 扫码联测、原页面恢复与历次改造文档 1.1.8（12）
+
+| 阶段与位置 | 实际命令与结果 |
+| --- | --- |
+| 配对状态 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_course_link.py -v` 首次退出 1，缺少状态与扫码指引。加入受本机限制的状态接口后退出 0，4 项通过。验证无效配对不更新状态，手机不能获取配对页或状态，30 秒后切换空闲。 |
+| Android 通信 · 仓库根目录 | `javac -encoding UTF-8 -d work/118-java 心电云端平台/android/src/com/xiongbot/ecgrecords/LinkClient.java 心电云端平台/android/tests/LinkClientTest.java` 首次退出 1，缺少 probe。实现后编译退出 0，`work/suite117/runtime/python.exe -B -X utf8 work/one-tls.py <java.exe> work/118-java` 退出 0，正确凭据返回 200，错误凭据返回 403，验证登录和退出隔离。 |
+| 相机解码 · 安卓模块 | 添加 PairQrTest 后 javac 首次因缺少 PairQr.java 退出 1。实现后在心电云端平台执行 `python -B -X utf8 android/tests/verify_pair_qr.py <JDK目录>` 退出 0，使用桌面实际生成的 SVG 模块矩阵，旋转后解码成功。单独编译 Activity 时 PowerShell 拆分 JVM 语言参数导致退出 2，加引号后退出 0。Java 8 目标和兼容相机 API 有弃用提醒。 |
+| 回归 · 心电云端平台 | `python -B -X utf8 -m unittest discover -s tests -p test_auth.py -v`、同命令指定 `test_platform_studio.py` 各退出 0，8 项和 10 项通过。`node --test --test-isolation=none "tests/*.test.cjs"` 退出 0，201 项通过。 |
+| 构建与验签 | 心电云端平台运行 `python -B -X utf8 -m course.package_windows ../work/suite118 --heartlife-env ../work/hl-env --public-ecg` 和 `python -B -X utf8 android/build.py --linked --companion --phone --sdk D:/workspace/bme-android-sdk --jdk <JDK> --signing-dir <原联测签名目录> --build-root <临时目录>` 退出 0。`apksigner verify --verbose --print-certs` 退出 0，v2、v3 通过，签名与 1.1.7 相同。 |
+| 打包联测 · 根目录 | 按上一版的打包命令使用 suite118 和 health118，退出 0。`work/health118-run/runtime/python.exe -B -X utf8 work/health118-run/showcase/showcase.py --verify` 退出 0，双窗口回归通过。设置 PACK=1，`node work/118-compact.cjs`、`node work/118-phone.cjs` 各退出 0，涵盖配对码收起与显示、模拟请求失败后恢复未保存的日记输入、两端保存结果、测量、报告、周报、切换账号及手机独立使用。 |
+| 交付与文档 | `python -B -X utf8 work/118-deliver.py` 及最终目录 `runtime/python.exe -B -X utf8 -m course --check` 均退出 0。核对 APK、ZIP 和说明的哈希、公开片段、资源、ZXing 许可与私有文件排查。`python -B -X utf8 tools/sync_docs.py --write` 更新一份离线说明。运行 `python -B -X utf8 tools/check_docs.py`、`python -B -X utf8 tools/sync_docs.py --check` 及 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 退出 0，工具测试 37 项通过，1 项因系统不允许创建符号链接跳过。 |
+
+本轮仅验证本地软件和回环联测。实体手机的安装、相机对焦、授权弹窗、切换 Wi-Fi、系统回收进程及硬件采集尚未验收。打包和浏览器临时验证脚本保留在忽略目录，源码验证入口见安卓说明。

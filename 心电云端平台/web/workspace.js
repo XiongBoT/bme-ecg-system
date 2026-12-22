@@ -382,8 +382,9 @@ $('new-user-form').onsubmit=async event=>{
   await adminMutation(()=>jsonRequest('/api/admin/users','POST',{username,password}),
     result=>'已创建普通账号 '+result.username+'。请通过可信渠道交付初始密码；设备采集权限请在设备管理中设置。',clearNewUser,'new-user-error');
 };
-let initializeGeneration=0;
+let initializeGeneration=0, awaitingComputer=false;
 async function initialize() {
+  awaitingComputer=false;
   const generation=++initializeGeneration,epoch=state.epoch;
   $('login-submit').disabled=true;
   try {
@@ -406,7 +407,8 @@ async function initialize() {
     } else enterWorkspace();
   } catch(e) {
     if(generation!==initializeGeneration||epoch!==state.epoch)return;
-    showLogin('服务暂时无法连接，请点击上方“重新连接”。');$('login-submit').disabled=true;
+    awaitingComputer=location.hostname==='workbench.invalid';
+    showLogin(awaitingComputer?'正在等待电脑响应，网络恢复后会自动重试。':'服务暂时无法连接，请点击上方“重新连接”。');$('login-submit').disabled=true;
     connectionStatus(e.connection || connectionProblem(e));
   }
 }
@@ -446,6 +448,14 @@ $('password-form').onsubmit=async event=>{
   } catch(e) {if(epoch===state.epoch && generation===passwordGeneration)text('password-error',e.message);}
   finally {if(epoch===state.epoch && generation===passwordGeneration)$('password-submit').disabled=false;}
 };
+// A transport recovery may arrive while a user is typing on the login screen.
+if(typeof window!=='undefined' && typeof location!=='undefined' && location.hostname==='workbench.invalid'){
+  window.ecgLinkRestored=()=>{
+    if(awaitingComputer)return void initialize();
+    if(state.ready)return void refresh();
+    if(!$('login-panel').hidden)connectionStatus();
+  };
+}
 // Restored sessions must wait for all deferred navigation handlers.
 if(document.readyState==='interactive')document.addEventListener('DOMContentLoaded',initialize,{once:true});
 else initialize();

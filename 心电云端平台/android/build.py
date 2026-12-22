@@ -104,6 +104,12 @@ def main():
     assets=build/'assets';prepare_assets(assets)
     if args.companion and not args.linked: parser.error('--companion requires --linked')
     if args.phone and not args.companion: parser.error('--phone requires --companion and --linked')
+    zxing = PROJECT.parent/'work/core-3.5.3.jar'
+    if args.linked:
+        if not zxing.is_file() or hashlib.sha256(zxing.read_bytes()).hexdigest() != (
+                '8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82'):
+            parser.error('Prepare the pinned ZXing core 3.5.3 JAR as described in android/README.md')
+        shutil.copyfile(ROOT/'ZXING-LICENSE.txt',assets/'ZXING-LICENSE.txt')
     if args.linked: prepare_link(assets,args.companion,args.phone)
     if args.prepare_only:
         print('Prepared exact app assets:',assets)
@@ -127,11 +133,17 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="11"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.7"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="12"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.8"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
+        text=text.replace('<application ', '<uses-permission android:name="android.permission.CAMERA" />\n'
+                          '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
+                          '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n'
+                          '    <application ')
         manifest.write_text(text,encoding='utf-8')
+        for name in ('PairCamera.java','PairQr.java'):
+            shutil.copyfile(ROOT/name,sources/name)
         shutil.copyfile(ROOT/'LinkActivity.java',sources/'LinkActivity.java')
     (res/'drawable').mkdir(exist_ok=True)
     shutil.copyfile(WEB/'icons/icon-192.png',res/'drawable/app_icon.png')
@@ -142,11 +154,11 @@ def main():
     classes=build/'classes';classes.mkdir()
     # javac needs the JDK's LambdaMetafactory while compiling Java 8 lambdas;
     # Android's platform stubs alone do not contain that compiler entry point.
-    run(javac,'-J-Duser.language=en','-J-Duser.country=US','-encoding','UTF-8','--release','8','-classpath',android,
+    run(javac,'-J-Duser.language=en','-J-Duser.country=US','-encoding','UTF-8','--release','8','-classpath',os.pathsep.join(map(str,[android,zxing] if args.linked else [android])),
         '-d',classes,*sorted(sources.rglob('*.java')))
     dex=build/'dex';dex.mkdir()
     run(java,'-cp',tools/'lib/d8.jar','com.android.tools.r8.D8','--release','--min-api','26',
-        '--lib',android,'--output',dex,*sorted(classes.rglob('*.class')))
+        '--lib',android,'--output',dex,*sorted(classes.rglob('*.class')),*([zxing] if args.linked else []))
     with zipfile.ZipFile(apk,'a',compression=zipfile.ZIP_DEFLATED) as archive:
         for path in sorted(dex.glob('*.dex')): archive.write(path,path.name)
     aligned=build/'aligned.apk';run(align,'-f','-p','4',apk,aligned)
@@ -186,6 +198,8 @@ def main():
         assert 'assets/web/mobile.js' in names
         assert 'assets/web/pwa.js' not in names
         assert ('assets/web/linked.html' in names)==args.linked
+        assert ('android.permission.CAMERA' in metadata)==args.linked
+        assert ('assets/ZXING-LICENSE.txt' in names)==args.linked
         if args.linked:
             assert 'assets/studio-assets/studio.js' in names and 'assets/web/link.js' in names
             assert 'com.xiongbot.ecgrecords.linked' in metadata

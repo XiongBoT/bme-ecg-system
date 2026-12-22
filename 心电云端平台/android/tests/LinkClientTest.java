@@ -17,10 +17,12 @@ public final class LinkClientTest {
         catch(IllegalArgumentException expected){}
         LinkClient phone=new LinkClient(code,true);
         require(phone.send("/api/auth/config","GET","","").body.contains("studio"));
+        require(phone.probe()==200);
         String[] parts=code.split("[|]");
         parts[2]=(parts[2].startsWith("Z")?"A":"Z")+parts[2].substring(1);
         LinkClient stranger=new LinkClient(String.join("|",parts),true);
         require(stranger.send("/api/auth/config","GET","","").status==403);
+        require(stranger.probe()==403);
         String details="{\"username\":\"courseQA\",\"password\":\""+UUID.randomUUID()+"\"}";
         require(phone.send("/api/auth/register","POST",details,"").status==201);
         LinkClient.Reply login=phone.send("/api/auth/login","POST",details,"");

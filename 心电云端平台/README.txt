@@ -6,6 +6,10 @@
 
 云端导航（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/README.md） · 使用说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/使用说明.md） · 故障排查（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/故障排查.md）
 
+## 使用本地课堂版
+
+将 Windows 包完整解压。只用电脑选「启动心电健康助手.cmd」，手机参与选「启动手机联测.cmd」，自动排练选「一键展示.cmd」。三者任选其一。联测时手机打开同版 APK，扫码并核对电脑地址和指纹，再登录同一工作台账号。前两种方式使用同一份本机档案，自动排练使用隔离资料。详见课堂流程（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/12月26日软件汇报.md）。
+
 ## 使用现有平台
 
 1. 打开心电工作台（https://62.234.150.104/），或从项目首页（https://github.com/XiongBoT/bme-ecg-system/blob/main/README.md#应用下载）下载 Windows / Android 客户端；iPhone 使用网页，可添加到主屏幕。
@@ -63,6 +67,12 @@ QRS/RR 与 HRV 的公开数据复跑步骤集中在研究工具（https://github
 # 云端使用说明
 
 快速开始（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/快速开始.md） · 故障排查（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/故障排查.md） · 文档分类（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/README.md）
+
+## 本地一体版
+
+从「心电 → 更多」管理设备、回收站和公开波形。模拟测量支持 1、3、5 分钟和提前结束。点最近记录看报告、展开本地解读，再补当天日记。计划页可直接添加、打卡或管理。发现页有社区、百科和挑战。头像或左侧右滑可打开个人菜单和私人周报。本人实采统计排除模拟和公开回放。详见一体版说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/心伴一体版.md）。
+
+## 公网平台
 
 当前主分支已合入心电健康助手，操作见心电健康助手 1.1.0（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/心电健康助手.md）：登录页申请账号、管理员审核、记住登录、日／月／年趋势和 1／3／5 分钟测量。手机发起采集需配套更新云端与终端；Android 还需包含对应页面的 APK。浏览器无需安装 APK。
 
@@ -275,6 +285,14 @@ python tools/restore_database.py /实际数据目录/backups/ecg-backup-任务�
 # 云端故障排查
 
 快速开始（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/快速开始.md） · 使用说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/使用说明.md） · 辅助工具（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/tools/README.md）
+
+## 本机手机连接
+
+- 手机未进入登录页时，检查两端是否连接同一可信网络，电脑是否运行「启动手机联测.cmd」，当前选中的网卡是否可达。无相机权限可用手动配对。
+- 短时断线后回到联测页面，等待自动检查或点「连接管理 → 重新连接」。先核对日记、打卡和测量是否已保存，再决定是否重新提交。
+- 电脑重启服务后需重新扫码。若账号相同但记录不同，核对是否误进手机单机、云端或一键展示。详见中断和恢复（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/12月26日软件汇报.md#中断和恢复）。
+
+## 公网与终端
 
 先核对交付状态（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/版本与交付状态.md），区分版本缺少功能与已有功能运行失败。不要用重新建库或删除记录解决版本差异。
 

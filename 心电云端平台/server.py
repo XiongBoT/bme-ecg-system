@@ -266,6 +266,13 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=['127.0.0.1','localhost'] +
                            ([link_host] if link_host else []))
         if link_host:
+            @app.get('/pair/status', include_in_schema=False)
+            def pairing_status():
+                pair = getattr(app.state, 'pair', None)
+                if not pair:
+                    raise HTTPException(404)
+                return {'state': pair.status()}
+
             @app.get('/pair')
             def pairing_page():
                 pair = getattr(app.state,'pair',None)
@@ -283,6 +290,8 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
             pair = getattr(app.state,'pair',None)
             if not local and not (pair and pair.allows(request)):
                 return JSONResponse({'detail':'仅限本机或本次配对的手机'},status_code=403)
+            if not local:
+                pair.touch()
         who = {'kind': 'legacy'}
         if request.url.path.startswith('/api/'):
             public_update = request.method == 'GET' and request.url.path == '/api/updates'
