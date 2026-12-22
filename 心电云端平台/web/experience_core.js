@@ -12,9 +12,9 @@
     if(!s)return null;
     const replay=s.kind==='real';
     const measurement=!replay && !!(s.device||s.archived||s.example);
-    const kind=replay?'历史回放':s.archived?'电脑归档':s.example?'历史模拟':s.device?'模拟测量':'合成回放';
+    const kind=replay?'历史回放':s.phone?'手机离线同步':s.archived?'电脑归档':s.example?'历史模拟':s.device?'模拟测量':'合成回放';
     const source=replay?'文件回放':s.kind==='flat'?'平直干扰':'合成心电';
-    const device=s.archived?'电脑模拟终端':s.device||'工作台回放';
+    const device=s.phone?'手机模拟终端':s.archived?'电脑模拟终端':s.device||'工作台回放';
     const label=measurement?'模拟测量':'回放';
     const title=s.interrupted?'服务中断，已保存确认片段':label+(s.ticks<s.planned?'提前结束，已保存':'已完成');
     return {kind,source,device,label,title,measurement};

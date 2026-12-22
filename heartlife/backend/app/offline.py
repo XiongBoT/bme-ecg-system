@@ -1,0 +1,131 @@
+"""Authenticated phone uploads. No new identity, no implicit overwrite or remote delete."""
+from datetime import date, timedelta
+from hashlib import sha256
+import json
+from typing import Literal
+from uuid import UUID, NAMESPACE_URL, uuid5
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core.clock import Clock, user_local_date
+from app.core.deps import get_clock, get_current_user, get_db
+from app.core.errors import AppError
+from app.db.models import Checkin, JournalEntry, Plan, PlanVersion, User
+from app.journal.schemas import JournalUpsertRequest
+from app.journal.service import upsert_user_journal
+from app.plans.schemas import CreatePlanRequest
+from app.plans.service import weekdays_to_mask
+
+router = APIRouter(tags=["offline"])
+
+
+class Journal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    type: Literal["journal"]
+    day: date
+    entry: JournalUpsertRequest
+
+
+class Schedule(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    since: date
+    mask: int = Field(ge=0, le=127)
+
+
+class Routine(CreatePlanRequest):
+    type: Literal["plan"]
+    id: UUID
+    history: list[Schedule] = Field(min_length=1, max_length=3660)
+    checks: list[date] = Field(max_length=3660)
+    active: bool
+
+
+class Upload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    profile: str
+    base: str | None = None
+    item: Journal | Routine = Field(discriminator="type")
+
+
+def revision(value):
+    return sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def needs_write(current, desired, base):
+    if current == desired:
+        return False
+    if current != base:
+        raise AppError(409, "PHONE_CONFLICT", "云端资料有变化，已保留两端内容")
+    return True
+
+
+def save_plan(db, user, item, base, clock):
+    today = user_local_date(clock, user.timezone)
+    dates = [v.since for v in item.history]
+    if (dates != sorted(set(dates)) or dates[-1] > today or dates[0] < date(2000, 1, 1)
+            or item.history[-1].mask != (weekdays_to_mask(item.weekdays) if item.active else 0)
+            or any(d < dates[0] or d > today for d in item.checks)
+            or item.start_date or item.end_date):
+        raise AppError(422, "INVALID_HISTORY", "请核对计划日期与执行日")
+    uid = uuid5(NAMESPACE_URL, f"heartlife:phone:{user.id}:{item.id}").hex
+    plan = db.get(Plan, uid)
+    fields = ("title", "template_key", "active", "reminder_enabled", "reminder_time")
+    values = {field: getattr(item, field) for field in fields}
+    history = [(v.since, dates[i+1]-timedelta(days=1) if i+1 < len(dates) else None,
+                v.mask or weekdays_to_mask(item.weekdays), bool(v.mask), dates[0], None, item.reminder_time)
+               for i, v in enumerate(item.history)]
+    checks = sorted(set(item.checks))
+    desired = revision([values, history, checks])
+    current = None
+    if plan:
+        if plan.owner_id != user.id:
+            raise AppError(403, "WRONG_PROFILE", "请核对账号")
+        versions = db.scalars(select(PlanVersion).where(PlanVersion.plan_id == uid)
+                              .order_by(PlanVersion.effective_from)).all()
+        done = db.scalars(select(Checkin).where(Checkin.plan_id == uid)).all()
+        current = revision([{field: getattr(plan, field) for field in fields},
+                            [(v.effective_from, v.effective_to, v.weekday_mask, v.active,
+                              v.start_date, v.end_date, v.reminder_time) for v in versions],
+                            sorted(c.local_date for c in done if c.completed)])
+    if needs_write(current, desired, base):
+        if plan:
+            for row in [*versions, *done]:
+                db.delete(row)
+            for field, value in values.items():
+                setattr(plan, field, value)
+            plan.updated_at = clock.now()
+        else:
+            db.add(Plan(id=uid, owner_id=user.id, **values))
+        db.flush()
+        for i, (start, end, mask, active, first, _, reminder) in enumerate(history):
+            db.add(PlanVersion(plan_id=uid, version_num=i+1, effective_from=start, effective_to=end,
+                               weekday_mask=mask, active=active, start_date=first, reminder_time=reminder))
+        for day in checks:
+            db.add(Checkin(plan_id=uid, local_date=day))
+        db.commit()
+    return desired
+
+
+@router.post("/me/offline")
+def upload(payload: Upload, user: User = Depends(get_current_user),
+           db: Session = Depends(get_db), clock: Clock = Depends(get_clock)):
+    if user.id != payload.profile:
+        raise AppError(403, "WRONG_PROFILE", "生活档案已切换，请重新确认")
+    # Serialize compare-and-write with ordinary web edits, including first inserts.
+    db.execute(update(User).where(User.id == user.id).values(id=User.id))
+    item = payload.item
+    if isinstance(item, Routine):
+        return {"revision": save_plan(db, user, item, payload.base, clock)}
+    entry = db.scalar(select(JournalEntry).where(JournalEntry.user_id == user.id,
+                                                JournalEntry.local_date == item.day))
+    current = None
+    if entry:
+        current = revision(dict(sleep_minutes=entry.sleep_minutes, activity_minutes=entry.activity_minutes,
+                                mood=entry.mood, symptom_tags=json.loads(entry.symptom_tags_json), note=entry.note))
+    desired = revision(item.entry.model_dump())
+    if needs_write(current, desired, payload.base):
+        upsert_user_journal(db, user, item.day, item.entry, clock)
+    return {"revision": desired}

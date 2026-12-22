@@ -12,6 +12,7 @@
     $('bridge-login').hidden=!!state.user||!['login','busy'].includes(state.phase);
     $('bridge-account').hidden=!state.user;
     $('bridge-account-name').textContent=state.user?.username||'';
+    if($('unified-access'))$('unified-access').hidden=!state.user||state.url?.replace(/\/$/,'')!==globalThis.location?.origin+'/heartlife';
     $('bridge-linked').hidden=!state.linked;$('bridge-link-expiry').textContent=date(state.expires_at);
     $('bridge-link-scope').textContent=scope(state.measurement_allowed);
     $('bridge-code-form').hidden=state.linked||state.phase==='disabled';

@@ -12,14 +12,14 @@
 <body>
 <form id="unlock" class="card">
 <h1>手机单机</h1>
-<p>数据加密保存在这台手机，与电脑分开。卸载应用或遗忘密码将无法找回。</p>
+<p>解锁后可在「我的」绑定云端账号。本机档案加密保存，卸载或忘记密码将无法找回未同步数据。</p>
 <label>本机档案名<input id="name" required maxlength="32" autocomplete="username"></label>
 <label>密码<input type="password" id="password" required minlength="8" maxlength="128" placeholder="至少 8 位" autocomplete="off"></label>
 <div class="row"><button class="primary" id="login">解锁</button><button id="create">新建本机档案</button></div>
 <div role="alert" id="error"></div>
 </form>
 <div id="app-phone" hidden>
-<header><button id="avatar" aria-label="打开个人菜单"></button><strong>心电健康助手</strong><small>仅本机</small></header>
+<header><button id="avatar" aria-label="打开个人菜单"></button><strong>心电健康助手</strong><small id="badge">仅本机</small></header>
 <main>
 <section id="home">
 <div class="card intro"><h1>心电测量</h1>
@@ -35,8 +35,20 @@
 <dialog class="health-drawer" id="personal">
 <button class="drawer-close" aria-label="关闭">×</button><h2 id="profile"></h2>
 <button id="weekly">私人周报</button><button id="recycle">回收站</button>
+<button id="sync">云端账号与离线同步</button>
 <button id="lock">锁定并切换档案</button>
-<p>本机数据不上传。跨端同步、实采设备和在线互动请使用电脑联测。</p>
+<p id="brief">默认仅本机，绑定后可自动补传。</p>
+</dialog>
+<dialog id="panel">
+<h2>云端账号与离线同步</h2>
+<p id="progress" role="status"></p>
+<p>开启后，解锁期间联网自动补传已有和新增的模拟测量、日记、计划与打卡。笔记和公开回放留在本机。两端删除互不影响。</p>
+<p id="conflicts"></p>
+<button id="sign-in">打开云端工作台登录</button>
+<button class="primary" id="check">核对云端账号</button>
+<button class="primary" id="approve" hidden></button>
+<button id="pause" hidden>暂停自动同步</button>
+<button id="dismiss">关闭</button>
 </dialog>
 <dialog id="setup"><h2>模拟测量</h2>
 <label>时长<select id="duration"><option value="600">1 分钟</option><option value="1800">3 分钟</option><option value="3000">5 分钟</option></select></label>

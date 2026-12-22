@@ -1,5 +1,5 @@
-// Local-only adapter for the existing Journal, Plans and WeeklyReport views.
-// No network fallback, session cookies, personal ECG imports or shared profiles.
+// Local writes never depend on network access. Only the opt-in outbox below
+// can send selected fields to the native account-checked transport.
 const bytes=new TextEncoder();
 const random=n=>crypto.getRandomValues(new Uint8Array(n));
 const binary=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -46,7 +46,7 @@ export async function unlock(disk,name,password,create=false){
   const key=await subtle.deriveKey({name:'PBKDF2',salt,iterations:600000,hash:'SHA-256'},
     raw,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
   const params=iv=>({name:'AES-GCM',iv,additionalData:bytes.encode(slot)});
-  let state={plans:[],journals:{},records:[],posts:[]},queue=Promise.resolve();
+  let state={plans:[],journals:{},records:[],posts:[]},queue=Promise.resolve(),changed;
   if(saved){
     const plain=await subtle.decrypt(params(binary(saved.iv)),key,binary(saved.data));
     state=JSON.parse(new TextDecoder().decode(plain));
@@ -59,13 +59,80 @@ export async function unlock(disk,name,password,create=false){
       const data=await subtle.encrypt(params(iv),key,bytes.encode(JSON.stringify(next)));
       await disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
       state=next;
+      if(changed)changed();
       return result;
     });
     queue=pending.catch(()=>{});
     return pending;
   };
   if(create)await change(()=>{});
-  return {change,get state(){return state}};
+  return {change,onChange(fn){changed=fn},get state(){return state}};
+}
+
+// The encrypted archive is the outbox. Keep a receipt for the exact version
+// sent, not for a later edit that may have completed while the request ran.
+function documents(state){
+  const entries=[];
+  for(const {id,kind,stamp,ticks,planned,fingerprint,trash} of state.records){
+    if(!trash&&['sim','flat'].includes(kind))
+      entries.push({type:'ecg',id,kind,stamp,ticks,planned,fingerprint});
+  }
+  for(const [day,{sleep_minutes,activity_minutes,mood,symptom_tags,note}] of Object.entries(state.journals))
+    entries.push({type:'journal',day,entry:{sleep_minutes,activity_minutes,mood,symptom_tags,note}});
+  for(const {id,title,template_key,reminder_enabled,reminder_time,active,weekdays,history,checks} of state.plans)
+    entries.push({type:'plan',id,title,template_key,reminder_enabled,reminder_time,active,weekdays,history,checks});
+  return entries;
+}
+export function phoneSync(vault,send){
+  let running,epoch=0;
+  const binding=()=>vault.state.sync;
+  const pending=()=>{
+    const account=binding();
+    if(!account)return [];
+    return documents(vault.state).map(item=>{
+      const key=item.type+':'+(item.id||item.day),receipt=account.receipts[key];
+      return {item,key,body:JSON.stringify(item),receipt};
+    }).filter(row=>row.body!==row.receipt?.body);
+  };
+  const conflicts=()=>pending().filter(row=>row.body===row.receipt?.conflict);
+  async function enable({owner,profile,username}){
+    if(!owner||!profile||!username)throw Error('请先登录云端工作台');
+    ++epoch;
+    await vault.change(s=>{
+      if(s.sync&&(s.sync.owner!==owner||s.sync.profile!==profile))
+        throw Error('此档案已绑定其他账号或生活档案，请切回原账号，或新建本机档案。');
+      s.sync={owner,profile,username,receipts:s.sync?.receipts||{},active:true};
+    });
+  }
+  async function pause(){
+    ++epoch;
+    await vault.change(s=>{if(s.sync)s.sync.active=false});
+  }
+  async function drain(){
+    const account=binding(),start=epoch;
+    if(!account?.active)return;
+    for(const row of pending()){
+      if(epoch!==start||!binding().active)return;
+      const {key,item,body,receipt}=row;
+      if(receipt?.conflict===body)continue;
+      if(!pending().some(r=>r.key===key&&r.body===body))continue;
+      let next;
+      try{
+        const {revision}=await send({owner:account.owner,profile:account.profile,item,base:receipt?.revision??null});
+        if(!revision)throw Error('未收到同步确认');
+        next={body,revision};
+      }catch(e){
+        if(![409,422].includes(e.status))return e.status||503;
+        next={...receipt,conflict:body};
+      }
+      await vault.change(s=>{s.sync.receipts[key]=next});
+    }
+  }
+  function flush(){
+    if(!running)running=drain().finally(()=>{running=null});
+    return running;
+  }
+  return {enable,pause,flush,conflicts,pending:()=>pending().length};
 }
 
 export function formatRate(rate){

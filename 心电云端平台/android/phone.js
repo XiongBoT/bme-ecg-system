@@ -1,5 +1,5 @@
 import {bindPlots} from '/studio-assets/plots.js';
-import {unlock,profileStorage,summary,lifeRequest,dateOf,formatRate} from './phone-store.mjs';
+import {unlock,profileStorage,summary,lifeRequest,dateOf,formatRate,phoneSync} from './phone-store.mjs';
 
 const $=id=>document.getElementById(id);
 const {drawWave,drawTrack,teal,clock,stateText}=bindPlots($);
@@ -69,6 +69,90 @@ async function showLife(path){
   navigate('',path);
 }
 function menu(){if(!run&&vault&&!shadow.querySelector('dialog[open],.hl-dialog-content'))drawer.showModal()}
+let port,sync,sequence=0,verified,retry;
+const waiters=new Map();
+window.addEventListener('message',event=>{
+  if(event.data!=='phone-sync'||port||!event.ports[0])return;
+  port=event.ports[0];
+  port.onmessage=({data})=>{
+    const result=JSON.parse(data);
+    waiters.get(result.id)?.(result);
+  };
+  schedule();
+});
+function cloud(payload){
+  return new Promise((resolve,reject)=>{
+    if(!port)return reject(Error('连接未就绪'));
+    const id=++sequence;
+    const timer=setTimeout(()=>waiters.get(id)?.({status:503}),60000);
+    waiters.set(id,result=>{
+      clearTimeout(timer);waiters.delete(id);
+      if(result.status)reject(Object.assign(Error('无法同步'),{status:result.status}));
+      else resolve(result);
+    });
+    port.postMessage(JSON.stringify({...payload,id}));
+  });
+}
+function syncView(message=''){
+  const account=vault.state.sync,count=sync.pending(),active=account?.active;
+  const badge=!account?'仅本机':!active?'已暂停':count?'待传 '+count:'已同步';
+  $('badge').textContent=badge;
+  $('brief').textContent=account?account.username+' · '+badge:'未开启自动同步';
+  $('progress').textContent=message||$('brief').textContent;
+  $('pause').hidden=!active;
+  $('check').textContent=active?'立即重试':'核对云端账号';
+  const rows=sync.conflicts();
+  $('conflicts').textContent=rows.length?'内容不一致或无法写入，已保留两端数据。请在云端核对以下条目。'+
+    rows.slice(0,4).map(({item})=>item.day||item.title||new Date(item.stamp).toLocaleString()).join('、'):'';
+}
+function schedule(){
+  clearTimeout(retry);
+  if(!sync||!vault.state.sync?.active)return;
+  retry=setTimeout(transfer,850);
+}
+const feedback=status=>status===401?'请登录原云端账号，返回后重试。':
+  status===403?'账号或生活档案已切换，已停止上传。请登录原账号。':
+  status===404?'云端服务尚未升级，记录保留在手机。':'暂时无法连接，记录已保留，联网后自动重试。';
+async function transfer(){
+  clearTimeout(retry);
+  if(!sync||!vault.state.sync?.active)return;
+  if(sync.pending()===sync.conflicts().length){syncView();return}
+  syncView('正在补传…');
+  const status=await sync.flush();
+  syncView(status?feedback(status):'');
+  if(status&&vault.state.sync?.active){
+    clearTimeout(retry);
+    retry=setTimeout(transfer,status===401||status===403?60000:15000);
+  }
+}
+window.addEventListener('online',schedule);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
+$('sync').onclick=()=>{drawer.close();syncView();$('panel').showModal()};
+$('dismiss').onclick=()=>$('panel').close();
+$('panel').onclose=()=>{verified=null;$('approve').hidden=true};
+$('sign-in').onclick=()=>{
+  verified=null;$('approve').hidden=true;
+  port?.postMessage(JSON.stringify({id:++sequence,action:'login'}));
+};
+$('check').onclick=async()=>{
+  if(vault.state.sync?.active)return transfer();
+  $('check').disabled=true;$('approve').hidden=true;syncView('正在核对云端登录…');
+  try{
+    verified=await cloud({action:'account'});
+    if(!$('panel').open)return;
+    const prior=vault.state.sync;
+    if(prior&&(prior.owner!==verified.owner||prior.profile!==verified.profile))return syncView(feedback(403));
+    syncView('本机「'+$('profile').textContent+'」将绑定云端「'+verified.username+'」。仅限本人，绑定后不可换绑到他人。');
+    $('approve').textContent='确认同步至 '+verified.username;
+    $('approve').hidden=false;
+  }catch(e){syncView(feedback(e.status))}
+  finally{$('check').disabled=false}
+};
+$('approve').onclick=async()=>{
+  $('approve').hidden=true;
+  await sync.enable(verified);syncView();await transfer();
+};
+$('pause').onclick=async()=>{await sync.pause();syncView()};
 $('unlock').onsubmit=async e=>{
   e.preventDefault();
   const name=$('name').value.trim(),create=e.submitter===$('create');
@@ -77,6 +161,9 @@ $('unlock').onsubmit=async e=>{
   try{
     catalog=await asset('index');
     vault=await unlock(profileStorage(),name,$('password').value,create);
+    sync=phoneSync(vault,cloud);
+    vault.onChange(schedule);
+    syncView();schedule();
     $('password').value='';
     $('profile').textContent=name;
     $('avatar').textContent=Array.from(name)[0];

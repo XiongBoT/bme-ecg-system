@@ -8,6 +8,9 @@ import time
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
+from datetime import datetime, timezone
+from typing import Literal
+from pydantic import BaseModel, ConfigDict, Field
 from .personal import add_personal, active_device, check_deleted
 
 import numpy as np
@@ -24,6 +27,17 @@ WEB = Path(__file__).parent / 'web'
 ORIGIN = '@local-replay'
 
 
+class PhoneRecord(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    owner: str
+    id: UUID
+    kind: Literal['sim','flat']
+    ticks: int = Field(strict=True, ge=1, le=3000)
+    planned: Literal[600,1800,3000]
+    stamp: int = Field(strict=True, ge=946684800000, le=4102444800000)
+    fingerprint: str = Field(pattern='^[0-9a-f]{64}$')
+
+
 def encode_rows(samples, mode):
     fmt = ROWS[2]
     for start in range(0, len(samples), FS*10):
@@ -34,7 +48,7 @@ def encode_rows(samples, mode):
         yield start,stop,bytes(raw)
 
 
-def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *, device=None, stamp=None, started=None, archived=False, interrupted=False):
+def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *, device=None, stamp=None, started=None, archived=False, interrupted=False, phone=False):
     """Within the platform's write lock and transaction, materialize only the played prefix."""
     check_deleted(db,sid)
     kind = data['kind']
@@ -45,6 +59,7 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
     if existing:
         old = json.loads(existing['metadata']).get('studio',{})
         if (existing['owner_id'] != owner or old.get('archived',False)!=archived or
+                old.get('phone',False)!=phone or (phone and json.loads(existing['metadata'])['started_utc']!=started) or
                 old.get('interrupted',False)!=interrupted or old.get('device') != device or (old.get('kind'),old.get('planned'),old.get('ticks'),
                 old.get('fingerprint')) != (kind,plan,ticks,data['fingerprint'])):
             raise HTTPException(409,'保存请求与原记录不一致')
@@ -61,6 +76,8 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
         saved['interrupted']=True
     if archived:
         saved['archived']=True
+    if phone:
+        saved['phone']=True
     meta = dict(source='replay' if real else 'demo',sample_rate_hz=FS,vref_v=data['vref'],
                 started_utc=stamp or started or when,source_status='complete',studio=saved)
     db.execute('''INSERT INTO sessions(id,metadata,created_at,received_at,sample_count,
@@ -70,11 +87,12 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
     if interrupted:
         note='服务中断，已保留确认片段'
     if archived:
-        note='电脑归档 · '+note
+        note=('手机离线同步 · ' if phone else '电脑归档 · ')+note
     db.execute('INSERT INTO session_details(session_id,name,note) VALUES(?,?,?)',
                (sid,CASES[kind]+' · '+str(ticks/10)+' 秒',note+' · 不计入个人趋势'))
     provenance = dict(kind='historical' if real else 'unknown',clock_status='unknown',
                       note='历史模拟记录，日期按模拟时间显示。' if stamp else
+                      '来自手机的离线模拟测量，保留原测量时间。' if phone else
                       '来自电脑的模拟测量，保留原测量时间。' if archived else
                       '合成信号，时间为模拟测量开始时间。' if started else
                       '时间为本机回放保存时间，非原始采集时间。')
@@ -198,13 +216,31 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         data=checked(kind,ticks)
         result=report(data,ticks)
         sid='play_'+uid.hex
+        persist(sid,data,planned,result,device=device)
+        return dict(session_id=sid,**result)
+
+    @router.post('/phone')
+    def phone_record(item:PhoneRecord):
+        if item.owner!=owner():
+            raise HTTPException(403,'请重新确认同步账号')
+        if item.ticks>item.planned or item.stamp>time.time()*1000+300000:
+            raise HTTPException(422,'请检查测量时长和手机时间')
+        data=checked(item.kind,item.ticks)
+        if item.fingerprint!=data['fingerprint']:
+            raise HTTPException(409,'模拟信号版本不一致')
+        sid='phone_'+item.id.hex
+        started=datetime.fromtimestamp(item.stamp/1000,timezone.utc).isoformat()
+        persist(sid,data,item.planned,report(data,item.ticks),started=started,archived=True,phone=True)
+        return dict(session_id=sid,revision=sid)
+
+    def persist(sid,data,planned,result,device=None,**options):
         with write_lock,closing(connect()) as db:
             db.execute('BEGIN IMMEDIATE')
             created = []
             try:
                 if device:
                     active_device(db,owner(),device)
-                insert_session(db,chunk_path,now,sid,owner(),data,planned,result,created,device=device)
+                insert_session(db,chunk_path,now,sid,owner(),data,planned,result,created,device=device,**options)
                 db.commit()
             except Exception:
                 db.rollback()
@@ -212,7 +248,6 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                 for path in created:
                     path.unlink(missing_ok=True)
                 raise
-        return dict(session_id=sid,**result)
 
     def saved(sid):
         # Recheck ownership/availability on every request, including cache hits.

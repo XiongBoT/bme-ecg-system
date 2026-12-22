@@ -120,7 +120,9 @@ public final class MainActivity extends Activity {
         // Fixed, trusted script; no interpolation of server data or native JS bridge.
         web.evaluateJavascript("(() => {const d=document.querySelector('dialog[open]');if(d){d.close();return true;}const b=document.getElementById('nav-records');const s=document.getElementById('workspace-shell');if(b&&s&&!s.hidden&&s.dataset.mobileView!=='records'){b.click();return true;}return false;})()", value -> {
             if ("true".equals(value)) return;
-            if (web.canGoBack()) web.goBack(); else moveTaskToBack(true);
+            if (web.canGoBack()) web.goBack();
+            else if (!isTaskRoot()) finish();
+            else moveTaskToBack(true);
         });
     }
     @Override public void onBackPressed() { goBack(); }

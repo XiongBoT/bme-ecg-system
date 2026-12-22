@@ -19,6 +19,15 @@ installer=importlib.util.module_from_spec(sdk_spec)
 sdk_spec.loader.exec_module(installer)
 
 class AndroidPackageTests(unittest.TestCase):
+    def test_login_can_return_to_phone_and_sync_is_restricted(self):
+        android=ROOT/'android'
+        activity=(android/'src/com/xiongbot/ecgrecords/MainActivity.java').read_text(encoding='utf8')
+        self.assertTrue('!isTaskRoot()' in activity and 'finish()' in activity)
+        bridge=(android/'PhoneCloud.java').read_text(encoding='utf8')
+        self.assertIn('setInstanceFollowRedirects(false)',bridge)
+        self.assertNotIn('getString("path")',bridge)
+        self.assertIn('login.equals(cookie())',bridge)
+
     def test_json_saver_is_enabled_only_on_bundled_workbenches(self):
         marker='data-life-export="android"'
         self.assertNotIn(marker,(ROOT/'web/index.html').read_text(encoding='utf8'))

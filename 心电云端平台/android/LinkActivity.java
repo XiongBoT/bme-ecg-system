@@ -54,7 +54,7 @@ public final class LinkActivity extends Activity {
         title.setTextSize(20);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("连接电脑可同步测量与记录。手机单机使用独立的本机档案。");
+        welcome.setText("用同一云端账号查看心电和生活记录。手机单机可在「我的」开启离线补传。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
@@ -221,6 +221,7 @@ public final class LinkActivity extends Activity {
 
     @Override protected void onResume(){
         super.onResume();
+        if(web!=null)web.resumeTimers();
         foreground=true;
         if(activeClient!=null)ping(false);
     }
@@ -360,7 +361,12 @@ public final class LinkActivity extends Activity {
             }
             @Override public void onPageFinished(WebView v,String url) {
                 Uri current=Uri.parse(url);
-                if (offline || !allowedPage(current) || channel!=null || isDestroyed()) return;
+                if (channel!=null || isDestroyed() || !url.equals(v.getUrl())) return;
+                if (offline) {
+                    if ((PHONE+"/").equals(url)) attachPhone(v);
+                    return;
+                }
+                if (!allowedPage(current)) return;
                 if ((ORIGIN+"/").equals(url) && url.equals(v.getUrl()))profileExport.attach(v,ORIGIN);
                 boolean life="heartlife.invalid".equals(current.getAuthority());
                 WebMessagePort[] pair=web.createWebMessageChannel();
@@ -375,6 +381,33 @@ public final class LinkActivity extends Activity {
         });
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         web.loadUrl((offline?PHONE:ORIGIN)+"/");
+    }
+
+    private void attachPhone(WebView view) {
+        PhoneCloud cloud=new PhoneCloud();
+        WebMessagePort[] pair=view.createWebMessageChannel();
+        channel=pair[0];
+        channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
+            @Override public void onMessage(WebMessagePort port,WebMessage message) {
+                if(channel!=port || pool.isShutdown() || !(PHONE+"/").equals(view.getUrl()))return;
+                try {
+                    JSONObject input=new JSONObject(message.getData());
+                    int id=input.getInt("id");
+                    if("login".equals(input.optString("action"))){
+                        startActivity(new android.content.Intent(LinkActivity.this,MainActivity.class));
+                        return;
+                    }
+                    pool.execute(()->{
+                        String response;
+                        try { response=cloud.exchange(input).put("id",id).toString(); }
+                        catch(Exception e){response="{\"status\":503,\"id\":"+id+"}";}
+                        String out=response;
+                        runOnUiThread(()->{if(channel==port)port.postMessage(new WebMessage(out));});
+                    });
+                } catch(org.json.JSONException ignored) {}
+            }
+        });
+        view.postWebMessage(new WebMessage("phone-sync",new WebMessagePort[]{pair[1]}),Uri.parse(PHONE));
     }
 
     private void respond(LinkClient client,WebMessagePort sender,String payload,boolean life) {

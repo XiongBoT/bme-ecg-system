@@ -21,6 +21,7 @@ OPTIONAL_MODULE_ROUTERS = [
     "app.accounts.router",
     "app.community.router",
     "app.journal.router",
+    "app.offline",
     "app.plans.router",
     "app.knowledge.router",
     "app.reports.router",

@@ -135,7 +135,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="17"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.13"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="19"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.16"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
@@ -144,7 +144,7 @@ def main():
                           '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n'
                           '    <application ')
         manifest.write_text(text,encoding='utf-8')
-        for name in ('PairCamera.java','PairQr.java'):
+        for name in ('PairCamera.java','PairQr.java','PhoneCloud.java'):
             shutil.copyfile(ROOT/name,sources/name)
         shutil.copyfile(ROOT/'LinkActivity.java',sources/'LinkActivity.java')
     (res/'drawable').mkdir(exist_ok=True)

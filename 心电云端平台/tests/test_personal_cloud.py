@@ -13,6 +13,31 @@ from server import create_app
 
 
 class PersonalCloudTests(unittest.TestCase):
+    def test_offline_replay_identity_and_idempotence(self):
+        from course.analysis import inputs, process
+        app=create_app(self.data)
+        c=self.login(app)
+        uid=c.get('/api/auth/me').json()['user']['id']
+        path='/api/studio/phone'
+        item=dict(owner=uid, id=str(uuid4()), kind='sim', ticks=131, planned=600,
+                  stamp=1797123456000, fingerprint=process('sim',*inputs('sim'))['fingerprint'])
+        def send(**updates):
+            return c.post(path,json={**item,**updates})
+        self.assertEqual(send(owner='another').status_code,403)
+        self.assertEqual(send(kind='afdb').status_code,422)
+        self.assertEqual(send(ticks=601).status_code,422)
+        self.assertEqual(send(fingerprint='0'*64).status_code,409)
+        sid=send().json()['session_id']
+        self.assertEqual(send().json()['session_id'],sid)
+        self.assertEqual(send(stamp=item['stamp']+1000).status_code,409)
+        self.assertEqual(send(ticks=132).status_code,409)
+        other=self.login(app)
+        self.assertEqual(other.get('/api/sessions').json()['total'],1)
+        wave=other.get('/api/sessions/'+sid+'/waveform?seconds=60').json()
+        self.assertEqual(len(wave['points']),131*36)
+        self.assertEqual(wave['session']['source'],'demo')
+        self.assertEqual(other.get('/api/studio/record/'+sid).json()['ticks'],131)
+
     def test_cloud_workbench_no_implicit_grants_and_session_revocation(self):
         os.environ['ECG_CLOUD_WORKBENCH_LOGIN']='1'
         with self.assertRaises(RuntimeError):
