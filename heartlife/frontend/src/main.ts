@@ -53,6 +53,7 @@ if (!window.healthShell) {
     return {
       today: () => api.get('/me/today'),
       exportLocal: () => api.get('/me/desktop-items'),
+      replica: payload => api.post('/me/replica', {...payload, profile:auth.user?.id}),
       profile: () => auth.user?.id,
       importLocal: (item, base) => api.post('/me/offline', {profile:auth.user?.id, item, base}),
       open,

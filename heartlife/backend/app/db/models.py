@@ -207,6 +207,14 @@ class ModerationAction(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
 
+class RecycledJournal(Base):
+    """Keep deleted content out of journal queries and weekly statistics."""
+    __tablename__ = "recycled_journals"
+    user_id: Mapped[str] = mapped_column(String(32), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    local_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class JournalEntry(Base):
     __tablename__ = "journals"
     __table_args__ = (

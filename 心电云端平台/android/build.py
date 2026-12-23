@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parent
 PROJECT=ROOT.parent
 WEB=PROJECT/'web'
 ASSETS=('applications.js','health.js','health_core.js','health.css','navigation.css','index.html','app.js','workspace.js','devices.js','measurement.js','mobile.js',
-        'heartlife_core.js','unified.js','unified.css',
+        'heartlife_core.js','replica.js','unified.js','unified.css',
         'workflow_core.js','review.js','tasks.html','operations.html','workflow-page.js','workflow.css',
         'annotations.js','annotations.css','backup-schedule.js',
         'physiology.js','physiology.css','experience_core.js','experience.js','experience.css',
@@ -133,7 +133,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="22"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.19"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="23"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.20"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
@@ -141,8 +141,15 @@ def main():
                           '    <uses-feature android:name="android.hardware.camera" android:required="false" />\n'
                           '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n'
                           '    <application ')
+        if args.phone:
+            text=text.replace('<application ', '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n'
+                              '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n'
+                              '    <application ')
+            text=text.replace('</application>', '    <service android:name="'+package+'.SyncJob" '
+                              'android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />\n'
+                              '    </application>')
         manifest.write_text(text,encoding='utf-8')
-        for name in ('PairCamera.java','PairQr.java','PhoneCloud.java'):
+        for name in ('PairCamera.java','PairQr.java','PhoneCloud.java','SyncJob.java'):
             shutil.copyfile(ROOT/name,sources/name)
         shutil.copyfile(ROOT/'LinkActivity.java',sources/'LinkActivity.java')
     (res/'drawable').mkdir(exist_ok=True)
@@ -195,6 +202,8 @@ def main():
         assert 'classes.dex' in names and 'AndroidManifest.xml' in names
         assert not any('fixture' in n or 'preview' in n or 'credentials' in n for n in names)
         assert ('assets/phone/index.json' in names)==args.phone
+        assert ('android.permission.RECEIVE_BOOT_COMPLETED' in metadata)==args.phone
+        assert 'assets/web/replica.js' in names
         assert 'assets/web/mobile.js' in names
         assert 'assets/web/pwa.js' not in names
         assert ('assets/web/linked.html' in names)==args.linked

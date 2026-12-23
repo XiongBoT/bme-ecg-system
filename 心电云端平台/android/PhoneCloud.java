@@ -29,7 +29,7 @@ final class PhoneCloud {
             c.setConnectTimeout(8000);
             c.setReadTimeout(20000);
             c.setUseCaches(false);
-            boolean life=path.equals("/api/life-ui/me/offline");
+            boolean life=path.equals("/api/life-ui/me/offline")||path.equals("/api/life-ui/me/replica");
             c.setRequestProperty("Cookie",life?login+"; "+lifeCookie:login);
             if(life)c.setRequestProperty("X-Life-CSRF",lifeCsrf);
             if(body!=null){
@@ -55,7 +55,7 @@ final class PhoneCloud {
                 byte[] block=new byte[2048];
                 int n;
                 while((n=in.read(block))!=-1){
-                    if(bytes.size()+n>32768)throw new IOException();
+                    if(bytes.size()+n>(path.endsWith("/replica")?4194304:32768))throw new IOException();
                     bytes.write(block,0,n);
                 }
                 return new JSONObject(bytes.toString("UTF-8"));
@@ -81,9 +81,28 @@ final class PhoneCloud {
                 lifeCsrf=access.getString("csrf_token");
                 lifeProfile=access.getJSONObject("user").getString("id");
             }
-            if(checking)return new JSONObject().put("owner",owner).put("profile",lifeProfile)
-                    .put("username",user.getString("username"));
+            if(checking){
+                // Persist the existing WebView login before the process can be
+                // reclaimed. The queue never contains any session credentials.
+                CookieManager.getInstance().flush();
+                if(!login.equals(cookie()))throw new Failure(401);
+                return new JSONObject().put("owner",owner).put("profile",lifeProfile)
+                        .put("username",user.getString("username"));
+            }
             if(!lifeProfile.equals(input.getString("profile")))throw new Failure(403);
+            if("replica".equals(input.optString("action"))){
+                String channel=input.getString("channel");
+                boolean life="life".equals(channel);
+                if(!life&&!"ecg".equals(channel))throw new Failure(400);
+                JSONObject body=new JSONObject().put(life?"profile":"owner",life?lifeProfile:owner);
+                if(input.has("item")){
+                    body.put("item",input.getJSONObject("item")).put("base",input.get("base"));
+                }else{
+                    body.put("after",input.optString("after",""));
+                    if(life&&input.has("known"))body.put("known",input.getJSONArray("known"));
+                }
+                return request(life?"/api/life-ui/me/replica":"/api/studio/replica",csrf,body);
+            }
             JSONObject item=input.getJSONObject("item");
             JSONObject result;
             if("ecg".equals(item.getString("type"))){

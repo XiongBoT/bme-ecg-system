@@ -19,6 +19,25 @@ installer=importlib.util.module_from_spec(sdk_spec)
 sdk_spec.loader.exec_module(installer)
 
 class AndroidPackageTests(unittest.TestCase):
+    def test_phone_background_is_opt_in_and_jobs_use_only_sealed_replica_data(self):
+        android=ROOT/'android'
+        job=(android/'SyncJob.java').read_text(encoding='utf8')
+        for marker in ('JobService','NETWORK_TYPE_ANY','setPeriodic(','setPersisted(true)',
+                       'AndroidKeyStore','AES/GCM/NoPadding','getNoBackupFilesDir','deleteEntry(',
+                       'new PhoneCloud()', 'jobFinished('):
+            self.assertIn(marker,job)
+        for forbidden in ('getCookie(', 'password', 'http://', 'https://', 'journalDraft'):
+            self.assertNotIn(forbidden,job)
+        build=(android/'build.py').read_text(encoding='utf8')
+        self.assertIn('android.permission.BIND_JOB_SERVICE',build)
+        self.assertIn('android.permission.RECEIVE_BOOT_COMPLETED',build)
+        bridge=(android/'PhoneCloud.java').read_text(encoding='utf8')
+        for route in ('/api/studio/replica','/api/life-ui/me/replica'):
+            self.assertIn(route,bridge)
+        html=(android/'phone.html').read_text(encoding='utf8')
+        self.assertRegex(html,r'id="background"[^>]*hidden')
+        self.assertIn('默认关闭',html)
+
     def test_login_can_return_to_phone_and_sync_is_restricted(self):
         android=ROOT/'android'
         activity=(android/'src/com/xiongbot/ecgrecords/MainActivity.java').read_text(encoding='utf8')
@@ -27,6 +46,7 @@ class AndroidPackageTests(unittest.TestCase):
         self.assertIn('setInstanceFollowRedirects(false)',bridge)
         self.assertNotIn('getString("path")',bridge)
         self.assertIn('login.equals(cookie())',bridge)
+        self.assertIn('CookieManager.getInstance().flush()',bridge)
 
     def test_json_saver_is_enabled_only_on_bundled_workbenches(self):
         marker='data-life-export="android"'

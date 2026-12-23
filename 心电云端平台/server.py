@@ -747,6 +747,14 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                        'DO UPDATE SET name=excluded.name,note=excluded.note', (session_id, payload.name.strip(), payload.note.strip()))
             return summary(db, item)
 
+    def check_trash(db, session_id):
+        pending = db.execute("SELECT 1 FROM analysis_jobs WHERE session_id=? AND status IN ('queued','running')", (session_id,)).fetchone()
+        if pending or model_service.active_session == session_id:
+            raise HTTPException(409, '请等待分析完成后再移入回收站')
+
+    app.state.check_trash = check_trash
+    app.state.analysis_lock = lambda: FileLock(data/'.analysis-compute.lock')
+
     @app.post('/api/sessions/{session_id}/trash')
     def trash(session_id: str):
         if auth_enabled and identity.get()['kind'] != 'user': raise HTTPException(403, '需要用户登录')
@@ -759,8 +767,8 @@ def create_app(data_dir=None, token=None, device_id=None, auth_enabled=None, coo
                 with closing(connect()) as db, db:
                     db.execute('BEGIN IMMEDIATE')
                     item = find_session(db, session_id)
-                    pending = db.execute("SELECT 1 FROM analysis_jobs WHERE session_id=? AND status IN ('queued','running')", (session_id,)).fetchone()
-                    if not item['complete'] or pending or model_service.active_session == session_id:
+                    check_trash(db, session_id)
+                    if not item['complete']:
                         raise HTTPException(409, '请等待上传和分析完成后再移入回收站')
                     db.execute('INSERT INTO session_details(session_id,trashed_at) VALUES(?,?) ON CONFLICT(session_id) '
                                'DO UPDATE SET trashed_at=excluded.trashed_at', (session_id, now()))
