@@ -1,5 +1,83 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-23 整合与交付 1.1.20 · #111
+
+在独立工作区 `work/integrate-120` 将 `e0cc319` 合到 `42d1727`，保留两边的文档。修复与随包指南的程序提交为 `d5da40b`。临时脚本、测试档案、日志和安装包留在仓库之外或忽略目录，交付摘要见[版本与交付状态](../../docs/版本与交付状态.md#版本对照)。
+
+### 安卓登录回归
+
+在只读 Android 15 模拟器复测 1.1.19。云端进入后台、从启动入口返回再选单机，有一次只显示顶栏。冷启动单机能创建档案。代码中云端暂停时调用的 [WebView.pauseTimers](https://developer.android.com/reference/android/webkit/WebView#pauseTimers()) 会影响同进程其他页面。新单机页面可能在恢复回调之后才创建。改用各自的页面生命周期，并在脚本尚未就绪时禁用提交、保留本机重试链接。
+
+| 检查及命令 | 退出码和结果 |
+| --- | --- |
+| `python -B -X utf8 -m unittest discover -s 心电云端平台/tests -p test_android_package.py -v` | 修复前 1，两项新增检查失败。修复后 0，11 项通过 |
+| `adb -s emulator-5598 install -r ecg-linked.apk` 与界面脚本 | 旧包切换测试 1，冷启动创建 0。新版同签名覆盖 0，路径复测 0。原模拟报告仍为 17.1 秒、76.6 次/分。连续返回后新建以及再次解锁 0，未自动开启后台 |
+| `node work/boot.cjs work/app`、`node work/plan.cjs work/app`、`node work/full.cjs work/app` | 均 0。使用最终 APK 资源，阻断存储模块后可重新加载，错误密码被拒绝。核对计划、日记回收站、周报、3 分钟常规与 5 分钟平直干扰、记录恢复及档案隔离 |
+
+### 回归与交付检查
+
+在对应模块或工作区根目录运行。所有跨端写入均使用临时账号和隔离服务。未调用收费 AI。
+
+| 检查及命令 | 退出码和结果 |
+| --- | --- |
+| 心电平台 `python -B tools/run_checks.py --suite cloud` | 首轮 1，测试环境缺少时区库，3 项失败、2 项错误。将 `PYTHONTZPATH` 指向成品自带的 tzdata 目录后，`python -B -m unittest discover -s tests -p 'test_heartlife*.py' -v` 退出 0，30 项通过。全量复跑 0，330 项中 322 通过、8 项可选研究依赖跳过。 |
+| 终端软件 `python -B tools/run_checks.py --suite pi` | 首轮 1，缺少 Pillow、reportlab 和 pyserial。使用本机已有依赖复跑 0，382 项中 378 项通过。包含跳过条件的 98 项再次核对，跳过的 4 项为 Linux 调度、硬链接及符号链接限制 |
+| 研究环境 `python -B -X utf8 -m unittest discover -s tests -p '*benchmark*.py' -v` | 0，26 项通过，单独覆盖可选依赖用例 |
+| `python -B tools/run_checks.py --suite web` | 0，259 项通过 |
+| 心伴后端 `python -B -m pytest -q --tb=short` | 0，140 项通过，保留依赖弃用提示 |
+| 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1` | Node 26 首轮 1，4 项受全局存储对象影响。设置 `NODE_OPTIONS=--no-experimental-webstorage` 后 0，69 项通过 |
+| `node node_modules/vue-tsc/bin/vue-tsc.js -b`、`node node_modules/vite/bin/vite.js build` | 均 0。分别按根路径和 `/heartlife/` 构建，保留分包体积提示 |
+| `python -B work/suite.py` | 首轮 1，Edge 启动关闭。完成前端构建并在回环测试环境重跑 0，11 项通过 |
+| `python -B -m course.package_windows ../work/心电健康助手-Windows --heartlife-env ../../dec26/work/hl-env --public-ecg`、`python -B work/releasewin.py`、`心电健康助手.exe --check` | 均 0。按最终随包文档重封装，解压后隔离自检，版本 1.1.20 |
+| `python -B 心电云端平台/android/build.py --sdk … --jdk … --build-root … --linked --phone --companion --signing-dir …` | 0。沿用原签名，版本代码 23，v2 和 v3 通过。新旧 27 份单机数据文件逐个相同 |
+| `python -B tools/package_system_release.py --personal --output work/cloud`、`tools/rehearse_cloud.py` 的 `unpack` | 均 0，核验 257 项清单与 24 段公开回放 |
+| `python -B work/retry.py`、`python -B work/bundle.py` | Windows 运行环境 0。云端包首轮 1，缺少心伴依赖。设置 `HEARTLIFE_PYTHON` 后 0。双窗验证本人确认、模拟报告、日记修改、计划与打卡、移入及恢复 |
+| `node work/pair.cjs` | 0。Windows 独立运行环境与 APK 页面仅经回环联测，核对两端波形、报告、日记草稿冲突及重新加载，覆盖 320 和 375 像素布局 |
+| `python -B work/compat.py` | 0。1.1.19 桌面客户端与新版服务验证补传、丢失回执后重启换端口、冲突保留、周报和发现页 |
+| `python -B work/audit3.py` | 首两次 1，分别命中 SQLite 运行库和密钥格式解析代码。与本机依赖逐字节核对后 0。校验档案文件、密钥、指定来源、内容和 SHA-256 |
+| `python -B tools/sync_docs.py --write`、`--check`、`python -B tools/check_docs.py`、`python -B tools/check_repository.py`、`git diff --check` | 均 0 |
+| `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` | 0，38 项通过，Windows 无符号链接权限跳过 1 项 |
+
+### 云端记录
+
+北京时间 2026-12-23 10:59，程序包 `d5da40b` 完成切换。服务端 `sha256sum --check` 核验程序清单和两次备份，退出 0，在线备份 1650 个文件，停服备份 1639 个文件。迁移副本升级、回退和再次升级检查退出 0。核验无活动测量和未完上传后执行切换，退出 0。两套数据库完整性、既有用户与主要记录数量一致，心伴迁移至 `0004_recycled_journals`。外部 HTTPS 健康、账号保护、统一登录开关、首页和两份脚本摘要核对退出 0。两个同步接口对未登录空请求均返回 401。上线后在模拟器打开云端登录页再回单机，旧档案解锁通过。未在生产环境制造故障或写入测试记录。双重备份复核后，撤销了本次临时部署授权。详见[部署与回退](../../docs/统一部署.md#1120-发布和回退)。
+
+### 既有真机反馈范围
+
+1.1.19 在 vivo X300 完成云端同账号登录、双端波形与提前结束、报告核对、日记断网草稿与互跳、计划暂停恢复、周报和发现页。切换后本机解锁曾无响应，强停后从单机入口恢复，离线报告可再次解锁查看，补传只出现一条。电脑扫码联测中手机能提前结束平直干扰，两端报告一致。跳过局域网主动断线。1.1.20 按用户要求不追加实体手机测试，未验证厂商节电策略和真实采集硬件。
+
+## 2026-12-23 双向同步与后台任务 · 独立候选版 1.1.20
+
+独立工作区 `work/sync-120`，基于 `c94405c`，分支 `codex/twoway-sync-120`。使用合成账号、隔离数据库和本机 HTTPS。云端身份与生活档案逐次校验。原补传授权保持单向，升级双向和开启后台分别确认。未接触实物、现有账号数据库或生产服务器。接口见[双向同步约定](../../docs/接口约定.md#1120-双向同步接口)。
+
+### 开发与回归证据
+
+以下命令从工作区根目录或相应模块运行。临时脚本、日志、模拟器配置及构建物不纳入源码。
+
+| 范围 | 命令 | 退出码与结果 |
+| --- | --- | --- |
+| 心伴接口 | 后端 `python -B -m pytest -q --tb=short tests/test_replica.py` | 首轮 1，新接口返回 404。新增日记、计划、回收站和跨账号用例后通过。追加旧表单覆盖回收站用例时 1，修复后完整套件 0 |
+| 心伴回归 | 后端 `python -B -m pytest -q --tb=short` | 0，140 项通过。保留测试客户端依赖弃用提示 |
+| 两端合并 | `node --test 心电云端平台/tests/replica.test.cjs` | 初次 1。复现后台回执丢失、在途编辑丢掉另一端备注、单项失败阻断后续记录和空白表单覆盖回收站。修复后 0，13 项通过 |
+| 工作台 | `python -B tools/run_checks.py --suite web` | 0，259 项通过，含上述 13 项 |
+| 心电服务 | `python -B tools/run_checks.py --suite cloud` | 0，328 项中 320 通过，8 项缺可选研究依赖。另在已有研究环境执行 `python -B -X utf8 -m unittest discover -s tests -p '*benchmark*.py' -v`，0，26 项通过，补齐 8 项。保留依赖弃用及测试套接字资源提示 |
+| 心电与打包 | 心电平台 `python -B -m unittest test_personal_cloud test_android_package test_desktop_assets test_pwa` | 0，24 项通过。登录状态持久化调整后单跑 `test_android_package` 退出 0，9 项通过 |
+| 心伴前端 | 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1` 和 `npm.cmd run build` | 首轮测试 1，空白表单模拟响应及版本断言不匹配，更新后 0，69 项通过。构建 0，保留分包体积提醒 |
+| 应用联调 | `python -B work/suite.py`、`node work/plan.cjs work/qa2`、`python -B work/retry.py` | 均 0。11 项页面端到端通过。单机日记、计划、提醒、打卡及周报通过。Windows 与独立 HTTPS 两窗确认后上传模拟测量、日记和打卡，跨端编辑、移入和恢复通过。切换为新打包的 Windows 应用文件再次通过 |
+| 交付工具 | `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py'` | 0，38 项通过，Windows 主机无法创建符号链接跳过 1 项 |
+| Windows | 心电平台 `python -B -X utf8 -m course.package_windows ../work/Sync120-Portable --heartlife-env ../../dec26/work/hl-env --public-ecg` | 直接执行脚本时本地 platform.py 遮蔽标准库，退出 1。改用模块入口后 0，启动器已更新，打包并自检。依赖目录只读 |
+| 安卓与归档 | `python -B work/apk.py --sdk … --jdk … --build-root … --linked --phone --companion`、`python -B -X utf8 心电云端平台/deploy/package_cloud.py --personal`、`python -B work/audit120.py` | 构建和打包均 0。使用既有 24 段公开回放资源和当前网页源码。首次审计将两个运行库公开证书文件列为待核对，确认用途并检查不含私钥后 0。核对安装包、桌面包和心电服务包的完整性与同步源码一致性。心伴服务和数据库迁移需独立更新 |
+
+### 模拟器验收
+
+API 35 独立模拟器使用专门的临时签名。本机联调副本只信任本次测试服务的临时证书，开启调试用于驱动离线页面。普通候选 APK 不含该证书或调试改动。安装普通 APK，核对版本 1.1.20（23），在无网络环境确认手机单机登录页加载。
+
+`node work/cdp.cjs start` 和 `enable` 退出 0。确认默认无任务，单独开启后注册一次性和定期任务。在 Sync120 上断网保存合成日记，退出前台并回收应用进程，经 `adb shell cmd jobscheduler run -f` 触发网络受限的系统任务。第一次较新云端值 74 与本机值 63 被当作冲突，`node work/cdp.cjs read` 退出 1。持久化成功回执后重测 0。更换临时服务后曾因登录未落盘返回 401，本机数据保留。显式刷新 WebView 已确认的登录状态后，以新日期重测。应用关闭且尚未执行任务时云端无该日期，后台成功补传 63，另一端改为 74，后台拉取后离线解锁读到 74。暂停后系统队列清零。模拟心电 25 秒报告显示 73.7 次/分，与服务端值按一位小数一致。手机移入、云端恢复和切换账号阻断通过。上述检查均使用模拟信号，未验证真机厂商的节电限制。
+
+自动调度复测使用另一台空白 API 35 模拟器 Sync120Auto。仅在该模拟器内临时关闭公网探测以模拟网络可用，服务仍只走本机专用端口。先关闭模拟数据网络并断开本机服务，执行 `node work/cdp.cjs write` 后回到桌面并用 `adb shell am kill com.xiongbot.ecgrecords.linked` 回收后台进程。首次 `node work/cdp.cjs show` 显示空列表。恢复端口与模拟数据网络后没有发起强制调度，没有重新打开应用。系统 `dumpsys jobscheduler` 记录一次性任务 521423490 自行开始并完成，第二次查询只有一条 2026-12-18 的日记，活动时长为 63 分钟，命令退出 0。已撤销临时网络设置，停止本机服务及两台测试模拟器。此项不代表系统设置中“强行停止”后仍能运行，也不保证固定时限。
+
+候选文件均在独立工作目录，不加入 Git。普通联测 APK 的 SHA-256 为 `e10e0a59320f4002f14681a25ad406728b60bd4b76955c014e9b756c7d088c8d`。Windows 便携包为 `daa616e1e8006ea22f2dc1dd350253a588721df61f7ba6401f7a97ce61eca968`。心电服务源码包为 `94f987eb81486a2346483926d996edb92fbe24535fcaae1ddfb98c871e004614`。联测签名仅供隔离验收，未公开发布或覆盖原安装。
+
 ## 2026-12-23 工作台文档核对 · #109
 
 以已合并的 `51ff90c` 为基线。核对工作台登录、云端发现、离线补传、旧接口边界和联测版构建参数。更正首页及两张图中仍要求手动关联心伴的说明。此次仅修改文档，在仓库根目录执行以下检查。

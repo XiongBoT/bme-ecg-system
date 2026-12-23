@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from datetime import date, timedelta
-from sqlalchemy import select
+from hashlib import sha256
+import json
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -129,6 +131,12 @@ def _load_completed_dates(db: Session, plan_id: str) -> set[date]:
     return set(rows)
 
 
+def settings_revision(plan: Plan, latest: PlanVersion) -> str:
+    fields = [plan.id, plan.title, plan.active, plan.template_key, plan.reminder_enabled, plan.reminder_time,
+              latest.weekday_mask, latest.start_date, latest.end_date, latest.effective_from]
+    return sha256(json.dumps(fields, default=str).encode()).hexdigest()
+
+
 def serialize_plan(
     plan: Plan,
     versions: list[PlanVersion],
@@ -145,6 +153,7 @@ def serialize_plan(
     return {
         "id": plan.id,
         "plan_id": plan.id,
+        "revision": settings_revision(plan, latest),
         "title": plan.title,
         "template_key": plan.template_key,
         "active": plan.active,
@@ -230,9 +239,13 @@ def update_user_plan(
     plan_id: str,
     payload: UpdatePlanRequest,
     clock: Clock,
+    expected: str | None = None,
 ) -> dict:
+    db.execute(update(User).where(User.id == user.id).values(id=User.id))
     plan = _get_owned_plan(db, user, plan_id)
     versions = _load_plan_versions(db, plan.id)
+    if versions and expected and settings_revision(plan, versions[-1]) != expected:
+        raise AppError(409, 'PLAN_CHANGED', '计划已在其他设备修改，请刷新后核对')
     if not versions:
         raise AppError(404, "NOT_FOUND", "计划版本不存在")
 

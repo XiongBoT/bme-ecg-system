@@ -461,12 +461,164 @@ window.UnifiedHealth = (() => {
     timer=setInterval(tick,receiving?1800:15000);
     tick();
   }
+  function openDuplex(){
+    closeDrawer();closeTransfer();
+    const target=window.open(cloudOrigin+'/?desktop-import=2','_blank');
+    if(!target)return notice('请允许打开云端登录窗口后重试');
+    duplex(target,cloudOrigin,false);
+  }
+  function duplex(peer,origin,receiver){
+    const R=window.ECGReplica,session=epoch,user=state.user.id;
+    const valid=()=>!stopped&&active()&&session===epoch&&state.user?.id===user&&
+      (!account||view?.profile()===account.profile);
+    const banner=element('div','sync-banner'),label=element('span','','等待两端登录和确认…');
+    const options=element('div','sync-options');
+    const retry=action('立即同步',()=>run());
+    const token=crypto.randomUUID();
+    let account,other,nonce,stopped=false,busy=false,timer,waiting,seen=0,sequence=0,last=0;
+    const choices=Object.create(null);
+    banner.append(label,options);
+    if(!receiver)banner.append(retry);
+    banner.append(action('停止',()=>closeTransfer()));
+    shell.querySelector('.topbar').after(banner);
+    function send(type,fields={}){
+      if(!peer.closed)peer.postMessage({channel:'ecg-desktop-v2',type,nonce,...fields},origin);
+    }
+    closeTransfer=()=>{
+      if(!stopped)send('stop');
+      stopped=true;
+      waiting?.reject(R.failure(403));
+      window.removeEventListener('message',receive);
+      clearInterval(timer);banner.remove();
+    };
+    function check(){
+      if(!valid()||peer.closed||!account||!other)throw R.failure(403);
+    }
+    async function here(cmd){
+      check();
+      const {channel,after,known,item,base}=cmd;
+      const payload=item?{item,base}:{after,...(known?{known}:{})};
+      let reply;
+      if(channel==='life')reply=await view.replica(payload);
+      else if(channel==='ecg'){
+        reply=await (await api('/api/studio/replica',{method:'POST',timeoutMs:60000,
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,owner:user})})).json();
+      }else throw R.failure(400);
+      check();
+      if(item){
+        window.dispatchEvent(new Event('replica-updated'));
+        if(channel==='ecg')void refresh();else void today();
+      }
+      return reply;
+    }
+    function there(cmd){
+      check();
+      return new Promise((resolve,reject)=>{
+        const id=++sequence;
+        const timeout=setTimeout(()=>reject(R.failure(503)),65000);
+        waiting={resolve,reject,id,timeout};
+        send('request',{id,cmd});
+      }).finally(()=>{clearTimeout(waiting.timeout);waiting=null});
+    }
+    function conflict(row){
+      const {left,right,key}=row;
+      const title=left.item.day||left.item.title||new Date(left.item.stamp).toLocaleString();
+      const text=x=>x.type==='journal'?[x.trash?'回收站':'已保存','睡眠 '+(x.entry.sleep_minutes??'—'),
+        '活动 '+(x.entry.activity_minutes??'—'),x.entry.mood,...x.entry.symptom_tags,x.entry.note].filter(Boolean).join(' · '):
+        x.type==='plan'?[x.title,x.active?'启用':'暂停','周'+x.weekdays.join('、'),x.reminder_time,
+          '打卡 '+x.checks.join('、')].join(' · '):x.trash?'回收站':'已保存';
+      options.append(action('核对 '+title,()=>{
+        const preview=title+'\n本机 '+text(left.item)+'\n云端 '+text(right.item);
+        let side;
+        if(confirm(preview+'\n采用本机版本同步到两端？取消可继续选择。'))side='local';
+        else if(confirm(preview+'\n采用云端版本同步到两端？取消保留两端原状。'))side='cloud';
+        if(side){choices[key]={side,local:left.revision,cloud:right.revision};void run()}
+      }));
+    }
+    async function run(){
+      if(busy||!other||receiver)return;
+      busy=retry.disabled=true;
+      label.textContent='正在核对两端记录…';
+      options.replaceChildren();
+      try{
+        const raw=new TextEncoder().encode(JSON.stringify(['duplex',user,account.profile,other.owner,other.profile]));
+        const digest=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));
+        const url='/api/studio/desktop-receipts/'+Array.from(digest,b=>b.toString(16).padStart(2,'0')).join('');
+        check();
+        const state=await (await api(url)).json();
+        const save=async()=>{
+          check();
+          const result=await (await api(url,{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({owner:user,version:state.version,receipts:state.receipts})})).json();
+          state.version=result.version;
+        };
+        const result=await R.reconcile(here,account,there,other,state.receipts,save,choices);
+        check();
+        const count=result.conflicts.length+result.blocked;
+        label.textContent=count?'有 '+count+' 项需核对，已保留两端数据。'+
+          (result.blocked?'其中 '+result.blocked+' 项版本变化或数据校验失败，将自动重试。':''):
+          '双向同步完成 · 保持两个窗口打开可自动同步';
+        for(const row of result.conflicts)conflict(row);
+        send('done',{count});
+      }catch(e){
+        label.textContent=e.status===409?'同步期间数据已变化，稍后重新核对。':'同步未完成，请检查登录、版本和网络。保留两个窗口将自动重试。';
+      }finally{
+        for(const key of Object.keys(choices))delete choices[key];
+        busy=retry.disabled=false;last=Date.now();
+      }
+    }
+    async function receive(e){
+      const msg=e.data;
+      if(!valid()||e.source!==peer||e.origin!==origin||msg?.channel!=='ecg-desktop-v2'||!account)return;
+      if(msg.type==='stop'&&(!nonce||msg.nonce===nonce))return closeTransfer();
+      if(!receiver&&!other&&msg.type==='ready'&&msg.nonce&&msg.account?.owner&&msg.account.profile){
+        nonce=msg.nonce;
+        if(!confirm('本机「'+state.user.username+'」与云端「'+msg.name+'」双向同步模拟测量和报告、已保存的日记（含备注）、计划与打卡？移入回收站和恢复也会同步，永久删除仅限各自本地。请确认两端都是本人账号。'))return closeTransfer();
+        other=msg.account;
+        return run();
+      }
+      if(!nonce||msg.nonce!==nonce)return;
+      if(!receiver){
+        if(msg.type==='reply'&&waiting&&waiting.id===msg.id){
+          if(msg.status)waiting.reject(R.failure(msg.status));else waiting.resolve(msg.data);
+        }
+        return;
+      }
+      if(msg.type==='done'){
+        label.textContent=msg.count?'请在本机窗口核对冲突':'双向同步完成 · 两个窗口保持打开时自动同步';
+        return;
+      }
+      if(msg.type!=='request'||!Number.isSafeInteger(msg.id)||msg.id<=seen||busy)return;
+      seen=msg.id;busy=true;
+      try{send('reply',{id:msg.id,data:await here(msg.cmd)})}
+      catch(e){send('reply',{id:msg.id,status:e.status||503})}
+      finally{busy=false}
+    }
+    function tick(){
+      if(!valid()||peer.closed)return closeTransfer();
+      if(!view?.profile())return;
+      if(!account)account={owner:user,profile:view.profile()};
+      if(receiver){
+        if(!nonce){
+          if(!confirm('允许本次打开窗口的电脑读取并更新云端「'+state.user.username+'」的模拟测量、日记、计划与打卡，包括回收站？仅在你主动从本人电脑发起双向同步时确认。'))return closeTransfer();
+          nonce=token;other=true;
+          label.textContent='请返回本机窗口确认双向同步';
+        }
+        if(!seen)send('ready',{account,name:state.user.username});
+      }else if(other&&Date.now()-last>=20000)void run();
+    }
+    window.addEventListener('message',receive);
+    timer=setInterval(tick,1500);tick();
+  }
+
   function receiveDesktop(){
+    const mode=new URLSearchParams(location.search).get('desktop-import');
     if(!state.unifiedCloud||!window.opener||location.origin!==cloudOrigin||
-       new URLSearchParams(location.search).get('desktop-import')!=='1')return;
+       !['1','2'].includes(mode))return;
     try{
       const from=new URL(document.referrer);
-      if(from.protocol==='http:'&&from.hostname==='127.0.0.1'&&from.port)transfer(window.opener,from.origin,true);
+      if(from.protocol==='http:'&&from.hostname==='127.0.0.1'&&from.port)
+        (mode==='2'?duplex:transfer)(window.opener,from.origin,true);
     }catch{/* Missing referrer is not a trusted transfer. */}
   }
 
@@ -549,7 +701,7 @@ window.UnifiedHealth = (() => {
     group.replaceChildren(by('heartlife-entry'),action('个人资料与家庭',()=>open('/me')),action('私人周报',()=>open('/weekly-report')),
       action('消息',()=>open('/notifications')),item('设备与绑定','virtual-manage'),item('存储与回收','studio-storage'));
     if(!paired&&location.hostname==='127.0.0.1'){
-      group.prepend(action('补传到云端',migrate));
+      group.prepend(action('双向同步',openDuplex),action('补传到云端',migrate));
     }
     strip.querySelector('.account-grid').prepend(group);
     drawer.append(close,strip);

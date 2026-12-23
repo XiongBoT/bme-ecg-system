@@ -19,6 +19,7 @@ from app.db.models import (
     FamilyGrant,
     FamilyInvite,
     JournalEntry,
+    RecycledJournal,
     Notification,
     Plan,
     PlanVersion,
@@ -179,6 +180,7 @@ def delete_user_account_atomic(
 
         db.execute(delete(UserSession).where(UserSession.user_id == uid))
         db.execute(delete(JournalEntry).where(JournalEntry.user_id == uid))
+        db.execute(delete(RecycledJournal).where(RecycledJournal.user_id == uid))
         db.execute(delete(Bookmark).where(Bookmark.user_id == uid))
         db.execute(delete(Reaction).where(Reaction.user_id == uid))
         db.execute(delete(ReadingHistory).where(ReadingHistory.user_id == uid))

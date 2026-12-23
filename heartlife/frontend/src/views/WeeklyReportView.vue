@@ -119,7 +119,13 @@ function triggerPrint() {
 
 watch(() => auth.user?.id, () => { selectedWeekStart.value = currentMonday.value }, { flush: 'sync' })
 watch(() => [auth.user?.id, auth.user?.timezone, selectedWeekStart.value], () => { void fetchReport(selectedWeekStart.value) }, { immediate: true, flush: 'sync' })
-onBeforeUnmount(() => { sequence += 1; controller?.abort() })
+function syncWeek() { void fetchReport(selectedWeekStart.value) }
+window.addEventListener('replica-updated', syncWeek)
+onBeforeUnmount(() => {
+  window.removeEventListener('replica-updated', syncWeek)
+  sequence += 1
+  controller?.abort()
+})
 </script>
 
 <template>

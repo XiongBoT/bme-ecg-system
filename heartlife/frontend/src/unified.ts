@@ -19,6 +19,7 @@ export interface LocalShell {
   mount?: (target: HTMLElement, ticket: string, initial: string) => Promise<{
     today: () => Promise<{items: {title:string,completed:boolean}[]}>
     exportLocal: () => Promise<unknown>
+    replica: (payload: Record<string, unknown>) => Promise<unknown>
     profile: () => string | undefined
     importLocal: (item: unknown, base: string|null) => Promise<{revision:string}>
     open: (path: string) => Promise<unknown>

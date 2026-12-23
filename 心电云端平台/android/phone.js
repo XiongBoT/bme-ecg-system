@@ -1,6 +1,6 @@
 import {renderScreening} from '/studio-assets/screening.js';
 import {bindPlots} from '/studio-assets/plots.js';
-import {unlock,profileStorage,summary,lifeRequest,dateOf,formatRate,phoneSync} from './phone-store.mjs';
+import {unlock,profileStorage,summary,lifeRequest,dateOf,formatRate,phoneSync,phoneReplica} from './phone-store.mjs';
 
 const $=id=>document.getElementById(id);
 const {drawWave,drawTrack,teal,clock,stateText}=bindPlots($);
@@ -74,7 +74,7 @@ async function showLife(path){
   navigate('',path);
 }
 function menu(){if(!run&&vault&&!shadow.querySelector('dialog[open],.hl-dialog-content'))drawer.showModal()}
-let port,sync,sequence=0,verified,retry;
+let port,sync,sequence=0,verified,retry,needInbox=false,stageFailed=false,backgroundBusy=false;
 const waiters=new Map();
 window.addEventListener('message',event=>{
   if(event.data!=='phone-sync'||port||!event.ports[0])return;
@@ -100,15 +100,49 @@ function cloud(payload){
 }
 function syncView(message=''){
   const account=vault.state.sync,count=sync.pending(),active=account?.active;
-  const badge=!account?'仅本机':!active?'已暂停':count?'待传 '+count:'已同步';
+  const badge=!account?'仅本机':!active?'已暂停':count?'待处理 '+count:
+    account.twoWay&&!account.last?'待同步':message?'同步待确认':'已同步';
   $('badge').textContent=badge;
   $('brief').textContent=account?account.username+' · '+badge:'未开启自动同步';
-  $('progress').textContent=message||$('brief').textContent;
+  $('progress').textContent=message||(stageFailed?'后台任务更新失败，请重试。':$('brief').textContent+
+    (account?.twoWay?' · 双向同步'+(account.last?' · 上次联网 '+new Date(account.last).toLocaleString():''):account?' · 仅补传':''));
+  $('upgrade').hidden=!active||account.twoWay;
+  $('background').hidden=$('background-note').hidden=!active||!account.twoWay;
+  $('background').textContent=account?.background?'暂停后台同步':'开启后台同步';
+  $('background').disabled=backgroundBusy;
   $('pause').hidden=!active;
   $('check').textContent=active?'立即重试':'核对云端账号';
   const rows=sync.conflicts();
+  if(account?.twoWay){
+    const root=$('conflicts');
+    root.replaceChildren();
+    for(const {key,item,cloud:other} of rows){
+      tag(root,'strong',(item.day||item.title||new Date(item.stamp).toLocaleString())+' · 两端内容不同');
+      for(const [side,name,data] of [['local','本机',item],['cloud','云端',other]]){
+        tag(root,'p',name+' · '+describe(data));
+        button(root,'采用'+name,async()=>{
+          if(!confirm('采用'+name+'这一版同步到两端？另一版的修改将被替换。'))return;
+          try{
+            await sync.resolve(key,side,other);
+            window.dispatchEvent(new Event('replica-updated'));
+            await transfer();
+          }catch{syncView('内容已变更，请重新同步后再选择。')}
+        });
+      }
+    }
+    return;
+  }
   $('conflicts').textContent=rows.length?'内容不一致或无法写入，已保留两端数据。请在云端核对以下条目。'+
     rows.slice(0,4).map(({item})=>item.day||item.title||new Date(item.stamp).toLocaleString()).join('、'):'';
+}
+function describe(item){
+  if(item.type==='plan')return [item.title,item.active?'启用':'暂停','周'+item.weekdays.join('、'),
+    item.reminder_enabled?item.reminder_time:'无提醒','打卡 '+item.checks.join('、')].join(' · ');
+  const status=item.trash?'回收站':'已保存';
+  if(!item.entry)return status+' · '+item.ticks/10+' 秒';
+  const e=item.entry;
+  return [status,'睡眠 '+(e.sleep_minutes??'—')+' 分钟','活动 '+(e.activity_minutes??'—')+' 分钟',
+    e.mood,...e.symptom_tags,e.note].filter(Boolean).join(' · ');
 }
 function schedule(){
   clearTimeout(retry);
@@ -118,14 +152,62 @@ function schedule(){
 const feedback=status=>status===507?'无法保存同步进度，请检查手机可用空间后重试。':
   status===401?'请登录原云端账号，返回后重试。':
   status===403?'账号或生活档案已切换，已停止上传。请登录原账号。':
+  status===409?'记录版本已变化，将重新核对两端。':
+  status===422?'部分记录未通过校验，请核对日期和记录内容。其他记录仍会同步。':
   status===404?'云端服务尚未升级，记录保留在手机。':'暂时无法连接，记录已保留，联网后自动重试。';
+async function stage(){
+  if(!vault.state.sync?.background||backgroundBusy)return;
+  try{await cloud({...sync.background(),action:'stage'});stageFailed=false}
+  catch{stageFailed=true}
+}
+function scope(){
+  const {owner,profile,slot}=vault.state.sync;
+  return {owner,profile,slot};
+}
+async function background(enable){
+  if(backgroundBusy)return false;
+  backgroundBusy=true;syncView();
+  try{
+    if(!enable)await cloud({...scope(),action:'cancel'});
+    await vault.change(s=>{s.sync.background=enable},false);
+    needInbox=false;
+    if(enable)await cloud({...sync.background(),action:'background'});
+    stageFailed=false;
+    return true;
+  }catch{
+    if(enable){
+      await cloud({...scope(),action:'cancel'}).catch(()=>{});
+      await vault.change(s=>{s.sync.background=false},false);
+    }
+    stageFailed=true;
+    return false;
+  }finally{backgroundBusy=false;syncView()}
+}
+$('background').onclick=async()=>{
+  const on=vault.state.sync.background;
+  if(!on&&!confirm('授权安卓在应用关闭后同步当前档案的加密副本？可随时在这里暂停。'))return;
+  if(await background(!on))schedule();
+};
 async function transfer(){
   clearTimeout(retry);
-  if(!sync||!vault.state.sync?.active)return;
-  if(sync.pending()===sync.conflicts().length){syncView();return}
-  syncView('正在补传…');
+  if(!sync||!vault.state.sync?.active||document.hidden)return;
+  const two=vault.state.sync.twoWay;
+  if(!two&&sync.pending()===sync.conflicts().length){syncView();return}
+  syncView(two?'正在双向同步…':'正在补传…');
+  if(needInbox&&port){
+    needInbox=false;
+    try{
+      const {cache}=await cloud({...scope(),action:'inbox'});
+      if(cache)await sync.flush(cache);
+    }catch(e){
+      if(e.status===410)await vault.change(s=>{s.sync.background=false},false);
+      stageFailed=true;
+    }
+  }
   const status=await sync.flush();
+  if(!status&&two)await stage();
   syncView(status?feedback(status):'');
+  if(!status&&two&&vault.state.sync.active)retry=setTimeout(transfer,30000);
   if(!status&&sync.pending()>sync.conflicts().length)schedule();
   if(status&&vault.state.sync?.active){
     clearTimeout(retry);
@@ -133,7 +215,12 @@ async function transfer(){
   }
 }
 window.addEventListener('online',schedule);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden){
+    needInbox=!!vault?.state.sync?.background;
+    schedule();
+  }
+});
 $('sync').onclick=()=>{drawer.close();syncView();$('panel').showModal()};
 $('dismiss').onclick=()=>$('panel').close();
 $('panel').onclose=()=>{verified=null;$('approve').hidden=true};
@@ -141,8 +228,9 @@ $('sign-in').onclick=()=>{
   verified=null;$('approve').hidden=true;
   port?.postMessage(JSON.stringify({id:++sequence,action:'login'}));
 };
-$('check').onclick=async()=>{
-  if(vault.state.sync?.active)return transfer();
+$('check').onclick=()=>vault.state.sync?.active?transfer():verify();
+$('upgrade').onclick=verify;
+async function verify(){
   $('check').disabled=true;$('approve').hidden=true;syncView('正在核对云端登录…');
   try{
     verified=await cloud({action:'account'});
@@ -150,16 +238,23 @@ $('check').onclick=async()=>{
     const prior=vault.state.sync;
     if(prior&&(prior.owner!==verified.owner||prior.profile!==verified.profile))return syncView(feedback(403));
     syncView('本机「'+$('profile').textContent+'」将绑定云端「'+verified.username+'」。仅限本人，绑定后不可换绑到他人。');
-    $('approve').textContent='确认同步至 '+verified.username;
+    $('approve').textContent='确认双向同步 · '+verified.username;
     $('approve').hidden=false;
   }catch(e){syncView(feedback(e.status))}
   finally{$('check').disabled=false}
 };
 $('approve').onclick=async()=>{
   $('approve').hidden=true;
-  await sync.enable(verified);syncView();await transfer();
+  const account=verified;verified=null;
+  if(!account)return;
+  if(vault.state.sync?.active)await sync.pause();
+  const next=phoneReplica(vault,cloud);
+  await next.enable(account);sync=next;syncView();await transfer();
 };
-$('pause').onclick=async()=>{await sync.pause();syncView()};
+$('pause').onclick=async()=>{
+  if(backgroundBusy||vault.state.sync.background&&!await background(false))return;
+  await sync.pause();clearTimeout(retry);syncView();
+};
 $('unlock').onsubmit=async e=>{
   e.preventDefault();
   const name=$('name').value.trim(),create=e.submitter===$('create');
@@ -168,8 +263,9 @@ $('unlock').onsubmit=async e=>{
   try{
     catalog=await asset('index');
     vault=await unlock(profileStorage(),name,$('password').value,create);
-    sync=phoneSync(vault,cloud);
-    vault.onChange(schedule);
+    sync=vault.state.sync?.twoWay?phoneReplica(vault,cloud):phoneSync(vault,cloud);
+    needInbox=!!vault.state.sync?.background;
+    vault.onChange(async()=>{schedule();await stage()});
     syncView();schedule();
     $('password').value='';
     $('profile').textContent=name;
@@ -184,7 +280,7 @@ $('unlock').onsubmit=async e=>{
           state.drafts??={};
           if(value)state.drafts[day]=value;
           else delete state.drafts[day];
-        });
+        },false);
         return null;
       }
     };
@@ -221,13 +317,23 @@ function home(day){
   $('reset').hidden=!date;
   list($('records'),vault.state.records.filter(r=>!r.trash&&(!date||r.day===date)));
 }
+window.addEventListener('replica-updated',()=>{
+  if(!run&&tab==='home'&&!drawer.open)home(selectedDay);
+});
 function trash(){
   detail('回收站');
   list(tag(screen,'div'),vault.state.records.filter(r=>r.trash),true);
 }
 async function modify(item,mode){
   await vault.change(s=>{
-    if(mode==='erase')s.records=s.records.filter(r=>r.id!==item.id);
+    if(mode==='erase'){
+      const key='ecg:'+ECGReplica.id(item.id);
+      if(!s.records.find(r=>r.id===item.id)?.trash)throw Error('记录已恢复');
+      const row=s.sync?.mirror?.[key];
+      (s.removed??={})[key]=row?.revision&&!row.base?.trash?{base:row.revision}:true;
+      if(s.sync?.mirror)delete s.sync.mirror[key];
+      s.records=s.records.filter(r=>r.id!==item.id);
+    }
     else s.records.find(r=>r.id===item.id).trash=mode==='trash';
   });
   if(mode==='erase')trash();else home();
@@ -236,7 +342,7 @@ function restore(item){
   detail('已删除的模拟记录',trash);
   tag(screen,'p',new Date(item.stamp).toLocaleString()+' · '+item.ticks/10+' 秒');
   button(screen,'恢复记录',()=>modify(item,'restore'),'primary');
-  button(screen,'永久删除',()=>{if(confirm('永久删除这条记录？此操作无法撤销。'))modify(item,'erase')},'link');
+  button(screen,'永久删除',()=>{if(confirm('仅永久删除本机副本？不会永久删除其他设备上的记录。'))modify(item,'erase')},'link');
 }
 function trends(){
   detail('模拟趋势');
@@ -431,7 +537,7 @@ function discover(){
         if(writingNote)return;
         writingNote=true;
         try{
-          await vault.change(change);
+          await vault.change(change,false);
           if(noteDraft===savedDraft)noteDraft='';
           $('notice').textContent='';
         }catch{
@@ -503,3 +609,5 @@ window.ecgLinkedBack=()=>{
   if(tab==='weekly-report')void openLife('/journal');else (current||home)();
   return true;
 };
+$('boot').hidden=true;
+$('login').disabled=$('create').disabled=false;

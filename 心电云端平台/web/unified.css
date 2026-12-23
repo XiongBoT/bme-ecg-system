@@ -311,6 +311,8 @@
 
 .sync-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:#e1f3ee;color:#12584f;font-size:14px;margin:0 0 12px;border-radius:12px}
 .sync-banner button{flex:none}
+.sync-banner,.sync-options{flex-wrap:wrap}
+.sync-options{display:flex;gap:6px;max-height:12rem;overflow:auto}
 @media(min-width:721px){.unified>.sync-banner{margin-inline:calc(var(--workspace-nav-width,164px) + 22px) 22px}}
 @media(max-width:720px){.unified>.sync-banner{margin-inline:12px}}
 @media print{.unified>.sync-banner{display:none}}
