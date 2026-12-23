@@ -1,8 +1,54 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-23 整合与交付 1.1.20 · #111
+
+在独立工作区 `work/integrate-120` 将 `e0cc319` 合到 `42d1727`，保留两边的文档。修复与随包指南的程序提交为 `d5da40b`。临时脚本、测试档案、日志和安装包留在仓库之外或忽略目录，交付摘要见[版本与交付状态](../../docs/版本与交付状态.md#版本对照)。
+
+### 安卓登录回归
+
+在只读 Android 15 模拟器复测 1.1.19。云端进入后台、从启动入口返回再选单机，有一次只显示顶栏。冷启动单机能创建档案。代码中云端暂停时调用的 [WebView.pauseTimers](https://developer.android.com/reference/android/webkit/WebView#pauseTimers()) 会影响同进程其他页面。新单机页面可能在恢复回调之后才创建。改用各自的页面生命周期，并在脚本尚未就绪时禁用提交、保留本机重试链接。
+
+| 检查及命令 | 退出码和结果 |
+| --- | --- |
+| `python -B -X utf8 -m unittest discover -s 心电云端平台/tests -p test_android_package.py -v` | 修复前 1，两项新增检查失败。修复后 0，11 项通过 |
+| `adb -s emulator-5598 install -r ecg-linked.apk` 与界面脚本 | 旧包切换测试 1，冷启动创建 0。新版同签名覆盖 0，路径复测 0。原模拟报告仍为 17.1 秒、76.6 次/分。连续返回后新建以及再次解锁 0，未自动开启后台 |
+| `node work/boot.cjs work/app`、`node work/plan.cjs work/app`、`node work/full.cjs work/app` | 均 0。使用最终 APK 资源，阻断存储模块后可重新加载，错误密码被拒绝。核对计划、日记回收站、周报、3 分钟常规与 5 分钟平直干扰、记录恢复及档案隔离 |
+
+### 回归与交付检查
+
+在对应模块或工作区根目录运行。所有跨端写入均使用临时账号和隔离服务。未调用收费 AI。
+
+| 检查及命令 | 退出码和结果 |
+| --- | --- |
+| 心电平台 `python -B tools/run_checks.py --suite cloud` | 首轮 1，测试环境缺少时区库，3 项失败、2 项错误。将 `PYTHONTZPATH` 指向成品自带的 tzdata 目录后，`python -B -m unittest discover -s tests -p 'test_heartlife*.py' -v` 退出 0，30 项通过。全量复跑 0，330 项中 322 通过、8 项可选研究依赖跳过。 |
+| 终端软件 `python -B tools/run_checks.py --suite pi` | 首轮 1，缺少 Pillow、reportlab 和 pyserial。使用本机已有依赖复跑 0，382 项中 378 项通过。包含跳过条件的 98 项再次核对，跳过的 4 项为 Linux 调度、硬链接及符号链接限制 |
+| 研究环境 `python -B -X utf8 -m unittest discover -s tests -p '*benchmark*.py' -v` | 0，26 项通过，单独覆盖可选依赖用例 |
+| `python -B tools/run_checks.py --suite web` | 0，259 项通过 |
+| 心伴后端 `python -B -m pytest -q --tb=short` | 0，140 项通过，保留依赖弃用提示 |
+| 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1` | Node 26 首轮 1，4 项受全局存储对象影响。设置 `NODE_OPTIONS=--no-experimental-webstorage` 后 0，69 项通过 |
+| `node node_modules/vue-tsc/bin/vue-tsc.js -b`、`node node_modules/vite/bin/vite.js build` | 均 0。分别按根路径和 `/heartlife/` 构建，保留分包体积提示 |
+| `python -B work/suite.py` | 首轮 1，Edge 启动关闭。完成前端构建并在回环测试环境重跑 0，11 项通过 |
+| `python -B -m course.package_windows ../work/心电健康助手-Windows --heartlife-env ../../dec26/work/hl-env --public-ecg`、`python -B work/releasewin.py`、`心电健康助手.exe --check` | 均 0。按最终随包文档重封装，解压后隔离自检，版本 1.1.20 |
+| `python -B 心电云端平台/android/build.py --sdk … --jdk … --build-root … --linked --phone --companion --signing-dir …` | 0。沿用原签名，版本代码 23，v2 和 v3 通过。新旧 27 份单机数据文件逐个相同 |
+| `python -B tools/package_system_release.py --personal --output work/cloud`、`tools/rehearse_cloud.py` 的 `unpack` | 均 0，核验 257 项清单与 24 段公开回放 |
+| `python -B work/retry.py`、`python -B work/bundle.py` | Windows 运行环境 0。云端包首轮 1，缺少心伴依赖。设置 `HEARTLIFE_PYTHON` 后 0。双窗验证本人确认、模拟报告、日记修改、计划与打卡、移入及恢复 |
+| `node work/pair.cjs` | 0。Windows 独立运行环境与 APK 页面仅经回环联测，核对两端波形、报告、日记草稿冲突及重新加载，覆盖 320 和 375 像素布局 |
+| `python -B work/compat.py` | 0。1.1.19 桌面客户端与新版服务验证补传、丢失回执后重启换端口、冲突保留、周报和发现页 |
+| `python -B work/audit3.py` | 首两次 1，分别命中 SQLite 运行库和密钥格式解析代码。与本机依赖逐字节核对后 0。校验档案文件、密钥、指定来源、内容和 SHA-256 |
+| `python -B tools/sync_docs.py --write`、`--check`、`python -B tools/check_docs.py`、`python -B tools/check_repository.py`、`git diff --check` | 均 0 |
+| `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` | 0，38 项通过，Windows 无符号链接权限跳过 1 项 |
+
+### 云端记录
+
+北京时间 2026-12-23 10:59，程序包 `d5da40b` 完成切换。服务端 `sha256sum --check` 核验程序清单和两次备份，退出 0，在线备份 1650 个文件，停服备份 1639 个文件。迁移副本升级、回退和再次升级检查退出 0。核验无活动测量和未完上传后执行切换，退出 0。两套数据库完整性、既有用户与主要记录数量一致，心伴迁移至 `0004_recycled_journals`。外部 HTTPS 健康、账号保护、统一登录开关、首页和两份脚本摘要核对退出 0。两个同步接口对未登录空请求均返回 401。上线后在模拟器打开云端登录页再回单机，旧档案解锁通过。未在生产环境制造故障或写入测试记录。双重备份复核后，撤销了本次临时部署授权。详见[部署与回退](../../docs/统一部署.md#1120-发布和回退)。
+
+### 既有真机反馈范围
+
+1.1.19 在 vivo X300 完成云端同账号登录、双端波形与提前结束、报告核对、日记断网草稿与互跳、计划暂停恢复、周报和发现页。切换后本机解锁曾无响应，强停后从单机入口恢复，离线报告可再次解锁查看，补传只出现一条。电脑扫码联测中手机能提前结束平直干扰，两端报告一致。跳过局域网主动断线。1.1.20 按用户要求不追加实体手机测试，未验证厂商节电策略和真实采集硬件。
+
 ## 2026-12-23 双向同步与后台任务 · 独立候选版 1.1.20
 
-独立工作区 `work/sync-120`，基于 `c94405c`，分支 `codex/twoway-sync-120`。使用合成账号、隔离数据库和本机 HTTPS。云端身份与生活档案逐次校验。原补传授权保持单向，升级双向和开启后台分别确认。未接触实物、现有账号数据库或生产服务器。接口见[双向同步约定](../../docs/接口约定.md#1120-双向同步接口独立候选版)。
+独立工作区 `work/sync-120`，基于 `c94405c`，分支 `codex/twoway-sync-120`。使用合成账号、隔离数据库和本机 HTTPS。云端身份与生活档案逐次校验。原补传授权保持单向，升级双向和开启后台分别确认。未接触实物、现有账号数据库或生产服务器。接口见[双向同步约定](../../docs/接口约定.md#1120-双向同步接口)。
 
 ### 开发与回归证据
 
