@@ -148,12 +148,12 @@ export const api = {
   ) => apiRequest<T>(path, { method: 'GET', params }),
   post: <T = unknown>(path: string, body?: unknown) =>
     apiRequest<T>(path, { method: 'POST', body }),
-  put: <T = unknown>(path: string, body?: unknown) =>
-    apiRequest<T>(path, { method: 'PUT', body }),
-  patch: <T = unknown>(path: string, body?: unknown) =>
-    apiRequest<T>(path, { method: 'PATCH', body }),
-  delete: <T = unknown>(path: string, body?: unknown) =>
-    apiRequest<T>(path, { method: 'DELETE', body }),
+  put: <T = unknown>(path: string, body?: unknown, revision?: string) =>
+    apiRequest<T>(path, { method: 'PUT', body, headers: revision ? {'If-Match': revision} : undefined }),
+  patch: <T = unknown>(path: string, body?: unknown, revision?: string) =>
+    apiRequest<T>(path, { method: 'PATCH', body, headers: revision ? {'If-Match': revision} : undefined }),
+  delete: <T = unknown>(path: string, body?: unknown, revision?: string) =>
+    apiRequest<T>(path, { method: 'DELETE', body, headers: revision ? {'If-Match': revision} : undefined }),
 }
 
 export async function toggleBookmarkApi(

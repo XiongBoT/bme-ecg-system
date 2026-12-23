@@ -55,11 +55,12 @@ export async function unlock(disk,name,password,create=false){
     const pending=queue.then(async()=>{
       const next=JSON.parse(JSON.stringify(state));
       const result=fn(next);
+      if(notify&&next.sync?.twoWay)next.sync.generation=(next.sync.generation||0)+1;
       const iv=random(12);
       const data=await subtle.encrypt(params(iv),key,bytes.encode(JSON.stringify(next)));
       await disk.setItem(slot,JSON.stringify({salt:base64(salt),iv:base64(iv),data:base64(data)}));
       state=next;
-      if(notify&&changed)changed();
+      if(notify&&changed)await changed();
       return result;
     });
     queue=pending.catch(()=>{});
@@ -166,6 +167,237 @@ export function phoneSync(vault,send){
   return {enable,pause,flush,conflicts,pending:()=>pending().length};
 }
 
+// A private, per-profile mirror. The merge ancestor and in-flight versions
+// stay inside the same authenticated vault as the entries.
+function replicaItems(state,R){
+  const result=[];
+  for(const r of state.records){
+    if(!['sim','flat'].includes(r.kind))continue;
+    const {kind,stamp,ticks,planned,fingerprint}=r;
+    result.push({type:'ecg',id:R.id(r.id),kind,stamp,ticks,planned,fingerprint,
+      interrupted:!!r.interrupted,trash:!!r.trash});
+  }
+  for(const [trash,table] of [[false,state.journals],[true,state.journalBin||{}]]){
+    for(const [day,e] of Object.entries(table)){
+      const {sleep_minutes=null,activity_minutes=null,mood=null,symptom_tags=[],note=null}=e;
+      result.push({type:'journal',day,trash,entry:{sleep_minutes,activity_minutes,mood,symptom_tags,note}});
+    }
+  }
+  for(const p of state.plans){
+    const {title,template_key=null,reminder_enabled=false,reminder_time=null,active,weekdays,history,checks}=p;
+    const item={type:'plan',id:R.id(p.id),title,template_key,reminder_enabled,reminder_time,active,
+      weekdays:[...weekdays].sort(),history,checks:[...checks].sort()};
+    if(p.start_date)item.start_date=p.start_date;
+    if(p.end_date)item.end_date=p.end_date;
+    result.push(item);
+  }
+  return result;
+}
+
+function installReplica(state,item,localId,rate,R){
+  if(item.type==='journal'){
+    state.journalBin??={};
+    const day=item.day;
+    delete state.journals[day];
+    delete state.journalBin[day];
+    (item.trash?state.journalBin:state.journals)[day]={...item.entry,local_date:day,recorded:true,revision:crypto.randomUUID()};
+    return;
+  }
+  const list=item.type==='ecg'?state.records:state.plans;
+  const index=list.findIndex(p=>R.id(p.id)===(localId||item.id));
+  const value={...item,id:list[index]?.id||item.id,revision:crypto.randomUUID()};
+  if(item.type==='ecg'){
+    value.rate=rate??list[index]?.rate??null;
+    value.day=list[index]?.day||dateOf(new Date(item.stamp));
+  }else{
+    value.weekday_mask=item.weekdays.reduce((mask,d)=>mask|(1<<(d-1)),0);
+  }
+  if(index===-1)list.push(value);else list[index]=value;
+  if(item.type==='ecg')list.sort((a,b)=>b.stamp-a.stamp);
+}
+
+export function phoneReplica(vault,send,R=globalThis.ECGReplica){
+  let running,epoch=0;
+  const binding=()=>vault.state.sync;
+  const entries=()=>replicaItems(vault.state,R);
+  const keyFor=(x,b)=>x.type==='plan'?'plan:'+(b.aliases?.[x.id]||x.id):R.key(x);
+  const normalized=(item,b)=>item.type==='plan'?{...item,id:b.aliases?.[item.id]||item.id}:item;
+  function queue(){
+    const b=binding();
+    if(!b?.twoWay)return [];
+    return entries().flatMap(local=>{
+      const item=normalized(local,b),key=R.key(item),prior=b.mirror[key];
+      if(prior?.conflict||prior?.purged||R.equal(item,prior?.base)&&!prior?.attempt)return [];
+      return [R.write(item,prior?.revision)];
+    });
+  }
+  function conflicts(){
+    return Object.entries(binding()?.mirror||{}).filter(([,p])=>p.conflict)
+      .map(([key,p])=>({key,item:p.conflict.local,cloud:p.conflict.remote}));
+  }
+  async function enable({owner,profile,username}){
+    if(!owner||!profile)throw R.failure(403);
+    ++epoch;
+    await vault.change(s=>{
+      const prior=s.sync;
+      if(prior&&(prior.owner!==owner||prior.profile!==profile))throw R.failure(403);
+      s.sync={owner,profile,username,active:true,twoWay:true,aliases:prior?.aliases||{},
+        generation:prior?.generation||0,
+        mirror:prior?.mirror||{},background:false,slot:prior?.slot||crypto.randomUUID()};
+    });
+  }
+  async function pause(){
+    ++epoch;
+    await vault.change(s=>{s.sync.active=false;s.sync.background=false});
+  }
+  async function resolve(key,choice,shown){
+    await vault.change(s=>{
+      const saved=s.sync.mirror[key],pair=saved?.conflict;
+      if(!pair||!['cloud','local'].includes(choice)||shown&&!R.equal(shown,pair.remote))throw R.failure(409);
+      const local=replicaItems(s,R).find(item=>keyFor(item,s.sync)===key);
+      if(!local||!R.equal(normalized(local,s.sync),pair.local))throw R.failure(409);
+      if(choice==='cloud')installReplica(s,pair.remote,local.id,pair.rate,R);
+      s.sync.mirror[key]={base:pair.remote,revision:pair.revision};
+    });
+  }
+  function background(){
+    const b=binding();
+    return {owner:b.owner,profile:b.profile,slot:b.slot,known:vault.state.plans.map(p=>R.id(p.id)),
+      changes:queue(),generation:b.generation||0};
+  }
+  async function drain(cached){
+    const b=binding(),token=epoch;
+    if(!b?.active||!b.twoWay)return;
+    const valid=()=>token===epoch&&binding()?.active&&binding()?.slot===b.slot;
+    const remote=async data=>{
+      if(!valid())throw R.failure(403);
+      const reply=await send({action:'replica',owner:b.owner,profile:b.profile,...data});
+      if(!valid())throw R.failure(403);
+      return reply;
+    };
+    try{
+      if(cached&&(cached.owner!==b.owner||cached.profile!==b.profile||cached.slot!==b.slot||
+          cached.generation!==(b.generation||0)))return;
+      const snapshot=cached||await R.snapshot(remote,b,vault.state.plans.map(p=>R.id(p.id)));
+      if(!valid())return;
+      const versions={...binding().mirror};
+      for(const saved of cached?.confirmed||[]){
+        if(saved?.item&&saved.revision)versions[R.key(saved.item)]={base:saved.item,revision:saved.revision};
+      }
+      const aliases={...b.aliases,...snapshot.aliases};
+      let failed;
+      const cloud=snapshot.rows.filter(r=>!vault.state.removed?.[R.key(r.item)]);
+      const seen=new Map(snapshot.rows.map(row=>[R.key(row.item),row]));
+      // A phone-only erase retains just the version of an outstanding soft delete.
+      // Never repeat it after a later restore, or recreate an erased local record.
+      if(!cached)for(const [key,mark] of Object.entries(vault.state.removed||{})){
+        if(!mark.base||!key.startsWith('ecg:'))continue;
+        const current=seen.get(key);
+        if(current&&current.revision===mark.base&&!current.item.trash){
+          try{await remote(R.write({...current.item,trash:true},mark.base))}
+          catch(e){
+            if(e.status!==409&&e.status!==422)throw e;
+            failed=e.status;
+            continue;
+          }
+        }
+        await vault.change(s=>{if(valid())s.removed[key]=true},false);
+      }
+      if(!valid())return;
+      const availabilityChanges=Object.keys(versions).filter(key=>{
+        const missing=!seen.has(key);
+        return versions[key].base&&Boolean(versions[key].purged)!==missing;
+      });
+      const changes=R.compare(entries().map(item=>({item})),cloud,versions,aliases);
+      let updated=false;
+      const writes=[];
+      // Plan both directions, then commit the new base and local pulls atomically.
+      if(changes.length||availabilityChanges.length||cached?.confirmed?.length||!R.equal(aliases,b.aliases||{}))await vault.change(s=>{
+        if(!valid())return;
+        if(cached&&s.sync.generation!==cached.generation)return;
+        for(const saved of cached?.confirmed||[]){
+          const key=R.key(saved.item);
+          if(!s.removed?.[key])s.sync.mirror[key]=versions[key];
+        }
+        s.sync.aliases=aliases;
+        for(const key of availabilityChanges){
+          const old=s.sync.mirror[key];
+          if(old){
+            old.purged=!seen.has(key);
+            if(old.purged)delete old.conflict;
+          }
+        }
+        const local=new Map(replicaItems(s,R).map(x=>[keyFor(x,s.sync),normalized(x,s.sync)]));
+        for(const row of changes){
+          const {key,left,right,value,leftId}=row;
+          if(!R.equal(left?.item,local.get(key))||s.removed?.[key])continue;
+          const old=s.sync.mirror[key]||{};
+          if(row.conflict){
+            old.conflict={local:left.item,remote:right.item,revision:right.revision,rate:right.rate};
+            s.sync.mirror[key]=old;
+          }else if(!R.equal(right?.item,value)){
+            if(cached)continue;
+            s.sync.mirror[key]={...old,attempt:value,source:left.item,conflict:null};
+            writes.push(row);
+          }else{
+            if(!R.equal(left?.item,value)){
+              installReplica(s,value,leftId,right.rate,R);
+              updated=true;
+            }
+            s.sync.mirror[key]={base:value,revision:right.revision};
+          }
+        }
+      },false);
+      if(updated&&valid()&&typeof window!=='undefined'){
+        window.dispatchEvent(new Event('replica-updated'));
+        updated=false;
+      }
+      for(const {key,left,right,value,leftId} of writes){
+        if(!valid())return;
+        const latest=()=>entries().find(x=>keyFor(x,binding())===key);
+        const saved=latest();
+        if(!saved||!R.equal(normalized(saved,binding()),left.item))continue;
+        let reply;
+        try{reply=await remote(R.write(value,right?.revision))}
+        catch(e){
+          if(e.status!==409&&e.status!==422)throw e;
+          failed=e.status;
+          continue;
+        }
+        if(!reply?.revision)throw R.failure(502);
+        await vault.change(s=>{
+          if(!valid())return;
+          const local=replicaItems(s,R).find(x=>keyFor(x,s.sync)===key);
+          if(!local||s.removed?.[key])return;
+          const current=normalized(local,s.sync);
+          const merged=R.merge(left.item,current,value);
+          if(!merged){
+            s.sync.mirror[key]={base:left.item,revision:reply.revision,conflict:{
+              local:current,remote:value,revision:reply.revision,rate:reply.rate}};
+            return;
+          }
+          if(!R.equal(current,merged)){
+            installReplica(s,merged,leftId,reply.rate,R);
+            updated=true;
+          }
+          s.sync.mirror[key]={base:value,revision:reply.revision};
+        },false);
+      }
+      if(valid()&&!cached&&!failed)await vault.change(s=>{
+        if(valid()){s.sync.last=Date.now();s.sync.generation=(s.sync.generation||0)+1}
+      },false);
+      if(updated&&valid()&&typeof window!=='undefined')window.dispatchEvent(new Event('replica-updated'));
+      return failed;
+    }catch(e){return e.status||503}
+  }
+  function flush(cached){
+    if(!running)running=drain(cached).finally(()=>{running=null});
+    return running;
+  }
+  const pending=()=>queue().length+conflicts().length+Object.values(vault.state.removed||{}).filter(x=>x.base).length;
+  return {enable,pause,resolve,flush,conflicts,background,pending};
+}
+
 export function formatRate(rate){
   return Number.isFinite(rate)?rate.toFixed(1)+' 次/分':'—';
 }
@@ -200,6 +432,7 @@ function validDay(day){
   return Number.isFinite(value.getTime())&&value.toISOString().slice(0,10)===day;
 }
 function due(p,day){
+  if(day<p.start_date||day>p.end_date)return false;
   const weekday=new Date(day+'T12:00:00').getDay()||7;
   const schedule=p.history.filter(h=>h.since<=day).pop();
   return !!(schedule?.mask & (1<<(weekday-1)));
@@ -301,15 +534,37 @@ export function lifeRequest(vault,name,origin=location.origin){
     }
     if(key==='me/today')return reply({date:today,items:state.plans.filter(p=>due(p,today))
       .map(p=>({...p,streak:streak(p,today),plan_id:p.id,completed:p.checks.includes(today),today_completed:p.checks.includes(today)}))});
+    if(key==='me/journal-bin')return reply({days:Object.keys(state.journalBin||{}).sort().reverse()});
     if(section==='journals'){
+      const guard=s=>{
+        const expected=new Headers(init.headers).get('If-Match');
+        if(expected&&s.journalBin?.[id])
+          throw reply({error:{message:'当天日记仍在回收站，请先恢复再编辑'}},409);
+        if(expected&&expected!==(s.journals[id]?.revision||'empty'))
+          throw reply({error:{message:'日记已更新，请保留草稿并刷新后核对'}},409);
+      };
+      if(method==='POST'&&action==='restore')return write(s=>{
+        if(!s.journalBin?.[id]||s.journals[id])throw reply({error:{message:'回收站已变更，请刷新'}},409);
+        s.journals[id]={...s.journalBin[id],revision:crypto.randomUUID()};
+        delete s.journalBin[id];
+        return s.journals[id];
+      });
       if(!id)return reply({items:Object.values(state.journals).filter(e=>e.local_date>=params.get('from')&&e.local_date<=params.get('to'))});
       if(!/^\d{4}-\d\d-\d\d$/.test(id))return reply({},400);
       if(method==='PUT'){
         const message=journalError(id,today,body);
         if(message)return reply({error:{message}},422);
-        return write(s=>s.journals[id]={...body,local_date:id,recorded:true});
+        return write(s=>{
+          guard(s);
+          if(s.journalBin)delete s.journalBin[id];
+          return s.journals[id]={...body,local_date:id,recorded:true,revision:crypto.randomUUID()};
+        });
       }
-      if(method==='DELETE')return write(s=>{delete s.journals[id]});
+      if(method==='DELETE')return write(s=>{
+        guard(s);
+        if(s.journals[id])(s.journalBin??={})[id]=s.journals[id];
+        delete s.journals[id];
+      });
       return reply(state.journals[id]||{recorded:false});
     }
     if(section==='plans'){
@@ -327,6 +582,9 @@ export function lifeRequest(vault,name,origin=location.origin){
           p.checks=p.checks.filter(d=>d!==day);
           if(method==='PUT')p.checks.push(day);
         }else{
+          const expected=new Headers(init.headers).get('If-Match');
+          if(expected&&expected!==p.revision)throw reply({error:{message:'计划已更新，请刷新后核对'}},409);
+          p.revision=crypto.randomUUID();
           for(const field of ['title','template_key','reminder_time','reminder_enabled','active','weekday_mask'])
             if(field in body)p[field]=body[field];
           if(body.weekdays)p.weekday_mask=body.weekdays.reduce((m,d)=>m|(1<<(d-1)),0);

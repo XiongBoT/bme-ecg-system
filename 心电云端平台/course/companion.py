@@ -37,6 +37,8 @@ def install_phone_routes(app, port, *, cloud=False):
             target += '?' + request.url.query
         headers = {'Host': 'localhost:'+str(port), 'Content-Type':'application/json',
                    'X-CSRF-Token':request.headers.get('x-life-csrf' if desktop else 'x-csrf-token','')}
+        if 'if-match' in request.headers:
+            headers['If-Match'] = request.headers['if-match']
         cookie = 'hl_session'
         prefix = '/api/v1/'
         if desktop:

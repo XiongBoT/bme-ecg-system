@@ -54,7 +54,7 @@ public final class LinkActivity extends Activity {
         title.setTextSize(20);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("用同一云端账号查看心电和生活记录。手机单机可在「我的」开启离线补传。");
+        welcome.setText("用同一云端账号查看心电和生活记录。手机单机可在「我的」开启双向同步，后台同步需单独授权。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
@@ -398,7 +398,10 @@ public final class LinkActivity extends Activity {
                     }
                     pool.execute(()->{
                         String response;
-                        try { response=cloud.exchange(input).put("id",id).toString(); }
+                        try {
+                            org.json.JSONObject local=SyncJob.control(getApplicationContext(),input);
+                            response=(local!=null?local:cloud.exchange(input)).put("id",id).toString();
+                        }
                         catch(Exception e){response="{\"status\":503,\"id\":"+id+"}";}
                         String out=response;
                         runOnUiThread(()->{if(channel==port)port.postMessage(new WebMessage(out));});

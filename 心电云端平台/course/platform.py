@@ -19,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 from protocol import FS, HEADER, ROWS, valid
+from workflow_store import cancel_record_intents
 from .insights import SCOPE, coaching
 from .public_ecg import PUBLIC, replay_options
 from .analysis import BLOCK, CASES, benchmarks, inputs, process, report, source_path, traces
@@ -40,6 +41,47 @@ class OfflineRecord(BaseModel):
 
 class PhoneRecord(OfflineRecord):
     stamp: int = Field(strict=True, ge=946684800000, le=4102444800000)
+
+
+class ReplicaRecord(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    type: Literal['ecg']
+    id: UUID
+    kind: Literal['sim','flat']
+    stamp: int = Field(strict=True, ge=946684800000, le=4102444800000)
+    ticks: int = Field(strict=True, ge=1, le=3000)
+    planned: Literal[600,1800,3000]
+    fingerprint: str = Field(pattern='^[0-9a-f]{64}$')
+    interrupted: bool = False
+    trash: bool = False
+
+
+class ReplicaRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    owner: str
+    item: ReplicaRecord | None = None
+    base: str | None = None
+    after: str = Field(default='', max_length=64)
+
+
+def replica_row(row):
+    meta = json.loads(row['metadata'])
+    saved = meta['studio']
+    # Use milliseconds on every device, even for a desktop ISO timestamp.
+    stamp = round(datetime.fromisoformat(meta['started_utc']).timestamp()*1000)
+    item = dict(type='ecg', id=row['id'][5:], stamp=stamp, trash=row['trashed_at'] is not None,
+                interrupted=saved.get('interrupted', False),
+                **{k: saved[k] for k in ('kind','planned','ticks','fingerprint')})
+    digest = hashlib.sha256(json.dumps(item,sort_keys=True).encode()).hexdigest()
+    return dict(item=item, revision=digest, rate=saved.get('rate'))
+
+
+REPLICA_QUERY = """SELECT s.id,s.metadata,d.trashed_at FROM sessions s
+    LEFT JOIN session_details d ON d.session_id=s.id
+    WHERE s.owner_id=? AND s.complete=1 AND substr(s.id,1,5)='play_' AND length(s.id)=37
+    AND json_extract(s.metadata,'$.source')='demo'
+    AND json_extract(s.metadata,'$.studio.example')=0
+    AND json_extract(s.metadata,'$.studio.kind') IN ('sim','flat')"""
 
 
 class DesktopRecord(OfflineRecord):
@@ -303,6 +345,68 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
                     started=item.started.astimezone(timezone.utc).isoformat(), archived=True,
                     interrupted=item.interrupted)
             return dict(revision=sid)
+
+    @router.post('/replica')
+    def replica(payload:ReplicaRequest):
+        uid = owner()
+        if payload.owner != uid:
+            raise HTTPException(403,'请重新确认账号')
+        item = payload.item
+        if not item:
+            with closing(connect()) as db:
+                rows = db.execute(REPLICA_QUERY+' AND s.id>? ORDER BY s.id LIMIT 101',
+                                  (uid,payload.after)).fetchall()
+                return dict(owner=uid, items=[replica_row(row) for row in rows[:100]],
+                            next=rows[99]['id'] if len(rows)>100 else None)
+        if item.ticks>item.planned or item.stamp>time.time()*1000+300000:
+            raise HTTPException(422,'请核对测量时间')
+        sid = 'play_'+item.id.hex
+        desired = dict(item.model_dump(),id=item.id.hex)
+        with closing(connect()) as db:
+            missing = not db.execute(REPLICA_QUERY+' AND s.id=?',(uid,sid)).fetchone()
+        if missing:
+            if payload.base is not None:
+                raise HTTPException(409,'记录已清理，不能自动重建')
+            data = checked(item.kind,item.ticks)
+            if data['fingerprint']!=item.fingerprint:
+                raise HTTPException(409,'模拟信号版本不一致')
+            summary = report(data,item.ticks)
+        created = []
+        with write_lock, closing(connect()) as db:
+            compute = app.state.analysis_lock() if item.trash else None
+            if compute and not compute.acquire():
+                raise HTTPException(409,'分析中，请稍后再试')
+            try:
+                db.execute('BEGIN IMMEDIATE')
+                row = db.execute(REPLICA_QUERY+' AND s.id=?',(uid,sid)).fetchone()
+                if row:
+                    current = replica_row(row)
+                    if current['item']==desired:
+                        return current
+                    if current['revision']!=payload.base or dict(current['item'],trash=item.trash)!=desired:
+                        raise HTTPException(409,'测量已变化，请核对版本')
+                else:
+                    if not missing or db.execute('SELECT 1 FROM sessions WHERE id=?',(sid,)).fetchone():
+                        raise HTTPException(409,'测量编号不可用')
+                    started = datetime.fromtimestamp(item.stamp/1000,timezone.utc).isoformat()
+                    insert_session(db,chunk_path,now,sid,uid,data,item.planned,summary,created,
+                                   started=started,archived=True,interrupted=item.interrupted)
+                if item.trash:
+                    app.state.check_trash(db,sid)
+                    cancel_record_intents(db,sid)
+                db.execute('UPDATE session_details SET trashed_at=? WHERE session_id=?',
+                           (now() if item.trash else None,sid))
+                result = replica_row(db.execute(REPLICA_QUERY+' AND s.id=?',(uid,sid)).fetchone())
+                db.commit()
+                return result
+            except Exception:
+                db.rollback()
+                for path in created:
+                    path.unlink(missing_ok=True)
+                raise
+            finally:
+                if compute:
+                    compute.release()
 
     @router.post('/phone')
     def phone_record(item:PhoneRecord):

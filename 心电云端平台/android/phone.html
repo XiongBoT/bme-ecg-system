@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/assets/unified.css">
 <link rel="stylesheet" href="/phone/phone.css">
 <script src="/assets/health_core.js"></script>
+<script src="/assets/replica.js"></script>
 <script type="module" src="/phone/phone.js"></script>
 </head>
 <body>
@@ -44,11 +45,14 @@
 <dialog id="panel">
 <h2>云端账号与离线同步</h2>
 <p id="progress" role="status"></p>
-<p>开启后，解锁期间联网自动补传已有和新增的模拟测量、日记、计划与打卡。笔记和公开回放留在本机。两端删除互不影响。</p>
-<p id="conflicts"></p>
+<p>开启双向同步后，联网时自动收发模拟测量和报告、已保存日记、计划与打卡。移入回收站和恢复会同步，永久删除仅影响本机。笔记、草稿和公开回放留在本机。</p>
+<div id="conflicts"></div>
 <button id="sign-in">打开云端工作台登录</button>
 <button class="primary" id="check">核对云端账号</button>
 <button class="primary" id="approve" hidden></button>
+<button id="upgrade" hidden>升级为双向同步</button>
+<button id="background" hidden>开启后台同步</button>
+<p id="background-note" hidden>后台同步默认关闭。开启后，即使关闭应用，安卓也会在登录有效、联网且系统允许时同步本档案的加密副本。下次解锁时合并，随时可暂停。</p>
 <button id="pause" hidden>暂停自动同步</button>
 <button id="dismiss">关闭</button>
 </dialog>

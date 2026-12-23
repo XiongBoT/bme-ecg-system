@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, status
 from sqlalchemy.orm import Session
 
 from app.core.clock import Clock
@@ -50,11 +50,12 @@ def api_list_my_plans(
 def api_patch_my_plan(
     plan_id: str,
     payload: UpdatePlanRequest,
+    if_match: str | None = Header(None),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     clock: Clock = Depends(get_clock),
 ) -> dict:
-    return update_user_plan(db, current_user, plan_id, payload, clock)
+    return update_user_plan(db, current_user, plan_id, payload, clock, if_match)
 
 
 @router.get("/me/today")

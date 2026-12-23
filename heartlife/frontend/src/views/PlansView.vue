@@ -3,7 +3,7 @@ const embedded = !!window.healthShell
 import { dailyChoices } from '../utils/quickPlan'
 import QuickPlan from '../components/QuickPlan.vue'
 const quick = ref<InstanceType<typeof QuickPlan>>()
-import { computed, onMounted, reactive, ref, type Component } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, type Component } from 'vue'
 import {
   CalendarCheck,
   Check,
@@ -224,11 +224,14 @@ async function submitPlanPatch(
   }
 
   try {
-    await api.patch(`/me/plans/${planId}`, buildBody(preferMaskField.value))
+    const revision = plans.value.find(p => p.id === planId)?.revision
+    const url = `/me/plans/${planId}`
+    if (revision) await api.patch(url, buildBody(preferMaskField.value), revision)
+    else await api.patch(url, buildBody(preferMaskField.value))
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 422 && fields.days !== undefined) {
       preferMaskField.value = !preferMaskField.value
-      await api.patch(`/me/plans/${planId}`, buildBody(preferMaskField.value))
+      await api.patch(`/me/plans/${planId}`, buildBody(preferMaskField.value), plans.value.find(p => p.id === planId)?.revision)
     } else {
       throw err
     }
@@ -409,7 +412,12 @@ async function togglePlanActive(plan: PlanItem) {
   }
 }
 
+function syncPlans() {
+  if (!editingPlanId.value && !savingEdit.value && !creating.value) void loadAll()
+}
+onBeforeUnmount(() => window.removeEventListener('replica-updated', syncPlans))
 onMounted(() => {
+  window.addEventListener('replica-updated', syncPlans)
   loadAll()
 })
 </script>

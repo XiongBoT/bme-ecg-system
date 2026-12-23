@@ -35,6 +35,7 @@ export interface PublicUserProfile {
 export type MoodValue = 'very_good' | 'good' | 'neutral' | 'bad' | 'very_bad'
 
 export interface JournalEntry {
+  revision?: string
   id?: string
   date?: string
   local_date?: string
@@ -60,6 +61,7 @@ export interface PlanTemplate {
 }
 
 export interface PlanItem {
+  revision?: string
   id: string
   plan_id?: string
   title: string

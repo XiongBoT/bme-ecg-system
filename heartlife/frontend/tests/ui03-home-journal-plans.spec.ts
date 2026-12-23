@@ -244,7 +244,8 @@ describe('UI-03 Warm Companion Home, Journal & Habit Plans Suite', () => {
     try {
       const router = makeTestRouter('/journal')
       await router.isReady()
-      const read = vi.spyOn(api, 'get').mockResolvedValue({ items: [] })
+      const read = vi.spyOn(api, 'get').mockImplementation(async path =>
+        path === '/me/journals' ? { items: [] } : { recorded: false })
       const save = vi.spyOn(api, 'put').mockResolvedValue({})
       const page = mount(JournalView, { global: { plugins: [router] } })
       await flushPromises()
@@ -266,7 +267,7 @@ describe('UI-03 Warm Companion Home, Journal & Habit Plans Suite', () => {
       expect((page.get('#journal-activity').element as HTMLInputElement).value).toBe('0')
       await page.get('form').trigger('submit')
       await flushPromises()
-      expect(save).toHaveBeenCalledWith('/me/journals/' + today, expect.objectContaining({ activity_minutes: 0 }))
+      expect(save).toHaveBeenCalledWith('/me/journals/' + today, expect.objectContaining({ activity_minutes: 0 }), 'empty')
       page.unmount()
     } finally {
       vi.unstubAllGlobals()

@@ -13,6 +13,35 @@ from server import create_app
 
 
 class PersonalCloudTests(unittest.TestCase):
+    def test_ecg_replica_compare_and_restore(self):
+        from course.analysis import inputs, process
+        app=create_app(self.data)
+        c=self.login(app)
+        uid=c.get('/api/auth/me').json()['user']['id']
+        def sync(**data):
+            return c.post('/api/studio/replica',json={'owner':uid,**data})
+        item=dict(type='ecg', id=uuid4().hex, kind='sim', ticks=80, planned=600,
+                  stamp=1797123456000, fingerprint=process('sim',*inputs('sim'))['fingerprint'])
+        self.assertEqual(sync(owner='another').status_code,403)
+        saved=sync(item=item)
+        self.assertEqual(saved.status_code,200)
+        row,=sync().json()['items']
+        self.assertEqual(row['item']['id'],item['id'])
+        self.assertEqual(sync(item=item).json(),saved.json())
+        self.assertEqual(sync(item={**item,'ticks':70},base=row['revision']).status_code,409)
+        trash={**item,'trash':True}
+        self.assertEqual(sync(item=trash).status_code,409)
+        deleted=sync(item=trash,base=row['revision']).json()
+        self.assertTrue(sync().json()['items'][0]['item']['trash'])
+        self.assertEqual(sync(item=item,base=deleted['revision']).status_code,200)
+        sid='play_'+item['id']
+        self.assertEqual(c.get('/api/studio/record/'+sid).json()['ticks'],80)
+        self.assertTrue(c.post('/api/sessions/'+sid+'/trash').is_success)
+        self.assertTrue(sync().json()['items'][0]['item']['trash'])
+        self.assertTrue(c.post('/api/studio/erase/'+sid,params={'confirm':sid}).is_success)
+        self.assertEqual(sync().json()['items'],[])
+        self.assertNotEqual(sync(item=item).status_code,200)
+
     def test_offline_replay_identity_and_idempotence(self):
         from course.analysis import inputs, process
         app=create_app(self.data)

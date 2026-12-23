@@ -95,6 +95,31 @@ const statusMessage = ref('')
 
 let latestLoadSeq = 0
 let loadedDay = ''
+let revision: string | undefined
+const binDays = ref<string[] | null>(null)
+async function showBin() {
+  try {
+    binDays.value = (await api.get<{days:string[]}>('/me/journal-bin')).days
+  } catch {
+    errorMessage.value = '无法打开日记回收站，请检查服务版本和连接'
+  }
+}
+async function restoreDay(day: string) {
+  if (saving.value || loading.value) return
+  stash()
+  saving.value = true
+  try {
+    await api.post('/me/journals/' + day + '/restore', {})
+    statusMessage.value = '已恢复 ' + day + ' 的记录'
+    await showBin()
+    if (day === selectedDate.value) await loadMonthAndDate(day)
+    else selectedDate.value = day
+  } catch (err) {
+    errorMessage.value = err instanceof ApiClientError ? err.message : '恢复失败，请重新打开回收站'
+  } finally {
+    saving.value = false
+  }
+}
 let baseline = ''
 const drafts = sessionDrafts.get(auth) ?? new Map<string, {base:string, text:string}>()
 if (embedded) sessionDrafts.set(auth, drafts)
@@ -140,11 +165,13 @@ function flushDraft() {
 }
 onMounted(() => {
   if (embedded) window.addEventListener('ecg-journal-resume', resumeJournal)
+  window.addEventListener('replica-updated', resumeJournal)
   window.addEventListener('pagehide', flushDraft)
   document.addEventListener('visibilitychange', flushDraft)
 })
 function resumeJournal() {
   if (saving.value || loading.value || conflict.value) return
+  if (binDays.value) void showBin()
   stash()
   statusMessage.value = ''
   deleteConfirmOpen.value = false
@@ -173,6 +200,7 @@ function discardDraft() {
 }
 onBeforeUnmount(() => {
   window.removeEventListener('ecg-journal-resume', resumeJournal)
+  window.removeEventListener('replica-updated', resumeJournal)
   window.removeEventListener('pagehide', flushDraft)
   document.removeEventListener('visibilitychange', flushDraft)
   stash()
@@ -230,6 +258,7 @@ function parseOptionalMinutes(raw: string, label: string): number | null {
 }
 
 function applyEntryToForm(entry: JournalEntry | null) {
+  revision = !entry || entry.recorded === false ? 'empty' : entry.revision
   if (!entry || entry.recorded === false) {
     currentRecorded.value = false
     sleepInput.value = ''
@@ -400,7 +429,8 @@ async function handleSave() {
     }
     const day = selectedDate.value
     const submitted = snapshot()
-    const saved = await api.put<JournalEntry>(`/me/journals/${day}`, payload)
+    const saved = await api.put<JournalEntry>(`/me/journals/${day}`, payload, revision)
+    if (binDays.value) void showBin()
     if (drafts.get(day)?.text === submitted && loadedDay !== day) { drafts.delete(day); persist(day) }
     if (loadedDay !== day) return
     discardDraft()
@@ -431,7 +461,8 @@ async function confirmDelete() {
   statusMessage.value = ''
   try {
     const day = selectedDate.value
-    await api.delete(`/me/journals/${day}`)
+    await api.delete(`/me/journals/${day}`, undefined, revision)
+    if (binDays.value) void showBin()
     drafts.delete(day)
     persist(day)
     if (loadedDay !== day) return
@@ -808,6 +839,19 @@ onMounted(() => {
     </form>
 
     <!-- Current Month Recorded Entries List -->
+    <section class="hl-card stack-sm">
+      <button type="button" class="btn btn-soft" :aria-expanded="!!binDays"
+              @click="binDays ? binDays = null : showBin()">日记回收站</button>
+      <template v-if="binDays">
+        <p v-if="!binDays.length" class="hl-muted">回收站为空</p>
+        <button v-for="day in binDays" :key="day" class="btn btn-soft" type="button"
+                :disabled="saving || loading || conflict || (!embedded && snapshot() !== baseline)"
+                @click="restoreDay(day)">恢复 {{ day }}</button>
+        <p v-if="binDays.length && snapshot() !== baseline">
+          {{ embedded ? '恢复前会暂存当前草稿。' : '请先保留当前编辑，再恢复其他记录。' }}
+        </p>
+      </template>
+    </section>
     <section class="hl-card stack-sm" aria-label="当月已记录列表">
       <SectionHeader title="当月已保存记录" />
 
@@ -850,7 +894,7 @@ onMounted(() => {
     <ConfirmDialog
       v-model:open="deleteConfirmOpen"
       title="确认删除当日记录"
-      description="删除后该日期将恢复为“尚未记录”状态，请确认是否继续。"
+      description="移入日记回收站后可恢复。开启双向同步时，其他设备也会移入回收站。"
       confirm-label="确认删除"
       cancel-label="保留记录"
       :danger="true"
