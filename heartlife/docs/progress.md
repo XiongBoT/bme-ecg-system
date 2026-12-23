@@ -1,5 +1,19 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-23 工作台文档核对 · #109
+
+以已合并的 `51ff90c` 为基线。核对工作台登录、云端发现、离线补传、旧接口边界和联测版构建参数。更正首页及两张图中仍要求手动关联心伴的说明。此次仅修改文档，在仓库根目录执行以下检查。
+
+| 阶段 | 命令 | 结果 |
+| --- | --- | --- |
+| 首页核对 | `python -B -X utf8 -c "from pathlib import Path; s=Path('README.md').read_text(encoding='utf-8'); assert all(t in s for t in ['1.1.19','云端工作台','扫码连接电脑','手机单机','24 条']) and not any(t in s for t in ['主动绑定和授权','4ac2dcc','另行授权后提交'])"` | 改前退出 1，改后退出 0 |
+| 生成与同步 | `python -B -X utf8 tools/sync_docs.py --write` 和 `python -B -X utf8 tools/sync_docs.py --check` | 均退出 0。更新云端离线 README，3 份生成文档均同步 |
+| 导航与打包清单 | `python -B -X utf8 tools/check_docs.py` 和 `python -B -X utf8 tools/check_repository.py` | 均退出 0。本地链接、锚点、打包清单和仓库检查通过 |
+| 仓库工具 | `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` | 退出 0。Windows、Python 3.12.14 共 39 项，38 通过，1 项因环境不允许创建符号链接而跳过 |
+| 变更核对 | `git diff --check` | 退出 0 |
+
+复核 1.1.19 的 Windows ZIP、联测 APK 和使用说明，三个 SHA-256 均与交付记录一致。原程序验收见下节。本轮未重打安装包、变更服务、调用在线 AI 或开展实物测试。
+
 ## 2026-12-22 统一交付 1.1.19 · #107
 
 确认另一工作区已结束且没有未提交文件。整合分支将工作台 `139ca91` 快进到 `bbf5a59`，完整保留 `1e05c2d` 的补传恢复和 `fd85186` 的发现页连点修复。测试在版本号更新前执行，使用本机隔离环境、合成信号和公开回放。临时脚本位于当前工作区的 work，下列命令按各子项目运行。

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000" role="img" aria-labelledby="title desc">
-  <title id="title">心电采集、云端工作台与心伴授权连接</title>
-  <desc id="desc">AD8232 经 STM32 以 360 Hz 采样，七字节串口帧送至树莓派，保存后上传心电云端。工作台查看本人波形、分析和报告。心伴使用独立账号、会话和数据库，经主动绑定读取本人摘要与私密周报，另行授权后提交测量请求。实际采集仍由 STM32 与树莓派完成。实线为数据流，虚线为测量控制方向；终端轮询领取请求。</desc>
+  <title id="title">心电采集、统一工作台与心伴生活服务</title>
+  <desc id="desc">STM32 以 360 Hz 采样，七字节串口帧送至树莓派，保存后上传云端。工作台用本人会话管理测量、波形和报告，通过单次票据打开生活档案。心伴独立保存日记和计划。实线为数据流，虚线为测量控制方向。</desc>
   <defs>
     <style>
       text { font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif; fill: #203444; text-anchor: middle; }
@@ -47,21 +47,21 @@
 
   <rect class="box" x="710" y="455" width="250" height="430" style="fill:#f5f7ef;stroke:#66815d"/>
   <text class="name" x="835" y="496">心伴 HeartLife</text>
-  <text class="label" x="835" y="531">网页 /heartlife/</text>
+  <text class="label" x="835" y="531">工作台内的生活服务</text>
   <text class="body" x="835" y="581">日记 · 习惯 · 社区</text>
   <path d="M 734 610 H 936" stroke="#b7c6ae"/>
-  <text class="body" x="835" y="650">主动绑定本人账号</text>
-  <text class="label" x="835" y="686">心电摘要 · 私密周报</text>
-  <text class="label" x="835" y="722">测量须另行授权</text>
+  <text class="body" x="835" y="650">一次登录</text>
+  <text class="label" x="835" y="686">按用户 ID 打开档案</text>
+  <text class="label" x="835" y="722">复核工作台会话</text>
   <path d="M 734 753 H 936" stroke="#b7c6ae"/>
-  <text class="label" x="835" y="792">独立账号与会话</text>
-  <text class="label" x="835" y="828">独立数据库</text>
-  <text class="note" x="835" y="864">波形与分析回工作台查看</text>
+  <text class="label" x="835" y="792">独立会话与数据库</text>
+  <text class="label" x="835" y="828">接口按本人身份访问</text>
+  <text class="note" x="835" y="864">不直接读取心电库</text>
 
   <path class="data" d="M 560 520 H 708"/>
-  <text class="label" x="635" y="505">本人摘要</text>
-  <path class="control" d="M 710 590 H 562"/>
-  <text class="label" x="635" y="620">授权测量</text>
+  <text class="label" x="635" y="505">登录票据</text>
+  <path class="data" d="M 710 590 H 562"/>
+  <text class="label" x="635" y="620">会话核验</text>
 
   <path class="data" d="M 160 650 V 763"/>
   <text class="label" x="180" y="696" style="text-anchor:start">本人记录与结果</text>
@@ -76,5 +76,5 @@
   <text class="label" x="224" y="936">数据流</text>
   <path class="control" d="M 350 929 H 410"/>
   <text class="label" x="490" y="936">测量控制</text>
-  <text class="note" x="500" y="978">手机发起请求，STM32 与树莓派实际采集；心伴不直接读取心电数据库。</text>
+  <text class="note" x="500" y="978">实体测量由 STM32 与树莓派完成。课堂演示可在工作台选择模拟设备。</text>
 </svg>
