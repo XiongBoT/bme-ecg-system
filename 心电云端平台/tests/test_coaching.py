@@ -25,6 +25,83 @@ class CoachingTests(unittest.TestCase):
             content = json.dumps(content, ensure_ascii=False)
         self.reply.read.return_value = json.dumps({'choices':[{'message':{'content':content}}]}).encode()
 
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_unmarked_public_prompt_and_rejected_denial(self, config):
+        # NSRDB 16265: a negative mention used to be prompted and then discarded.
+        info = dict(self.info, ticks=3000, quality=298/300, counts=dict(N=464, S=0, V=0),
+                    stats=dict(mean_rate_bpm=96.4, intervals=477, successive_pairs=476,
+                               prr50_percent=600/476), public_source=dict(database='NSRDB', record='16265'))
+        preview = coaching(info, 'public')
+        self.client.assert_not_called()
+        self.respond(dict(self.advice, interpretation='这段记录显示心跳间隔有变化，短时记录无法判断长期情况。'))
+        result = coaching(info, 'public', True, preview['target'])
+        self.assertEqual(result['mode'], 'AI 辅助解读')
+        messages = json.loads(self.client.return_value.request.call_args.args[2])['messages']
+        self.assertEqual(json.loads(messages[1]['content']), preview['metrics'])
+        self.assertEqual(len(preview['metrics']), 10)
+        self.assertNotRegex(messages[0]['content'], '异位|早搏|16265|NSRDB')
+        self.assertIn('心跳间隔', messages[0]['content'])
+        self.respond(dict(self.advice, interpretation='这段记录看不出早搏，短时记录无法判断长期情况。'))
+        rejected = coaching(info, 'public', True, preview['target'])
+        self.assertEqual(rejected['mode'], '本地解读（在线回复未通过校验）')
+        self.assertEqual(rejected['text'], preview['text'])
+        self.assertNotIn('早搏', rejected['text'])
+        self.assertEqual(self.client.return_value.request.call_count, 2)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_only_marked_beats_request_possible_ectopy(self, config):
+        for source, s, v in [('real', 0, 0), ('sim', 0, 0), ('flat', 0, 0), ('real', 1, 0), ('real', 0, 1)]:
+            with self.subTest(source=source, s=s, v=v):
+                info = dict(self.info, counts=dict(N=60, S=s, V=v))
+                preview = coaching(info, source)
+                coaching(info, source, True, preview['target'])
+                prompt = json.loads(self.client.return_value.request.call_args.args[2])['messages'][0]['content']
+                self.assertEqual('可能有早搏' in prompt, bool(s or v))
+                self.assertEqual('模拟' in prompt, source in ('sim', 'flat'))
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_invalid_reply_distinguished_from_network_or_provider_failure(self, config):
+        local = coaching(self.info, 'real')
+        for bad in [b'not json', b'{}', b'{"choices":[]}', b'x'*65537]:
+            self.reply.read.return_value = bad
+            rejected = coaching(self.info, 'real', True, local['target'])
+            self.assertEqual(rejected['mode'], '本地解读（在线回复未通过校验）')
+            self.assertEqual(rejected['text'], local['text'])
+        for status in (401, 402, 429, 503, 200):
+            self.reply.status = status
+            self.reply.read.side_effect = TimeoutError()
+            result = coaching(self.info, 'real', True, local['target'])
+            self.assertEqual(result['mode'], '本地解读（在线服务暂不可用）')
+            self.assertEqual(result['text'], local['text'])
+        self.assertEqual(self.client.return_value.request.call_count, 9)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_measured_numbers_stay_in_the_local_display(self, config):
+        info = dict(self.info, counts=dict(N=464, S=0, V=0), public_source=dict(record='16265'))
+        preview = coaching(info, 'public')
+        self.respond(dict(self.advice, interpretation='心率约为每分钟九十六次，短时记录不能代表长期情况。'))
+        rejected = coaching(info, 'public', True, preview['target'])
+        self.assertEqual(rejected['mode'], '本地解读（在线回复未通过校验）')
+        self.assertEqual(rejected['text'], preview['text'])
+        prompt = json.loads(self.client.return_value.request.call_args.args[2])['messages'][0]['content']
+        self.assertIn('中文数字', prompt)
+        self.client.return_value.request.assert_called_once()
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_factor_instruction_limits_redundant_causal_claims(self, config):
+        # A redundant explanation on MITDB 101 included otherwise blocked
+        # causal language. Keep that check in place even in a negative phrase.
+        info = dict(self.info, counts=dict(N=326, S=0, V=3), public_source=dict(record='101'))
+        preview = coaching(info, 'public')
+        self.respond(dict(self.advice, factors='睡眠不足可能有关，但不能认定就是它造成，仅凭这段记录无法确定原因。'))
+        result = coaching(info, 'public', True, preview['target'])
+        self.assertEqual(result['mode'], '本地解读（在线回复未通过校验）')
+        self.assertEqual(result['text'], preview['text'])
+        prompt = json.loads(self.client.return_value.request.call_args.args[2])['messages'][0]['content']
+        self.assertIn('factors 只写一句', prompt)
+        self.assertNotIn('认定', prompt)
+        self.assertNotIn('就是', prompt)
+
     def test_only_send_approved_fields_on_request(self):
         with patch.dict(os.environ, ECG_AI_CHAT_URL='https://example.test/v1/chat/completions',
                         ECG_AI_KEY='test', ECG_AI_MODEL='configured'):
@@ -44,6 +121,7 @@ class CoachingTests(unittest.TestCase):
                                   rr_pairs=68, rr_over_50ms=17, classified=56, s_beats=2, v_beats=3))
             self.assertNotIn('private', json.dumps(payload))
             self.assertNotIn('thinking', payload)
+            self.assertNotIn('temperature', payload)
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'private-token'))
     def test_simulated_advice_and_consent(self, config):
@@ -65,6 +143,21 @@ class CoachingTests(unittest.TestCase):
         args = self.client.return_value.request.call_args.args
         self.assertEqual(args[:2], ('POST', '/chat/completions'))
         self.assertEqual(json.loads(args[2])['thinking'], {'type':'disabled'})
+        self.assertEqual(json.loads(args[2])['temperature'], 0)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_marked_educational_reply_keeps_caution_and_avoids_absolutes(self, config):
+        info = dict(self.info, counts=dict(N=136, S=0, V=128), public_source=dict(record='e0105'))
+        preview = coaching(info, 'public')
+        self.respond(dict(self.advice, interpretation='可能有早搏，心脏提前跳动，也有人毫无感觉。'))
+        rejected = coaching(info, 'public', True, preview['target'])
+        self.assertEqual(rejected['mode'], '本地解读（在线回复未通过校验）')
+        self.assertEqual(rejected['text'], preview['text'])
+        prompt = json.loads(self.client.return_value.request.call_args.args[2])['messages'][0]['content']
+        self.assertIn('也有人没有明显感觉', prompt)
+        self.assertNotIn('毫无', prompt)
+        self.respond(dict(self.advice, interpretation='可能有早搏，心脏比预期提前跳动，也有人没有明显感觉。'))
+        self.assertEqual(coaching(info, 'public', True, preview['target'])['mode'], 'AI 辅助解读')
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'private-token'))
     def test_replay_and_stale_counts_never_reach_provider(self, config):

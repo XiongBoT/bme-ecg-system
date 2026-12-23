@@ -16,18 +16,39 @@ LOCAL_ADVICE = '尽量保持规律作息，睡前少喝咖啡或浓茶。\n若�
 PROMPT = (
     '用门诊医生向普通人解释检查结果的口吻，温和直接，让人读完知道可能发生了什么、现在怎么做。'
     '不冒充医生，不下诊断。只返回简体中文 JSON 对象，interpretation、factors、daily、follow_up 四个字符串。'
-    '每段一到两句，三十至八十个汉字。不要小标题、数字、英文、列表、链接或符号格式。'
+    '每段一到两句，三十至八十个汉字。值只写汉字和中文逗号、句号、顿号，不要空格、数字、英文或小标题。'
+    '页面已经列出所有测量值。全文只作定性解释，不复述心率数值、时长、次数、比例或单位，也不能用中文数字转述。'
     '只谈人可能遇到的问题，不讨论数据来源、准确性、算法、标注、分类、质控、波形或技术核对。'
     '不假定有症状，不推断年龄、病史或是否静息，不给用药、风险分级或治疗决定。急救提醒由应用单独提供。'
-    '公开回放仅为教学，描述这种情况的一般含义，不能说读者有病，不称呼你或您。实采也仅是短时记录。'
-    'interpretation 先回答可能是什么问题。s_beats 或 v_beats 大于零时，用“可能有早搏”或“可能是早搏”开头，'
-    '解释心脏比预期提前跳动，有人会觉得漏跳或突然重跳一下，也有人没有感觉。说明仅凭短时记录无法判断严重程度。'
-    '两项都为零或缺失时不要提早搏，结合平均心率和心跳间隔描述能看出什么、不能排除什么。'
-    '模拟来源必须明确写模拟信号无法代表个人情况。不能用间隔变化推断具体疾病。'
-    'factors 说出睡眠不足、压力或过量咖啡因等可能诱因，明确单凭这段记录无法确定原因。'
-    'daily 给一个现在就能做的具体步骤，如少喝浓咖啡或保证睡眠，并建议记下心慌发生的时间、持续多久和当时在做什么。'
+    '不能用间隔变化推断具体疾病。{source}'
+    'interpretation {finding}'
+    'factors 只写一句，以“睡眠不足、压力或咖啡因可能”开头，说明对心跳感受的影响，'
+    '以“，仅凭这段记录无法确定原因。”结尾，不另行推断因果。'
+    'daily 先给一个作息、睡眠或减少咖啡因的具体建议，再用“记下”提示记录心慌发生的时间、持续多久和当时的活动。'
     'follow_up 明确说若心慌反复或越来越频繁，应带记录看医生。说明医生可考虑心电图或动态心电图，解释它能帮助弄清什么。'
 )
+
+
+def has_markers(metrics):
+    return bool(metrics.get('s_beats') or metrics.get('v_beats'))
+
+
+def advice_prompt(metrics):
+    # Include only the applicable instructions. Naming an excluded finding even
+    # in a prohibition can lead to a negative claim about it in the response.
+    source = {
+        '公开回放': '公开回放仅供教学，只描述一般含义，不称呼你或您，不把结果归给读者。',
+        '模拟': '首段须写明模拟信号不能代表个人情况。',
+        '实采': '这是短时实采记录，只解释本次观察的范围和局限。',
+    }[metrics['source']]
+    if has_markers(metrics):
+        finding = ('用“可能有早搏”开头，解释心脏比预期提前跳动。说明有人觉得漏跳或突然重跳一下，'
+                   '个体差异用“也有人没有明显感觉”表述，避免绝对化措辞。说明仅凭短时记录无法判断严重程度。')
+    else:
+        finding = ('只定性说明心跳间隔的变化和短时观察的局限，不能用这段记录判断长期情况。'
+                   '全文不列举任何疾病或异常心搏的名称，包括否定和排除的说法。')
+    return PROMPT.format(source=source, finding=finding)
+
 
 SECTIONS = (('interpretation', '可能是什么情况'), ('factors', '可能的诱因'),
             ('daily', '现在怎么做'), ('follow_up', '什么时候就医'))
@@ -54,7 +75,7 @@ def advice_text(result, metrics):
                 or UNSAFE.search(sentence) or (metrics['source'] == '公开回放' and re.search('你|您', sentence))):
             raise ValueError('invalid advice')
     finding, factors, daily, follow = (result[k] for k, _ in SECTIONS)
-    marked = metrics.get('s_beats', 0) or metrics.get('v_beats', 0)
+    marked = has_markers(metrics)
     if (not re.search('心跳|心搏|间隔|心率|节律|异位|早搏|模拟|模型', finding)
             or (metrics['source'] == '模拟' and '模拟' not in finding)
             or (marked and ('早搏' not in finding or not re.search('疑似|可能|考虑', finding)
@@ -104,14 +125,19 @@ def configuration():
     return None
 
 
+class InvalidAdvice(ValueError):
+    """The provider responded, but the content cannot be shown safely."""
+
+
 def recommend(config, metrics):
     url, model, key = config
     target = urlsplit(url)
     body = dict(model=model, messages=[
-        dict(role='system', content=PROMPT),
+        dict(role='system', content=advice_prompt(metrics)),
         dict(role='user', content=json.dumps(metrics, ensure_ascii=False))])
     if target.hostname == 'api.deepseek.com':
-        body.update(thinking={'type':'disabled'}, response_format={'type':'json_object'}, max_tokens=650)
+        body.update(thinking={'type':'disabled'}, response_format={'type':'json_object'},
+                    temperature=0, max_tokens=650)
     client = HTTPSConnection(target.hostname, target.port or 443, timeout=20)
     try:
         client.request('POST', target.path, json.dumps(body).encode(),
@@ -121,12 +147,15 @@ def recommend(config, metrics):
             raise ValueError({401:'密钥无效', 402:'余额不足', 403:'服务拒绝访问', 429:'请求过于频繁'}.get(
                 reply.status, '服务返回错误'))
         raw = reply.read(65537)
-        if len(raw) > 65536:
-            raise ValueError('返回过长')
-        content = json.loads(raw)['choices'][0]['message']['content']
-        if not isinstance(content, str):
-            raise ValueError('invalid content')
-        return advice_text(json.loads(content), metrics)
+        try:
+            if len(raw) > 65536:
+                raise ValueError('返回过长')
+            content = json.loads(raw)['choices'][0]['message']['content']
+            if not isinstance(content, str):
+                raise ValueError('invalid content')
+            return advice_text(json.loads(content), metrics)
+        except (LookupError, ValueError, TypeError, RecursionError):
+            raise InvalidAdvice('在线回复未通过校验') from None
     finally:
         client.close()
 
@@ -191,6 +220,8 @@ def coaching(info, kind, consent=False, target=None, *, record_id='', online=Tru
                 advice = recommend(config, metrics)
                 mode = 'AI 辅助解读'
                 care = URGENT
+            except InvalidAdvice:
+                mode = '本地解读（在线回复未通过校验）'
             except PROVIDER_ERRORS:
                 mode = '本地解读（在线服务暂不可用）'
     return dict(mode=mode, text='\n\n'.join((context, advice, '就医提醒　'+care)), **extra)
