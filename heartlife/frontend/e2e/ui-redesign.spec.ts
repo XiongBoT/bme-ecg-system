@@ -109,8 +109,12 @@ test.describe('HeartLife Elderly-Friendly UI/UX Redesign Suite (UI-T03 ~ UI-T27)
     await page.getByRole('button', { name: '恢复默认显示' }).click()
     await expect(page.locator('html')).not.toHaveAttribute('data-font-size', 'large')
     await expect(page.locator('html')).not.toHaveAttribute('data-contrast', 'high')
-    const restoredFontSize = await page.evaluate(() => getComputedStyle(document.body).fontSize)
-    expect(restoredFontSize).toBe('18px')
+    // The reduced-motion transition can still finish on the next paint.
+    await expect(page.locator('body')).toHaveCSS('font-size', '18px')
+    await page.reload()
+    await expect(page.getByRole('tab', { name: /显示设置/ })).toBeVisible()
+    await expect(page.locator('body')).toHaveCSS('font-size', '18px')
+    await expect(page.locator('html')).not.toHaveAttribute('data-contrast', 'high')
   })
 
   test('UI-T05 & UI-T06: Multi-viewport (320px ~ 1440px), 200% zoom reflow, and mobile bottom-nav non-occlusion', async ({

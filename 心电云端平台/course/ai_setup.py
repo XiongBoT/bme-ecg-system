@@ -62,7 +62,37 @@ def save(config):
             temp.unlink(missing_ok=True)
 
 
+def desktop_command(action, stream):
+    """Private launcher pipe. Never expose credentials or setters over HTTP."""
+    if os.name != 'nt' or not os.environ.get('LOCALAPPDATA'):
+        return 'unsupported'
+    if any(key in os.environ for key in ENV):
+        return 'environment'
+    if action == '--status-gui':
+        return 'saved' if load() else 'local'
+    if action == '--clear-gui':
+        if stream.readline(32).strip() != 'CONFIRM':
+            return 'cancelled'
+        location().unlink(missing_ok=True)
+        return 'cleared'
+    if action != '--verify-gui':
+        return 'cancelled'
+    try:
+        value = stream.readline(4100)
+        if not value.endswith('\n'):
+            return 'invalid'
+        config = validate(*PRESET, value.strip())
+        recommend(config, dict(source='模拟',seconds=60,usable_seconds=57,quality_percent=95,mean_bpm=72))
+    except (ValueError, *PROVIDER_ERRORS):
+        return 'invalid'
+    save(config)
+    return 'saved'
+
+
 def main():
+    if len(sys.argv)==2 and sys.argv[1] in ('--status-gui','--clear-gui','--verify-gui'):
+        print(desktop_command(sys.argv[1],sys.stdin))
+        return 0
     if os.name != 'nt' or not os.environ.get('LOCALAPPDATA'):
         print('请在 Windows 本机运行配置工具。')
         return 1

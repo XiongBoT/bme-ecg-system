@@ -38,7 +38,6 @@ public final class WebPolicy {
     }
     public static String asset(String path) {
         if ("/".equals(path) || "/index.html".equals(path)) return "web/index.html";
-        if ("/heartlife-connect".equals(path)) return "web/heartlife-connect.html";
         if ("/devices".equals(path)) return "web/device-manager.html";
         if (path == null || !path.startsWith("/assets/")) return null;
         String name = path.substring(8);

@@ -21,3 +21,8 @@ export function dailyChoices(plans: {title: string}[]) {
   const known = new Set(plans.map(plan => plan.title.trim()))
   return ['晚饭后散步', '健康日记', '按时饮水'].filter(name => !known.has(name))
 }
+
+export function sleepParts(minutes: string) {
+  if (minutes === '') return ['', '']
+  return [String(Math.floor(Number(minutes)/60)), String(Number(minutes)%60)]
+}

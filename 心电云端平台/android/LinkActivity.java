@@ -23,9 +23,10 @@ public final class LinkActivity extends Activity {
         if(path==null)return false;
         if ("heartlife.invalid".equals(uri.getAuthority()))
             return path.matches("/[a-zA-Z0-9_/-]*");
-        return "workbench.invalid".equals(uri.getAuthority()) && ("/".equals(path)||"/heartlife-connect".equals(path));
+        return "workbench.invalid".equals(uri.getAuthority()) && "/".equals(path);
     }
     private final ExecutorService pool=Executors.newFixedThreadPool(4);
+    private final ProfileExport profileExport=new ProfileExport(this,pool);
     private LinearLayout root;
     private WebView web;
     private WebMessagePort channel;
@@ -40,9 +41,10 @@ public final class LinkActivity extends Activity {
         root=new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
-        root.setFitsSystemWindows(true);
         root.setPadding(dp(20),dp(24),dp(20),dp(12));
         ScrollView scroll=new ScrollView(this);
+        // Keep system insets on the outer view so they cannot replace the page margins.
+        scroll.setFitsSystemWindows(true);
         scroll.setFillViewport(true);
         scroll.addView(root);
         setContentView(scroll);
@@ -52,7 +54,7 @@ public final class LinkActivity extends Activity {
         title.setTextSize(20);
         root.addView(title);
         TextView welcome=new TextView(this);
-        welcome.setText("连接电脑可同步测量与记录。手机单机使用独立的本机档案。");
+        welcome.setText("用同一云端账号查看心电和生活记录。手机单机可在「我的」开启离线补传。");
         welcome.setPadding(0,dp(12),0,dp(14));
         welcome.setTextSize(15);
         root.addView(welcome);
@@ -63,8 +65,11 @@ public final class LinkActivity extends Activity {
             root.addView(phone);
         } catch(IOException absent) {welcome.setText("连接电脑可同步测量与记录。");}
         Button cloud=new Button(this);
-        cloud.setText("云端工作台 · 使用原项目账号");
         cloud.setOnClickListener(v -> startActivity(new android.content.Intent(this,MainActivity.class)));
+        cloud.setText("云端工作台 · 登录后跨设备同步");
+        cloud.setTextColor(Color.WHITE);
+        cloud.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(8,110,99)));
+        root.addView(cloud,2);
         TextView local=new TextView(this);
         local.setText("与电脑同步");
         local.setTextColor(Color.rgb(8,110,99));
@@ -72,7 +77,7 @@ public final class LinkActivity extends Activity {
         local.setTextSize(16);
         root.addView(local);
         TextView instructions=new TextView(this);
-        instructions.setText("电脑运行「启动手机联测.cmd」，手机连接同一可信 Wi-Fi 或热点。");
+        instructions.setText("电脑打开「心电健康助手」，点「手机联测」。两端连同一可信 Wi-Fi 或热点。");
         instructions.setTextSize(14);
         instructions.setPadding(0,0,0,dp(10));
         root.addView(instructions);
@@ -120,12 +125,6 @@ public final class LinkActivity extends Activity {
         });
         fields.addView(paste);
         fields.addView(pair);
-        TextView remote=new TextView(this);
-        remote.setText("公网服务 · 与电脑工作台分别保存数据");
-        remote.setPadding(0,dp(24),0,dp(10));
-        remote.setTextColor(Color.rgb(65,92,92));
-        root.addView(remote);
-        root.addView(cloud);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
@@ -221,6 +220,7 @@ public final class LinkActivity extends Activity {
 
     @Override protected void onResume(){
         super.onResume();
+        if(web!=null)web.resumeTimers();
         foreground=true;
         if(activeClient!=null)ping(false);
     }
@@ -278,8 +278,9 @@ public final class LinkActivity extends Activity {
         clientAddress=offline?null:client.address;
         ((ViewGroup)root.getParent()).removeView(root);
         root.removeAllViews();
-        setContentView(root);
         root.setPadding(0,0,0,0);
+        root.setFitsSystemWindows(true);
+        setContentView(root);
         LinearLayout bar=new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         Button back=new Button(this);
@@ -332,7 +333,7 @@ public final class LinkActivity extends Activity {
                     if (offline && req.isForMainFrame() && "/".equals(path)) file="phone/phone.html";
                     else if (offline && path.matches("/phone/([a-z0-9_-]+[.]json|phone[.](css|js)|phone-store[.]mjs)")) file=path.substring(1);
                     else if (req.isForMainFrame() && allowedPage(u))
-                        file=life ? "life/index.html" : "/".equals(path) ? "web/linked.html" : "web/linked-connect.html";
+                        file=life ? "life/index.html" : "web/linked.html";
                     else if ("/assets/link.js".equals(path)) file="web/link.js";
                     else if (!life && ("/life-assets/app.js".equals(path) || "/life-assets/app.css".equals(path)))
                         file="life/"+path.substring(13);
@@ -354,11 +355,18 @@ public final class LinkActivity extends Activity {
                     Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap icon) {
+                profileExport.close();
                 if(channel!=null){channel.close();channel=null;}
             }
             @Override public void onPageFinished(WebView v,String url) {
                 Uri current=Uri.parse(url);
-                if (offline || !allowedPage(current) || channel!=null || isDestroyed()) return;
+                if (channel!=null || isDestroyed() || !url.equals(v.getUrl())) return;
+                if (offline) {
+                    if ((PHONE+"/").equals(url)) attachPhone(v);
+                    return;
+                }
+                if (!allowedPage(current)) return;
+                if ((ORIGIN+"/").equals(url) && url.equals(v.getUrl()))profileExport.attach(v,ORIGIN);
                 boolean life="heartlife.invalid".equals(current.getAuthority());
                 WebMessagePort[] pair=web.createWebMessageChannel();
                 channel=pair[0];
@@ -372,6 +380,33 @@ public final class LinkActivity extends Activity {
         });
         root.addView(web,new LinearLayout.LayoutParams(-1,0,1));
         web.loadUrl((offline?PHONE:ORIGIN)+"/");
+    }
+
+    private void attachPhone(WebView view) {
+        PhoneCloud cloud=new PhoneCloud();
+        WebMessagePort[] pair=view.createWebMessageChannel();
+        channel=pair[0];
+        channel.setWebMessageCallback(new WebMessagePort.WebMessageCallback(){
+            @Override public void onMessage(WebMessagePort port,WebMessage message) {
+                if(channel!=port || pool.isShutdown() || !(PHONE+"/").equals(view.getUrl()))return;
+                try {
+                    JSONObject input=new JSONObject(message.getData());
+                    int id=input.getInt("id");
+                    if("login".equals(input.optString("action"))){
+                        startActivity(new android.content.Intent(LinkActivity.this,MainActivity.class));
+                        return;
+                    }
+                    pool.execute(()->{
+                        String response;
+                        try { response=cloud.exchange(input).put("id",id).toString(); }
+                        catch(Exception e){response="{\"status\":503,\"id\":"+id+"}";}
+                        String out=response;
+                        runOnUiThread(()->{if(channel==port)port.postMessage(new WebMessage(out));});
+                    });
+                } catch(org.json.JSONException ignored) {}
+            }
+        });
+        view.postWebMessage(new WebMessage("phone-sync",new WebMessagePort[]{pair[1]}),Uri.parse(PHONE));
     }
 
     private void respond(LinkClient client,WebMessagePort sender,String payload,boolean life) {
@@ -401,7 +436,13 @@ public final class LinkActivity extends Activity {
         } catch(org.json.JSONException ignored) {}
     }
 
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){
+        super.onActivityResult(request,result,data);
+        profileExport.result(request,result,data);
+    }
+
     @Override protected void onDestroy() {
+        profileExport.close();
         timer.removeCallbacks(check);
         checks.shutdownNow();
         pool.shutdownNow();

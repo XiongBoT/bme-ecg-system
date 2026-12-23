@@ -117,39 +117,10 @@ test('generated measurement scope clears on expiry, account reset and late repli
   assert.equal(h.state.code_measurement_allowed,false);assert.equal(h.state.measurement_allowed,false);assert.equal(h.state.code,'');
 });
 
-function pageHarness(){
-  const elements=new Map(),calls=[];let render;
-  const element=id=>{if(!elements.has(id))elements.set(id,{checked:false,hidden:false,value:'',textContent:'',removeAttribute(){},focus(){},select(){}});return elements.get(id);};
-  const controller={load(){},expire(){},clear(){},login(){},logout(){},generate(...values){calls.push(values);},revoke(){calls.push('revoke');}};
-  const context=vm.createContext({document:{getElementById:element},window:{addEventListener(){}},navigator:{},fetch(){},setInterval(){},clearInterval(){},confirm:()=>true,
-    ECGHeartLife:{createController(_fetch,changed){render=changed;return controller;}}});
-  vm.runInContext(fs.readFileSync(path.join(__dirname,'../web/heartlife-connect.js'),'utf8'),context);
-  return {element,calls,render,context};
-}
-
-test('authorization page defaults to unchecked optional measurement and submits user choices',()=>{
-  const html=fs.readFileSync(path.join(__dirname,'../web/heartlife-connect.html'),'utf8');
-  const input=html.match(/<input\b[^>]*id="bridge-measurement-consent"[^>]*>/)?.[0];
-  assert.ok(input);assert.doesNotMatch(input,/\b(?:checked|required)\b/);
-  const h=pageHarness();h.render({phase:'ready',user,enabled:true,linked:false,code:''});
-  h.element('bridge-consent').checked=true;
-  h.element('bridge-code-form').onsubmit({preventDefault(){}});
-  assert.deepEqual(h.calls[0],[true,false]);
-  h.element('bridge-measurement-consent').checked=true;h.element('bridge-code-form').onsubmit({preventDefault(){}});
-  assert.deepEqual(h.calls[1],[true,true]);
-});
-
-test('authorization page shows granted scope independently from draft and clears checkboxes',()=>{
-  const h=pageHarness();h.element('bridge-measurement-consent').checked=true;
-  h.render({phase:'ready',user,linked:true,measurement_allowed:false,code:'',code_measurement_allowed:false});
-  assert.match(h.element('bridge-link-scope').textContent,/只读/);assert.equal(h.element('bridge-code-form').hidden,true);
-  h.render({phase:'ready',user,linked:false,code:'read-only-code',code_measurement_allowed:false});
-  assert.match(h.element('bridge-code-scope').textContent,/只读/);
-  h.render({phase:'ready',user,linked:true,measurement_allowed:true,code:''});
-  assert.match(h.element('bridge-link-scope').textContent,/发起测量/);
-  h.element('bridge-consent').checked=true;h.element('bridge-revoke').onclick();
-  assert.equal(h.element('bridge-consent').checked,false);assert.equal(h.element('bridge-measurement-consent').checked,false);
-  assert.equal(h.calls.at(-1),'revoke');
-  h.element('bridge-measurement-consent').checked=true;h.render({phase:'login',user:null,linked:false,code:''});
-  assert.equal(h.element('bridge-measurement-consent').checked,false);
+test('all shipped shells omit the retired association panel',()=>{
+  for(const file of ['index.html','workspace.js','unified.js']){
+    const source=fs.readFileSync(path.join(__dirname,'../web',file),'utf8');
+    assert.ok(!/heartlife-connect|join-companion|关联独立心伴|管理心电授权|关联原账号/.test(source),file);
+  }
+  assert.equal(fs.existsSync(path.join(__dirname,'../web/heartlife-connect.html')),false);
 });

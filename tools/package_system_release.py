@@ -8,6 +8,7 @@ import importlib.util
 import json
 from pathlib import Path, PurePosixPath
 import re
+import runpy
 import stat
 import subprocess
 import tempfile
@@ -105,7 +106,7 @@ def frontend_files(root: Path, sha: str) -> dict[str, bytes]:
     return files
 
 
-def build(root: Path, output: Path, sha: str) -> dict:
+def build(root: Path, output: Path, sha: str, *, personal=False) -> dict:
     root, output = root.resolve(), output.absolute()
     if (not re.fullmatch(r'[0-9a-f]{40}', sha) or
             git(root, 'rev-parse', 'HEAD').decode().strip() != sha or
@@ -134,8 +135,31 @@ def build(root: Path, output: Path, sha: str) -> dict:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     contents = {'ecg-cloud/' + name: source('心电云端平台/' + name) for name in module.MEMBERS}
+    if personal:
+        if tracked.get('心电云端平台/course/platform.py') != '100644':
+            raise PackageError('Missing tracked personal workspace')
+        for name, body in module.personal_files():
+            original = name.replace('course/support/validation/', 'docs/algorithm-validation/').replace(
+                'course/support/', '树莓派心电终端/')
+            if original.startswith('course/'):
+                original = '心电云端平台/' + original
+            if body != source(original):
+                raise PackageError(f'Unexpected personal workspace input: {name}')
+            contents['ecg-cloud/' + name] = body
+        contents['heartlife/backend/course_local.py'] = source('heartlife/backend/course_local.py')
+        # Only pinned, size- and digest-verified excerpts. Never glob the data directory.
+        catalog = runpy.run_path(str(root / '心电云端平台/course/public_ecg.py'))['PUBLIC']
+        for clip in catalog.values():
+            if not re.fullmatch('[a-zA-Z0-9_]+', clip.record):
+                raise PackageError('Invalid public record ID')
+            path = 'work/physionet_sources/' + clip.record + '.dat'
+            try:
+                contents[path] = clip.check(checked_file(root, path))
+            except ValueError as exc:
+                raise PackageError(f'Invalid public excerpt: {clip.record}') from exc
+        contents['docs/公开心电来源.md'] = source('docs/公开心电来源.md')
     cloud_manifest = ''.join(f'{hashlib.sha256(body).hexdigest()}  {name.removeprefix("ecg-cloud/")}\n'
-                             for name, body in sorted(contents.items())).encode()
+                             for name, body in sorted(contents.items()) if name.startswith('ecg-cloud/')).encode()
     contents['ecg-cloud/MANIFEST.sha256'] = cloud_manifest
     selected = set(HEARTLIFE_FILES)
     selected.update(name for name in tracked if name.startswith(
@@ -151,6 +175,8 @@ def build(root: Path, output: Path, sha: str) -> dict:
     release = {'schema': 1, 'status': 'prepared-not-deployed', 'source_sha': sha,
                'components': {'ecg-cloud': sha, 'heartlife-backend': sha, 'heartlife-frontend': sha},
                'heartlife_base_path': BASE_PATH, 'contains_runtime_data': False}
+    if personal:
+        release.update(personal_workspace=True, public_excerpts=len(catalog))
     contents['RELEASE.json'] = (json.dumps(release, ensure_ascii=False, indent=2) + '\n').encode()
     manifest = ''.join(f'{hashlib.sha256(body).hexdigest()}  {name}\n'
                        for name, body in sorted(contents.items())).encode()
@@ -160,7 +186,7 @@ def build(root: Path, output: Path, sha: str) -> dict:
     if output.is_symlink():
         raise PackageError('Package output cannot be a link')
     output.mkdir(parents=True, exist_ok=True)
-    archive = output / 'ecg-system-linux.zip'
+    archive = output / ('ecg-system-personal-linux.zip' if personal else 'ecg-system-linux.zip')
     with tempfile.TemporaryDirectory(prefix='system-package-', dir=output) as temp:
         temporary = Path(temp) / archive.name
         with zipfile.ZipFile(temporary, 'w', compression=zipfile.ZIP_DEFLATED) as bundle:
@@ -186,15 +212,16 @@ def build(root: Path, output: Path, sha: str) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--personal', action='store_true', help='Add personal workspace and pinned public replays')
     parser.add_argument('--check', action='store_true', help='Check a real build in a temporary output directory')
     args = parser.parse_args()
     try:
         sha = git(ROOT, 'rev-parse', 'HEAD').decode().strip()
         if args.check:
             with tempfile.TemporaryDirectory(prefix='ecg-system-check-') as temp:
-                result = build(ROOT, Path(temp), sha)
+                result = build(ROOT, Path(temp), sha, personal=args.personal)
         elif args.output:
-            result = build(ROOT, args.output, sha)
+            result = build(ROOT, args.output, sha, personal=args.personal)
         else:
             parser.error('choose --check or --output')
         print(json.dumps(result, ensure_ascii=False))

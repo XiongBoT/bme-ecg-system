@@ -53,10 +53,13 @@ defineExpose({open})
           <button v-for="p in availablePresets" :key="p[0]" type="button" class="btn btn-sm" :class="title===p[0]?'btn-primary':'btn-soft'" @click="title=p[0];time=p[1]">{{ p[0] }}</button>
         </div>
         <label class="stack-sm">计划名称<input v-model="title" required maxlength="80" class="input" placeholder="选择习惯或自定义名称"></label>
+        <details :key="id" :open="!!id" class="stack-sm">
+          <summary>执行时间 · {{ days.length===7?'每天':days.length+' 天/周' }} {{ time }}</summary>
         <div class="days" aria-label="执行星期">
           <label v-for="(name,i) in '一二三四五六日'" :key="name"><input type="checkbox" v-model="days" :value="i+1"><span>{{ name }}</span></label>
         </div>
         <label class="stack-sm">提醒时间（可选）<input type="time" v-model="time" class="input"></label>
+        </details>
         <small v-if="!id&&title==='健康日记'">保存今天的日记时自动打卡</small>
         <small v-if="!id&&title==='每日心电测量'">完成实采任务时自动打卡，模拟与回放除外</small>
         <p v-if="error" role="alert">{{ error }}</p>
@@ -67,6 +70,7 @@ defineExpose({open})
   </dialog>
 </template>
 <style scoped>
+summary{cursor:pointer;padding:8px 0}
 dialog{border:0;color:var(--hl-text);width:min(440px,94vw);max-height:90dvh;padding:22px;border-radius:20px;margin:auto;background:white}
 dialog::backdrop{background:#0c292a66}
 fieldset{min-width:0;padding:0;border:0}

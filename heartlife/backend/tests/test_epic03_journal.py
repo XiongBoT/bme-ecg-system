@@ -27,6 +27,80 @@ def _register_and_login(
     return body["user"], body["csrf_token"]
 
 
+def test_offline_data_is_scoped_idempotent_and_conflict_safe(client):
+    user,csrf=_register_and_login(client)
+    client.headers['X-CSRF-Token']=csrf
+    day='2026-11-25'
+    def send(item, base=None, uid=user['id']):
+        return client.post('/api/v1/me/offline',json=dict(profile=uid,base=base,item=item))
+    journal=dict(type='journal',day=day,entry=dict(sleep_minutes=411))
+    assert send(journal,uid='another').status_code==403
+    assert send(journal,'verify-only').status_code==409
+    first=send(journal).json()['revision']
+    assert send(journal,'verify-only').json()['revision']==first
+    assert send(journal).json()['revision']==first
+    journal['entry']['sleep_minutes']=450
+    assert send(journal,'verify-only').status_code==409
+    assert send(journal).status_code==409
+    second=send(journal, first).json()['revision']
+    path='/api/v1/me/journals/'+day
+    assert client.get(path).json()['sleep_minutes']==450
+    assert client.put(path,json={'sleep_minutes':501}).is_success
+    assert send(journal,second).status_code==409
+    assert client.get(path).json()['sleep_minutes']==501
+    plan=dict(type='plan',id='fac1f641-2675-4992-88f7-663176305341',title='散步',
+              history=[dict(since=day,mask=127)],checks=[day],weekdays=[1,2,3,4,5,6,7],active=True)
+    assert send(plan,'verify-only').status_code==409
+    rev=send(plan).json()['revision']
+    assert send(plan,'verify-only').json()['revision']==rev
+    assert send(plan).json()['revision']==rev
+    assert len(client.get('/api/v1/me/plans').json()['items'])==1
+    assert client.get('/api/v1/me/today').json()['items'][0]['completed']
+    plan['checks']=[]
+    assert send(plan,'verify-only').status_code==409
+    assert send(plan,rev).is_success
+    assert not client.get('/api/v1/me/today').json()['items'][0]['completed']
+    exported=client.get('/api/v1/me/desktop-items').json()
+    assert exported['profile']==user['id']
+    assert [i['type'] for i in exported['items']]==['journal','plan']
+    assert exported['items'][0]['entry']['sleep_minutes']==501
+    assert exported['items'][1]['title']=='散步'
+
+
+def test_offline_plan_accepts_tomorrows_revision_without_future_checkins(client, fake_clock):
+    """The desktop export includes the version staged by PATCH for the next day."""
+    _, csrf = _register_and_login(client, account="local_plan")
+    client.headers["X-CSRF-Token"] = csrf
+    today = "2026-11-25"
+    plan = client.post("/api/v1/me/plans", json={"title": "散步", "weekdays": list(range(1, 8))}).json()
+    path = "/api/v1/me/plans/" + plan["id"]
+    assert client.put(path + "/checkins/" + today).is_success
+    assert client.patch(path, json={"active": False}).is_success
+    item, = client.get("/api/v1/me/desktop-items").json()["items"]
+    assert item["history"] == [{"since": today, "mask": 127}, {"since": "2026-11-26", "mask": 0}]
+
+    client.cookies.clear()
+    client.headers.pop("X-CSRF-Token")
+    receiver, csrf = _register_and_login(client, account="cloud_plan")
+    client.headers["X-CSRF-Token"] = csrf
+
+    def upload(**changes):
+        return client.post("/api/v1/me/offline", json={"profile": receiver["id"], "item": {**item, **changes}})
+
+    assert upload(history=[item["history"][-1]], checks=[]).status_code == 422
+    assert upload(history=[item["history"][0], {"since": "2026-11-27", "mask": 0}]).status_code == 422
+    assert upload(checks=["2026-11-26"]).status_code == 422
+    assert client.get("/api/v1/me/plans").json()["items"] == []
+    result = upload()
+    assert result.status_code == 200, result.text
+    assert upload().json() == result.json()
+    assert client.get("/api/v1/me/today").json()["completed_count"] == 1
+    fake_clock.set(datetime(2026, 11, 26, 10, tzinfo=timezone.utc))
+    assert client.get("/api/v1/me/today").json()["due_count"] == 0
+    report = client.get("/api/v1/me/weekly-report").json()
+    assert report["plans"] == {"due": 1, "completed": 1, "completion_rate": 1.0}
+
+
 def test_t0301_create_read_and_list_journals_desc(client: TestClient):
     """T-0301: Put journal entries, get single date, and list range ordered by local_date DESC."""
     _, csrf = _register_and_login(client, account="j_t0301")

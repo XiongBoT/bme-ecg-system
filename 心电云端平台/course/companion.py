@@ -14,19 +14,19 @@ import subprocess
 import sys
 
 
-def install_phone_routes(app, port):
+def install_phone_routes(app, port, *, cloud=False):
     """Separate the paired and local cookie jars. Never forward ECG credentials."""
-    app.state.paired_life_port = port
+    if not cloud:
+        app.state.paired_life_port = port
 
     @app.api_route('/api/life-ui/{path:path}', methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
-    @app.api_route('/api/v1/{path:path}', methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
     async def heartlife_phone(path: str, request: Request):
         from starlette.concurrency import run_in_threadpool
         pair = getattr(app.state, 'pair', None)
         desktop = request.url.path.startswith('/api/life-ui/')
         if desktop:
             # The ordinary ECG guard authenticates this request and checks CSRF.
-            if request.url.scheme != 'http' or not getattr(request.state, 'life_session', None):
+            if request.url.scheme != ('https' if cloud else 'http') or not getattr(request.state, 'life_session', None):
                 raise HTTPException(403)
         elif not pair or not pair.allows(request):
             raise HTTPException(403, '请从配对手机打开心伴')
@@ -63,7 +63,7 @@ def install_phone_routes(app, port):
                         if key.lower()=='set-cookie':
                             token=SimpleCookie(value).get('hl_session')
                             if token:
-                                response.set_cookie(cookie,token.value,httponly=True,secure=not desktop,
+                                response.set_cookie(cookie,token.value,httponly=True,secure=cloud or not desktop,
                                                     samesite='strict',path=prefix)
                 if path=='auth/logout':
                     response.delete_cookie(cookie,path=prefix)
@@ -73,10 +73,44 @@ def install_phone_routes(app, port):
             finally:
                 conn.close()
         return await run_in_threadpool(forward)
+    if not cloud:
+        app.add_api_route('/api/v1/{path:path}', heartlife_phone,
+                          methods=['GET','POST','PUT','PATCH','DELETE'], include_in_schema=False)
+
+
+def install_assets(app, root):
+    assets = root/'frontend'/'dist'/'assets'
+    html = (assets.parent/'index.html').read_text(encoding='utf8')
+    files = {Path(name).suffix: name for name in re.findall(
+        r'(?:src|href)="/(?:heartlife/)?assets/(index-[A-Za-z0-9_-]+\.(?:css|js))"', html)}
+
+    @app.get('/life-assets/{name}', include_in_schema=False)
+    def lifestyle_asset(name: str):
+        if name not in ('app.js', 'app.css') or Path(name).suffix not in files:
+            raise HTTPException(404)
+        return FileResponse(assets/files[Path(name).suffix],
+                            media_type='text/css' if name.endswith('css') else 'application/javascript')
+
+
+def install_cloud_workbench(app):
+    bridge = app.state.heartlife
+    if not bridge.enabled or not bridge.public_url.endswith('/heartlife'):
+        raise RuntimeError('云端工作台需要完整的 HTTPS 心伴集成配置')
+    install_assets(app, Path(__file__).resolve().parents[2]/'heartlife')
+    port = int(os.environ.get('ECG_HEARTLIFE_PORT', '8010'))
+    if not 1024 <= port <= 65535:
+        raise RuntimeError('心伴回环端口无效')
+    install_phone_routes(app, port, cloud=True)
+    bridge.local_login = True
+    bridge.cloud_login = True
+    app.state.unified_cloud = True
 
 
 @contextmanager
-def companion(app, port):
+def companion(app, port, *, cloud=False):
+    if cloud and (os.getenv('ECG_PERSONAL_WORKSPACE') != '1' or os.getenv('ECG_DEPLOYMENT') != 'cloud'
+                  or app.state.heartlife.enabled or not os.getenv('LOCALAPPDATA')):
+        raise RuntimeError('云端排练需要独立心伴数据目录，不能覆盖现有心伴集成')
     root = Path(__file__).resolve().parents[2]/'heartlife'
     script = root/'backend'/'course_local.py'
     if not (root/'frontend'/'dist'/'index.html').is_file() or not script.is_file():
@@ -91,24 +125,15 @@ def companion(app, port):
             line = child.stdout.readline().strip()
             if not line.isdecimal() or not 1024 <= int(line) <= 65535:
                 raise RuntimeError('心伴启动失败，请检查运行环境与本机数据目录')
-            install_phone_routes(app, int(line))
-            assets = root/'frontend'/'dist'/'assets'
-            html = (assets.parent/'index.html').read_text(encoding='utf8')
-            files = {Path(name).suffix: name for name in re.findall(
-                r'(?:src|href)="/assets/(index-[A-Za-z0-9_-]+\.(?:css|js))"', html)}
-
-            @app.get('/life-assets/{name}', include_in_schema=False)
-            def lifestyle_asset(name: str):
-                if name not in ('app.js', 'app.css') or Path(name).suffix not in files:
-                    raise HTTPException(404)
-                return FileResponse(assets/files[Path(name).suffix],
-                                    media_type='text/css' if name.endswith('css') else 'application/javascript')
-
+            install_phone_routes(app, int(line), cloud=cloud)
+            install_assets(app, root)
             bridge = app.state.heartlife
-            bridge.url = 'http://localhost:'+line
+            bridge.url = '/heartlife/' if cloud else 'http://localhost:'+line
             bridge.secret = secret
             bridge.enabled = True
             bridge.local_login = True
+            if cloud:
+                app.state.unified_cloud = True
             print('个人健康档案已就绪', flush=True)
             yield
         finally:

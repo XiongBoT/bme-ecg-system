@@ -1,5 +1,156 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-22 统一交付 1.1.19 · #107
+
+确认另一工作区已结束且没有未提交文件。整合分支将工作台 `139ca91` 快进到 `bbf5a59`，完整保留 `1e05c2d` 的补传恢复和 `fd85186` 的发现页连点修复。测试在版本号更新前执行，使用本机隔离环境、合成信号和公开回放。临时脚本位于当前工作区的 work，下列命令按各子项目运行。
+
+| 范围 | 实际执行 | 结果 |
+| --- | --- | --- |
+| 心伴 | 后端 `python -m pytest -q --tb=short`，前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1`、`node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit`、`node node_modules/vite/bin/vite.js build` | 均 0，后端 138 项、前端 69 项通过。保留依赖弃用和前端分包提醒 |
+| 浏览器 | 根目录 `python -B -X utf8 work/134-suite.py` | 0，11 项通过，含家庭授权、社区管理、缩放、键盘和账号切换 |
+| 离线一致性 | 根目录 `python -B -X utf8 -m pytest -q -s --tb=short work/134-test_parity.py work/134-test_browser.py` 与 `python -B -X utf8 work/test134retry.py` | 均 0。三时区 27 组周报逐字段一致。验证丢回执、换端口、重复提交、两端冲突、次日暂停与保留当天打卡，挑战跨端加入和退出 |
+| 单机界面 | 根目录依次运行 `node work/134-journal.cjs work/134-assets`、`node work/134-plan.cjs work/134-assets`、`node work/134-full.cjs work/134-assets` | 均 0。日记、日期边界、计划暂停恢复、提醒校验和删除确认通过。两路模拟实计时 180.3 秒与 300.2 秒，复查报告、波形、恢复和换号 |
+| 工作台与终端 | 心电平台 `node --test tests/*.test.cjs` 和 `python -B -X utf8 -m unittest discover -s tests -p 'test_*.py' -v`，根目录 `python -B -X utf8 tools/run_checks.py --suite pi` | 均 0，网页 246 项。心电平台首次 318 通过、8 项缺研究依赖。在独立研究环境重跑 `python -B -X utf8 -m unittest discover -s tests -p '*benchmark*.py' -v` 退出 0，26 项通过，补齐 8 项。终端 379 通过，3 项受 Linux 调度与符号链接环境限制跳过 |
+| 交付检查 | 根目录 `python -B -X utf8 -m unittest discover -s tools -p 'test_*.py' -v` 与 `java -cp work/134-java com.xiongbot.ecgrecords.WebPolicyTest` | 均 0，工具 38 通过，1 项符号链接跳过。安卓访问规则 57 项通过 |
+| 同步提示 | 根目录 `node 心电云端平台/android/tests/replay.cjs work/134-assets` | 初次 1，桌面导航遮住提示。复用 `60a4fd1` 的 3 条样式后重跑 0。检查 320、390、721、900、1366 像素窗口、打印隐藏和 24 条公开报告 |
+
+### 1.1.19 成品复测
+
+程序提交 `270dbdc`。在工作区根目录运行下列隔离脚本。Windows 包、APK 和部署包的文件与[交付台账](../../docs/版本与交付状态.md)对应。模拟器使用专门的可丢弃测试会话，不涉及实体手机。
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 成品校验 | `python work/134-deliver.py` | 临时检验脚本缩进错误退出 1，修复脚本后退出 0。核对两个包的资源、签名材料排除、旧入口移除、公开数据、解压件及校验值 |
+| 手机与工作台 | `node 心电云端平台/android/tests/replay.cjs work/134-final-assets/assets`、`node work/134-pair.cjs`、`python work/test134retry.py` | 均 0。24 份公开报告、草稿恢复、换端口、丢回执核对、双方冲突和旧档案保留通过 |
+| 云端隔离包 | `node work/134-fast.cjs`、`node work/134-counts.cjs` | 均 0。延迟登录后连续切换、6 项挑战、打卡撤销与恢复、周报和两账号隔离通过 |
+| 正式服务与模拟器 | `python work/qa134.py discovery`、`python work/134-upgrade.py`、`python work/133-mobile.py`、`python work/132-logout.py exit` | 均 0。升级后保留 1.1.18 离线档案与报告，云端菜单无旧关联入口，社区、百科与挑战可用，退出成功 |
+
+## 2026-12-22 日记、计划与周报独立验收
+
+基于 1.1.18 的 `fd85186`、验收说明 `139ca91` 和补传恢复候选 `1e05c2d`。本轮仅在独立分支进行。使用合成账号、临时数据库、回环地址随机端口、无头 Edge 及公开回放。没有连接生产服务、安装 APK 或操作已有模拟器。
+
+| 范围 | 实际命令 | 退出码与结果 |
+| --- | --- | --- |
+| 手机单机适配器 | 根目录 `node --test 心电云端平台/tests/phone.test.cjs` | 新增断言先后返回 1，修复后 0，12 项通过。复现未来日记、周日提前结周、漏报当日记录标记和暂停丢失当天打卡 |
+| 日记与计划页面 | 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 tests/ui03-home-journal-plans.spec.ts` | 日记、计划两轮各先返回 1，各有 2 项失败。清空日期时旧响应回填，空白日记可提交，今天无任务时管理列表消失，提醒时间留空仍能提交。修复后全量复测通过 |
+| 次日排期 | 后端 `python -B -m pytest -q tests/test_epic03_journal.py -k offline_plan --tb=short` | 先 1 后 0。用真实导出接口构造暂停后的计划，原接收端返回 422。修复后重传幂等，今天保留打卡，明天不再计入应打卡次数。未来首版、未来打卡、超过明天的版本仍拒绝 |
+| 心伴前后端 | 前端 `npm.cmd run build`、`node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1`，后端 `python -B -m pytest -q` | 全部 0，构建成功，前端 69 项、后端 138 项通过 |
+| 浏览器 | 根目录 `python -B work/suite.py`，运行前端 `e2e` 目录下的两份 Playwright 测试 | 0，11 项通过。含注册、注销、家庭邀请与撤销、社区审核、挑战、日记、计划、缩放、键盘、无障碍及换号。单项预跑时测试通过但 SQLite 临时库被占用，进程返回 1。关闭连接后全量重跑退出 0 |
+| 两个 Python 工程与网页 | 根目录分别运行 `python -B tools/run_checks.py --suite cloud`、`--suite pi`、`--suite web` | 各 0。云端基线 318 项通过、8 项跳过，终端软件 378 项通过、4 项跳过，网页最终 246 项通过 |
+| 工具与打包 | 根目录 `python -B -m unittest discover -s tools -p "test_*.py"`，心电云端平台目录将 tests 加入 Python 模块路径后运行 `python -B -m unittest test_android_package test_desktop_assets test_personal_cloud test_pwa` | 均 0。工具 38 项通过、1 项跳过。对齐 1.1.18 后额外复查 22 项通过，未重复计入总数 |
+
+**跨端核对**　以下为本轮 `work/` 内临时脚本，依赖本地隔离环境，未纳入仓库。可持续复测的断言已放入手机、心伴前后端和浏览器测试。
+
+- `python -B -m pytest -q -s --tb=short work/test_parity.py` 先 1 后 0。模拟登录七天后过期并重登，逐字段核对上海跨年、洛杉矶和纽约夏令时切换各 9 天。修复后全部 27 组周报一致。明确填写的 0 分钟、空白日、心情分布、周日状态、睡眠均值与打卡分母都参与比对。
+- `node work/journal.cjs work/qa6`、`node work/plan.cjs work/qa6` 在旧构建上分别复现失败，最终均 0。涵盖草稿、闰日、自动打卡、暂停、启用、修改、提醒、周报翻页、取消及确认删除。`node 心电云端平台/android/tests/replay.cjs work/qa6` 退出 0，24 条公开报告及搜索、笔记、迁移、导出响应、趋势通过。
+- `node work/full.cjs work/qa1` 和 `node work/full.cjs work/qa4` 均 0。实际计时完成 180 秒常规和 300 秒含短时平直干扰的模拟，检查报告、波形定位、恢复、切换档案与永久删除。没有实物采集。
+- `python -B work/retry.py` 与 `python -B -m pytest -q -s --tb=short work/test_browser.py` 均 0。电脑首次补传包含已打卡且明日暂停的计划，另一会话确认两种状态共存。重启换端口、回执丢失、两端修改冲突、社区、百科搜索、跨端加入与退出挑战通过。手机加密档案在丢回执后改名、重开并补传，接收端周报与本地相同，次日暂停生效。另一账号无相关记录。
+
+**上线依赖**　先更新心伴接收端，后更新客户端。旧接收端会拒绝明日生效的排期。本轮没有部署或发布。接口变更见[补传约定](../../docs/接口约定.md)。
+
+## 2026-12-22 云端发现与统一登录入口 · #106
+
+任务在独立开发分支完成。下表均为本次实际执行，工作目录为对应子项目。前端使用 Node 直接运行本机依赖，未在线下载。后端测试使用临时库。
+
+| 阶段 | 命令 | 退出码与证据 |
+| --- | --- | --- |
+| 发布行为 | `python -m pytest -q tests/test_public_catalog.py` | 红 1，3 项失败。绿 0，3 项通过。验证首发、重复执行、下架保护及署名冲突回滚 |
+| 旧入口 | `node node_modules/vitest/vitest.mjs run tests/ecg-integration.spec.ts` | 红 1，3 项失败。移除独立页面创建关联、切换和快捷登录设置，保留已有授权撤销 |
+| 失效提示 | `node node_modules/vitest/vitest.mjs run tests/ecg-measurement-weekly.spec.ts` | 红 1，1 项仍引导重新关联。改为检查设备权限 |
+| 前端全量 | `node node_modules/vitest/vitest.mjs run` 和 `node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit` | 分别为 0 和 0。10 个文件共 65 项通过，仍有原有对话框可访问性提示 |
+| 后端全量 | `python -m pytest -q` | 0，137 项通过，1 条弃用提醒 |
+| 工作台 | `node --test tests/*.test.cjs` | 0，218 项通过。旧页面和个人菜单的两项约束已覆盖 |
+| 跨端回归 | `node work/133-daily.cjs` 和 `python work/133-isolation.py`（仓库根目录，临时脚本） | 最终分别 0、0。HTTPS 隔离包两账户，25 个话题、57 篇文章、6 项挑战分页去重，移动视口检索 e0103 并阅读，宽屏查看当天进度和退出。退出保留历史状态，第二账号无参与记录。旧地址 303 回首页且丢弃参数 |
+| 挑战进度 | `node work/133-counts.cjs`（仓库根目录，临时脚本） | 首次 1，计划尚未加载完。等待可用操作后重跑 0。三种行为各记入 3 天与 7 天挑战，撤销打卡只退回两项，恢复后周报与 6 项进度一致，另一账号为空 |
+
+**跨项目复测**　心电平台 `python -B -X utf8 -m unittest discover -s tests -p 'test_*.py' -v` 初次退出 1，发现单独打包时缺少统一登录组件。将其加入共用清单，独立运行 `test_pwa.py` 4 项通过。全量重跑退出 0，共 324 项，316 通过，8 项可选依赖跳过。Android 独立编译后运行 `java -cp work/133-java com.xiongbot.ecgrecords.WebPolicyTest` 退出 0，57 项通过。新版联测 APK 签名、对齐、资源与清单自检均通过。
+
+**首次进发现页连点**　首次公网检查中，单击显示内容，重复点击时接口返回 15 个话题而页面空白。用隔离 HTTPS 服务暂停首次登录，连续点「发现、社区、社区」后恢复。临时脚本 `node work/133-fast.cjs` 对修复前脚本退出 1，载入修复后的脚本退出 0。工作台先等待上一次加载完成，再响应最后一次切换。仓库根目录 `node --test 心电云端平台/tests/unified_navigation.test.cjs` 红 1、绿 0。心电平台 `node --test tests/*.test.cjs` 重跑 220 项通过，退出 0。
+
+**最终包与上线**　程序 `fd85186`。在新隔离库上依次运行 `node work/133-fast.cjs` 和 `node work/133-counts.cjs`，直接使用成品资源，退出均为 0。计数测试要求当天尚未阅读文章，复用已读账号会从 1 天开始。正式云端 `python work/qa133.py discovery` 修复前连点退出 1，修复后退出 0，社区和百科第一页分别显示 15、12 条，搜 e0103 命中 2 篇，6 项挑战可见。模拟器 `python work/133-mobile.py` 和 `python work/132-logout.py exit` 最终均为 0。手机仅指只读模拟器。正式环境不参加挑战和发帖，变更详情见[上线记录](../../docs/统一部署.md#1118-发布和回退)。上述 work 目录脚本仅供当次验收，不随安装包提交。
+
+## 统一登录与离线补传 1.1.16
+
+2026-12-22，安卓联测包 `f6af42c`，腾讯云服务端修订 `4ac2dcc`。使用测试账号和合成信号，未接入硬件。参见[操作说明](../../docs/手机端与安卓安装包.md#开启离线补传)和[上线记录](../../docs/统一部署.md#独立版本上线记录)。
+
+| 场景 | 实测及修正 |
+| --- | --- |
+| 单机解锁后补传 | Android 15 专用模拟器连接本机隔离 HTTPS 服务后断开转发，保存 7.4 秒模拟测量、活动 37 分钟日记及已打卡计划。强停重启并解锁仍显示待传 3 项。恢复连接后另一会话可读取记录，平均心率 80.2 次/分，日记和打卡匹配。 |
+| 换号与统一登录 | 换到第二个测试账号无法换绑，第二个账号的心电、日记及计划为空。切回原账号后补传成功。独立心伴授权前后分别核对档案，开启后可读原日记、没有测量权限，撤销后旧会话失效，原日记保留。 |
+| 安装与返回 | 首次使用不同签名被 Android 拒绝，核对证书后在 ECG_Pair35 从 1.1.13 无卸载覆盖升级到 1.1.16。修复从云端登录页返回时整个应用进入后台的问题。 |
+| 存储和回收站 | 初版补传记录能查看报告，但工作台存储计数为零。修订后沿用工作台编号，补测移入回收站、永久清理、重复提交不复活。 |
+| 公网复核 | 正式联测 APK 在模拟器飞行模式下保存 12.5 秒合成记录，先显示待传 1 项。联网后自动完成。独立会话仅查到一条，4,500 个采样点，手机从云端打开模拟测量报告与本机均显示 79.2 次/分、84.0%。测试测量已清理，账号已停用。 |
+
+测试命令与结果如下。两套后端使用各自的依赖环境。
+
+- 心伴 backend 执行 `python -m pytest -q tests/test_epic03_journal.py -k offline`，新增接口前返回 405，退出 1。实现后退出 0。全量 `python -m pytest -q` 通过 134 项，退出 0。
+- 心伴 frontend 执行 `npm.cmd run test -- --run tests/ecg-integration.spec.ts --maxWorkers=1 --minWorkers=1`，新增统一登录入口前退出 1，修复后通过 13 项。全量 `npm.cmd run test -- --run --maxWorkers=2 --minWorkers=1` 通过 62 项，`npm.cmd run build` 与测试均退出 0。
+- 心电平台执行 `node --test tests/phone_sync.test.cjs`，实现前退出 1。修复同步和授权页后，`node --test tests/*.test.cjs` 通过 212 项，退出 0。
+- 心电平台执行 `python -m unittest test_personal_cloud.PersonalCloudTests.test_offline_replay_identity_and_idempotence`，首次缺路由退出 1，后续补测发现存储计数错误退出 1，修订后退出 0。执行 `python -m unittest test_android_package test_personal_cloud test_platform_studio test_heartlife_studio test_heartlife_bridge`，通过 48 项，退出 0。
+- 根目录执行 `node 心电云端平台/android/tests/replay.cjs work/replay116/assets`，并发运行模拟器时一次内存不足退出 134，串行复测退出 0。核对旧档案、周报、笔记、资料导出响应、24 条公开回放、提前结束与趋势。
+
+## 安卓功能回归 1.1.13
+
+2026-12-22，Android 15 专用模拟器、桌面 Edge、独立临时心伴和工作台，全部使用测试数据。首次解锁读取原加密档案，保存后以 IndexedDB 事务完成为准。强制停止及模拟器重启后核对笔记、日记、习惯和周报。联测版通过 Android 系统文件选择器写入个人 JSON，取消后可重试，实测文件内容与关联的电脑测试账号一致。未改动服务器接口。
+
+| 检查 | 结果 |
+| --- | --- |
+| 单机笔记与百科 | 旧包大小写检索、空结果和草稿断言失败。修复后覆盖切换页面、保存、删除、空输入反馈。 |
+| 单机档案 | 原来 WebView 强制停止后可能回到旧值。模拟写入中断的测试先失败，改为等待事务提交后通过。旧密文保留，旧版本读不到新事务写入的内容。 |
+| 周报和打卡 | 嵌入页图表实测高度为零，已补齐影子 DOM 中的图表及内部容器尺寸。计划列表原来缺少连续天数字段，参照服务端按应执行日计算。 |
+| 显示与无障碍 | Edge 的初次检查在恢复默认显示后立即读到 22px。改用 Playwright 等待实际 CSS 达到 18px，并在刷新后再次核对。无障碍、键盘、字号、对比度和动效检查通过。 |
+
+复测命令及退出码如下。心电平台目录使用独立 Python 3.12 环境，加入 tests 搜索路径和项目时区库。心伴后端使用原 Windows 联测包依赖与项目 pytest 8.3.4。前端使用 Node 26 并设置 `NODE_OPTIONS=--no-experimental-webstorage`。
+
+- 心电平台执行 `node --test tests/*.test.cjs`，209 项通过，退出 0。执行 `python -m unittest -v test_android_package test_coaching test_course_link test_heartlife_bridge test_heartlife_studio test_personal_cloud test_platform_studio`，53 项通过，退出 0。
+- 心伴 backend 执行 `python -m pytest -q`，133 项通过，退出 0。frontend 执行 `npm.cmd run test -- --run --maxWorkers=2 --minWorkers=1`，61 项通过，退出 0。使用临时 Edge 配置指向本机独立测试服务执行 `node node_modules/@playwright/test/cli.js test -c ../../work/edge.config.cjs --reporter=list`，11 项通过，退出 0。
+- 仓库根目录执行 `node 心电云端平台/android/tests/replay.cjs work/chart-final/assets`，两个工作台导出响应、旧档案迁移、周报图形尺寸、笔记和 24 条公开回放通过，退出 0。安装包、截图与限制见本机 `dist/安卓功能验收-1.1.13.md`。
+
+## 云端同步复测 1.1.12
+
+2026-12-22，Android 15 模拟器、桌面 Edge、腾讯云 HTTPS 接口。使用两名临时普通用户，未使用真实心电或硬件。测试结束后通过应用接口清理本轮 3 条合成记录、解绑模拟设备并停用账号，启用账号数为 5。未运行真实采集或外部 AI。
+
+| 场景 | 结果 |
+| --- | --- |
+| 安卓发起 60 秒测量 | 电脑自动跟随。两端平均心率 74.8 次/分、质量通过率 96.7%。核对 21,600 行 CSV。 |
+| 电脑发起、旧客户端断网 | 结束请求重试被前一次进度查询阻塞。恢复网络后仍显示等待，最终保存 174.8 秒。平均心率 74.1 次/分，CSV 共 62,928 行。 |
+| 修复后复测 | 只将实时进度 GET 的超时从 60 秒改为 4 秒。模拟器 14:26:35 发出恢复网络指令，14:26:39 云端已完成。两端各显示同一条 105.9 秒记录、74.4 次/分、质量通过率 98.1%，CSV 共 38,124 行。模拟器约 28.6 秒后检测到完整报告。 |
+| 记录和报告 | 重登录后复核记录、报告及前次对比，校验所有 CSV 行的归属和序号，逐点比对接口返回的各末段波形。改名、备注、回收、恢复及日月年统计一致。实采统计保持为零。 |
+| 账号隔离 | 另一账号没有设备、任务或记录，无法查看前两次测量、波形、导出和报告。退出、停用及登录拒绝通过。 |
+| 旧记录的来源展示 | 原先误显示上传来源待确认。按 studio 中的设备、归档及示例标志区分来源。模拟器和桌面候选脚本的详情、摘要、打印预览已复核。 |
+
+两项新增用例先失败后通过。心电前端 Node 测试共 207 项通过，相关 Python 测试 52 项通过，解包 APK 回放 24 条公开片段通过。安卓 APK、云端包中的五个改动脚本与提交一致。电脑候选脚本通过本地替换静态资源测试，未将其作为服务器发布证据。
+
+### 1.1.12 上线后复核
+
+2026-12-22 晚，Edge 直接使用线上资源，安卓使用 1.1.12（16）。新增一个独立普通测试账号，仅绑定模拟设备。
+
+- 安卓发起 60 秒测量，电脑自动跟随。两端均为 74.8 次/分、96.7%。改名后手机列表更新，电脑重新登录后打印预览显示模拟来源。
+- 电脑发起 180 秒计划，实时计时和心率持续更新。安卓断网后提前结束，恢复网络约 7.6 秒后检测到报告。两端均为 44.7 秒、74.2 次/分、95.5%，可见前次对比。结束时刻以服务端收到请求为准。
+- 两次分别核对 21,600 和 16,092 个 CSV 采样点与波形，另开登录会话读取报告结果相同。
+- 联测后清除两条模拟记录、解绑模拟设备并停用测试账号。对照停写快照，原账号、23 条记录和 1,600 个数据块均未改变。
+
+## 云端工作台与安卓联测 1.1.11
+
+2026-12-22 通过独立版本 `7f26ba3` 验收。生产环境启用快捷登录的前提、一次性交换及退出失效先以失败用例验证，再实现并复测。修复了心伴 URL 规范化去掉末尾斜杠后配置误判的问题。
+
+- 心伴后端 pytest 133 项、前端 Vitest 61 项及类型检查通过。Node 26 使用 `NODE_OPTIONS=--no-experimental-webstorage` 避免原生存储遮蔽测试环境的 localStorage。
+- 心电工作台、账号桥接、配对、解读与安装包相关 unittest 52 项通过。心电前端 Node 测试 205 项通过。对 APK 解包后的 24 条公开回放、提前结束、历史隔离、实时及趋势心率进行回归。
+- 腾讯云回环临时库先验证双服务和授权，再从停写备份切换。电脑 Edge 写入合成日记，Android 15 模拟器读到后补填活动，桌面重新登录复核一致。清除合成日记并停用测试账号后，心电与心伴接口均拒绝旧会话。没有测试外部 AI 或实体硬件。
+- 安卓从 1.1.10 升级至 1.1.11。使用 Windows 1.1.10 便携包的运行时和模块，在隔离库配对后由手机发起模拟测量、电脑提前结束。两端时长均为 8.0 秒，平均心率按一位小数显示为 80.3 次/分。
+
+## 云端个人工作台隔离排练
+
+2026-12-22 在独立工作树验证。排练入口使用临时工作台账号、一体版专属的心伴子进程和独立数据库。合成数据及虚拟社区内容只供排练使用。
+
+| 验证 | 命令和结果 |
+| --- | --- |
+| 初始失败 | `python -m unittest test_system_release.SystemPackageTests.test_personal_package_requires_tracked_extension test_personal_cloud.PersonalCloudTests.test_cloud_companion_requires_secure_authenticated_session` 退出 1，尚无两个可选参数。新增并发和云端 AI 用例分别在修复前超时和断言失败，退出 1。 |
+| 回归 | 从心电目录将 tests 加入模块路径，`python -m unittest test_personal_cloud test_platform_studio test_heartlife_studio test_coaching test_course_link test_android_package` 退出 0，33 项通过。外部解读采用测试替身。 |
+| 打包及前端 | 在 tools 内执行 `python -m unittest test_system_release test_cloud_release` 退出 0，18 项中 1 项符号链接测试跳过。根目录 `python tools/run_checks.py --suite web` 退出 0，202 项通过。标准包和可选包分别构建成功。 |
+| 真实进程 | 按[排练说明](../../docs/统一部署.md#可选个人工作台与隔离排练)启动，`python tools/check_rehearsal.py SESSION` 退出 0。日记同账号跨会话可读，第二个账号不可见。归档重复、冲突、撤销与报告权限检查通过。Edge 的桌面和 375 像素视口、模拟器均可打开日记、计划和发现。 |
+| 待验收 | 未执行生产迁移、实机、实采或真实 AI 服务调用。临时心伴不会接管既有公网档案。 |
+
 > 状态枚举：`TODO` / `IN_PROGRESS` / `PASS` / `BLOCKED` / `DEFERRED`
 > 真实性声明：以下所有命令与退出码均为本轮实际执行记录。自动化测试 `PASS` 代表软件契约、权限隔离与多视口浏览器交互通过，不等同于临床有效性验证或真实多用户长期运营实验。
 
@@ -327,3 +478,51 @@ ZIP 的 5,341 个文件与 APK 的 68 个文件通过完整性、敏感文件名
 | PASS · 交互 | 使用成品资源、临时档案及回环服务，设 PACK=1、NODE_PATH 指向心伴前端 node_modules，执行 `node work/129-phone.cjs`、`node work/129-flow.cjs`、`node work/129-case.cjs` 各退出 0。覆盖单机时长与提前结束、日记、打卡、周报、恢复记录、320 像素小屏、双端同步、断线输入保留、跨端草稿冲突、报告直达和专业分析返回。多个测试服务、模拟器和打包并行时，公开 105 回放有一次 JSON 编码内存不足，关闭额外测试进程后单独重跑通过。模型回复沿用上版 105 已获授权的文本，未再次调用外部 API。 |
 | PASS · Android 15 | 只读测试 AVD ECG_API35，ADB 覆盖安装 1.1.14 → 1.1.15（18）。本机 emu129single.py 验证单机创建、测量、返回保护与保存。更新最终 APK 后用 emu129pc.py 和 emu129link.py 验证手动配对及登录。首次在采到信号前立即结束，显示“已取消，尚未采集”，没有报告。emu129retry.py 等待有效采样后提前结束，报告和返回通过。emu129recover.py 验证飞行模式恢复与列表入口，退出 0。 |
 | 未验证 | 本版未在实体手机上安装，未测试实体相机、真实硬件采集、临床有效性和公网部署。日记草稿只在当前登录的内存中暂存。 |
+
+## 2026-12-22 · 1.1.16（19）电脑和手机日常操作
+
+| 阶段 | 执行与结果 |
+|---|---|
+| Red → Green | 心伴前端运行 `node node_modules/vitest/vitest.mjs run --maxWorkers=1 --minWorkers=1 tests/quick-plan.spec.ts`，初测缺少 sleepParts，退出 1。平台在 test_platform_studio.py 新增 test_compact_replay_defers_intermediate_filters、test_journal_draft_is_private_by_account_and_channel，首次两项失败（完整滤波数据未按需加载、草稿接口 404）。分别见本地 work/130-earlyvue.txt 和 work/130-early.txt。补全实现后相关套件通过。 |
+| PASS · 跨端日记 | 本机 work/130-flow.cjs 检出手机保存 35 分钟后电脑从心电返回同一路由仍保留旧值，刷新时误入冲突选择。返回日记时先暂存当前输入，再重读同日数据。增加 ui03-home-journal-plans.spec.ts 覆盖同一路由重新进入，复测电脑读取 35、改为 42、加密暂存、刷新后恢复 42 通过。反向冲突仍须明确选择。 |
+| PASS · 心伴 | 在 heartlife/frontend 设置 `NODE_OPTIONS=--no-experimental-webstorage --max-old-space-size=1024`，执行上面的 Vitest 命令去掉文件名，10 个文件、64 项通过，退出 0。一次并行复测遇到内存不足，另一轮 PowerShell 异常，最终串行重跑见 work/130-vuefinal.txt。运行 `node node_modules/vue-tsc/bin/vue-tsc.js -b` 和 `node node_modules/vite/bin/vite.js build` 均退出 0。Vite 有大文件提示。 |
+| PASS · 平台 | 在心电云端平台执行 `node --test --test-isolation=none "tests/*.test.cjs"`，211 项通过。Python 3.12 执行 `python -B -X utf8 -m unittest discover -s tests -p test_coaching.py -v`，按同一方式运行 platform_studio、course、android_package、personal_cloud、auth，共 48 项通过。覆盖账号与草稿通道隔离、解读设置的验证失败保留和清除、回放与权限。 |
+| PASS · 页面 | 版本升级前在临时回环服务和无头 Edge 中串行运行 work/130-flow.cjs、130-phone.cjs、130-case.cjs，均退出 0。验证 320 至 375 像素手机页面、电脑联测、提前结束与专业视图、计划打卡、单机离线恢复、回收站、公开样本 105 的建议交互。AI 使用之前获准的回复在本机回放，未发起新请求。 |
+| PASS · 交付 | 核对 Windows 启动器文件版本、ZIP 和 APK 目录与内容、24 条公开数据、26 条手机片段及 171 篇文章。归档扫描首次在与模拟器并行时内存不足，改为分块校验后通过。APK 原签名一致。启动器在独立临时 LOCALAPPDATA 运行 `心电健康助手.exe --check`，验证窗体初始化、本地设置状态查询、两个服务启动和停止，退出 0。 |
+| PASS · Android 15 | ECG_API35 只读模拟器先后执行 adb install -r 覆盖 1.1.15 → 1.1.16（19）。在 work/ 下运行 emu130single.py 验证单机测量和返回保护，emu130pc.py 使用解压后的运行环境和临时档案。首次流程中断，恢复临时服务后 emu130link.py 和 emu130recover.py 验证手动配对、证书确认、登录、测量、报告、返回、飞行模式重连和列表入口，退出 0。临时服务与模拟器已关闭。 |
+| PASS · 成品回归 | WIN_DIR 指向解压后的应用文件，PACK=1，手机资源从最终 APK 提取。按顺序重跑 flow、phone、case 均退出 0，见 work/130-out-*.txt。移动到 1.1.16 交付目录后，重验三项 SHA-256、运行包内 `runtime/python.exe -B -X utf8 -m course --check` 和启动器 `--check` 均通过。文档及仓库检查通过，工具测试 37 项通过，1 项创建符号链接受限跳过。 |
+| 未验证 | 实体手机覆盖安装、相机扫码和局域网联测留到最后。未做实际硬件采集、临床有效性验证、DeepSeek 新密钥实连或公网部署。 |
+
+## 2026-12-22 · 1.1.17 补传中断恢复专项（隔离分支）
+
+- 在 `heartlife/backend` 运行 `python -B -m pytest -q`，退出 0，134 项通过。增加日记与计划的只读核对测试，分别验证不存在、完全相同和内容不同三种情况。接口沿用原有版本比较逻辑。
+- 在隔离目录用临时心伴数据库和无头浏览器 IndexedDB 模拟日记及打卡写入后丢失回执，重载并解锁后恢复。第二个会话核对睡眠 410 分钟、计划 1 项、打卡 1 次，另一账号为空。未操作生产服务或实体设备。
+
+## 2026-12-22 · 云端与离线一体版 1.1.17（20）
+
+| 结果 | 范围 |
+| --- | --- |
+| PASS · 后端 | 134 项通过。验证电脑导出仅含本人日记、计划与打卡，排除演示内容。 |
+| PASS · 前端 | 65 项通过，类型检查与根路径和子路径构建通过。 |
+| PASS · 隔离 HTTPS | 双窗口确认导入模拟测量、日记和计划。手机视口验证加密草稿刷新、保存、打卡和工作台周报。并发修改返回 409，保留两端内容并显示冲突。 |
+| PASS · 安卓资源 | 原有加密档案迁移及重载、资料导出取消与失败、24 条公开报告、提前结束和趋势通过。 |
+| 待验 | 真机覆盖安装、跨网络联测、实物采集。 |
+| PASS · 1.1.17 成品 | 双窗口补传和跨账号隔离复测通过。联测页面断网草稿、另一端保存后的冲突恢复通过。Android 15 模拟器覆盖升级、单机报告与云端登录注册入口通过。 |
+| PASS · 正式云端 | 已核对双库完整性、外键和原有数据。普通账号从工作台进入生活档案、计划及私人周报成功。仅验证在线 AI 授权预览。 |
+
+### 1.1.17 追加验收
+
+2026-12-22，在本机现有开发目录中运行以下验收。临时脚本、数据库、凭据和生成包不纳入仓库。命令仅标识本次执行，涉及公网写入或付费调用的命令不可作为自动回归任务。详见[版本与交付状态](../../docs/版本与交付状态.md#1117-全流程复测)。
+
+| 环境与命令 | 退出码及证据 |
+| --- | --- |
+| 交付包与本机联测，`node work/132-pair.cjs` | 0。临时账号验证配对、实时测量、草稿冲突、重连、日记保存和电脑端重新加载。 |
+| 回环 HTTPS，`python work/132-rehearse.py`、`node work/132-ux.cjs` | 均为 0。电脑与云端分别确认后导入 3 项，第二会话可见。并发日记写入得到预期的 409，保留两端内容。临时服务已停止，双库已清理。 |
+| 隔离双账号，`python work/132-isolation.py SESSION` | 首次 1，新建库的默认共享设备触发注册保护。仅在临时库配置与正式环境一致的逐账号授权后为 0。验证鉴权、换号、撤销、重复补传、定时测量、设备变更、归档及恢复。 |
+| 手机视口，`node work/132-daily.cjs` | 首次 1，测试保留原有 10 分钟却期望整点。显式选择 7 小时 0 分钟后为 0。周报显示睡眠 420 分钟、活动 38 分钟、打卡 1/1。计划编辑、撤销、暂停、恢复和切换账号后隔离通过。 |
+| 正式云端，`python work/qa132.py flow` 和 `python work/qa132.py readback` | 均为 0。安卓发起、电脑同步结束、重登复看、实采和模拟统计隔离通过。 |
+| Android 15 模拟器，`python work/mobile132.py single enable offline`、`python work/132-logout.py exit` | 均为 0。通过系统返回键切回单机。离线待传、恢复自动上传、退出登录后拒绝继续上传通过。 |
+| 公开回放，`python work/qa132.py ai` | 0。单次授权实测成功，未提交个人资料。 |
+| 正式页面，`python work/qa132.py discovery` | 探测脚本退出 0，内容验收未通过。三个正式列表为空，课堂模式有卡片。云端个人菜单仍显示旧关联入口。 |
+
+实体安卓设备、硬件及生产回退未测。

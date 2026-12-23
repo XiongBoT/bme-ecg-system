@@ -13,6 +13,134 @@ from server import create_app
 
 
 class PersonalCloudTests(unittest.TestCase):
+    def test_offline_replay_identity_and_idempotence(self):
+        from course.analysis import inputs, process
+        app=create_app(self.data)
+        c=self.login(app)
+        uid=c.get('/api/auth/me').json()['user']['id']
+        path='/api/studio/phone'
+        item=dict(owner=uid, id=str(uuid4()), kind='sim', ticks=131, planned=600,
+                  stamp=1797123456000, fingerprint=process('sim',*inputs('sim'))['fingerprint'])
+        def send(**updates):
+            return c.post(path,json={**item,**updates})
+        self.assertEqual(send(owner='another').status_code,403)
+        self.assertEqual(send(kind='afdb').status_code,422)
+        self.assertEqual(send(ticks=601).status_code,422)
+        self.assertEqual(send(fingerprint='0'*64).status_code,409)
+        sid=send().json()['session_id']
+        self.assertEqual(send().json()['session_id'],sid)
+        self.assertEqual(send(stamp=item['stamp']+1000).status_code,409)
+        self.assertEqual(send(ticks=132).status_code,409)
+        other=self.login(app)
+        self.assertEqual(other.get('/api/sessions').json()['total'],1)
+        wave=other.get('/api/sessions/'+sid+'/waveform?seconds=60').json()
+        self.assertEqual(len(wave['points']),131*36)
+        self.assertEqual(wave['session']['source'],'demo')
+        self.assertEqual(other.get('/api/studio/record/'+sid).json()['ticks'],131)
+        self.assertEqual(other.get('/api/studio/personal').json()['count'],1)
+        self.assertRegex(sid,r'^play_[a-f0-9]{32}$')
+        self.assertEqual(other.post('/api/sessions/'+sid+'/trash').status_code,200)
+        self.assertEqual(other.get('/api/studio/personal').json()['trash'][0]['sid'],sid)
+        self.assertEqual(send().status_code,409)
+        self.assertTrue(other.post('/api/studio/erase/'+sid,params={'confirm':sid}).json()['erased'])
+        self.assertEqual(send().status_code,409)
+        self.assertEqual(c.get('/api/studio/personal').json()['count'],0)
+
+    def test_cloud_workbench_no_implicit_grants_and_session_revocation(self):
+        os.environ['ECG_CLOUD_WORKBENCH_LOGIN']='1'
+        with self.assertRaises(RuntimeError):
+            create_app(self.data)
+        key=uuid4().hex
+        os.environ.update(ECG_HEARTLIFE_URL='https://cloud.example/heartlife/',
+                          ECG_HEARTLIFE_CLIENT_SECRET=key)
+        with patch('course.companion.install_assets'):
+            app=create_app(self.data)
+        c=self.login(app)
+        self.assertTrue(c.get('/api/auth/config').json()['unified_cloud'])
+        self.assertEqual(c.post('/api/heartlife/open',json={}).status_code,403)
+        self.assertFalse(c.get('/api/heartlife/link').json()['linked'])
+        ticket=c.post('/api/heartlife/open',json={'login_only':True}).raise_for_status().json()
+        path='/api/heartlife/workbench-session'
+        self.assertEqual(c.post(path,json=ticket).status_code,401)
+        c.headers['X-HeartLife-Key']=key
+        profile=c.post(path,json=ticket).raise_for_status().json()
+        self.assertTrue(profile['profile_only'])
+        self.assertIsNone(profile['code'])
+        self.assertEqual(c.post(path,json=ticket).status_code,401)
+        c.post('/api/auth/logout').raise_for_status()
+        self.assertEqual(c.post(path,json={'lease':profile['lease']}).status_code,401)
+
+    def test_desktop_import_rechecks_account_and_rejects_cross_owner(self):
+        app=create_app(self.data)
+        c=self.login(app)
+        from datetime import datetime, timezone
+        payload=dict(owner=c.get('/api/auth/me').json()['user']['id'],id=uuid4().hex,
+                     started=datetime.now(timezone.utc).isoformat(),kind='sim',planned=600,ticks=55,
+                     fingerprint=app.state.simulator.checked('sim',600)['fingerprint'])
+        path='/api/studio/desktop-import'
+        first=c.post(path,json=payload)
+        self.assertEqual(first.status_code,200,first.text)
+        self.assertEqual(c.post(path,json=payload).json(),first.json())
+        self.assertEqual(c.post(path,json=dict(payload,owner='other')).status_code,403)
+        self.assertEqual(c.post(path,json=dict(payload,ticks=32)).status_code,409)
+        self.assertEqual(c.get('/api/studio/desktop-items').status_code,404)
+        self.assertEqual(c.get('/api/studio/desktop-receipts/'+'a'*64).status_code,404)
+
+    def test_cloud_ai_is_opt_in_and_consent_is_single_use(self):
+        with patch.dict(os.environ,ECG_AI_CHAT_URL='https://example.test/chat/completions',
+                        ECG_AI_MODEL='mock',ECG_AI_KEY='fixture',ECG_CLOUD_AI_ENABLED='0'), \
+                patch('course.insights.recommend',return_value='review') as provider:
+            c=self.login(create_app(self.data))
+            sid=c.post(f'/api/studio/save/{uuid4()}/sim/600/600').raise_for_status().json()['session_id']
+            path='/api/studio/record/'+sid
+            self.assertIsNone(c.get(path).json()['insight']['provider'])
+            os.environ['ECG_CLOUD_AI_ENABLED']='1'
+            os.environ['ECG_AI_OWNER_ID']='another-user'
+            self.assertIsNone(c.get(path).json()['insight']['provider'])
+            os.environ['ECG_AI_OWNER_ID']=c.get('/api/auth/me').json()['user']['id']
+            insight=c.get(path).json()['insight']
+            payload=dict(consent=True,target=insight['target'],scope=insight['scope'])
+            provider.assert_not_called()
+            self.assertEqual(c.post(path+'/coaching',json=payload).json()['mode'],'AI 辅助解读')
+            self.assertEqual(c.post(path+'/coaching',json=payload).status_code,409)
+            provider.assert_called_once()
+
+    def test_public_replay_does_not_block_measuring(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from course.platform import PUBLIC
+        app=create_app(self.data)
+        checked=app.state.simulator.checked
+        started,release=Event(),Event()
+        def compute(kind,*args):
+            if kind in PUBLIC:
+                started.set()
+                release.wait(8)
+            return kind
+        with patch('course.platform.inputs',return_value=()), patch('course.platform.process',side_effect=compute), ThreadPoolExecutor(2) as pool:
+            slow=pool.submit(checked,next(iter(PUBLIC)),600)
+            try:
+                self.assertTrue(started.wait(3))
+                self.assertEqual(pool.submit(checked,'sim',600).result(timeout=2),'sim')
+            finally:
+                release.set()
+            self.assertIn(slow.result(),PUBLIC)
+
+    def test_cloud_companion_requires_secure_authenticated_session(self):
+        from course.companion import install_phone_routes
+        app=create_app(self.data)
+        install_phone_routes(app, 12345, cloud=True)
+        self.assertNotIn('/api/v1/{path}', {r.path for r in app.routes if hasattr(r,'path')})
+        with TestClient(app,base_url='https://cloud.example') as c:
+            self.assertEqual(c.get('/api/life-ui/me').status_code,401)
+            csrf=c.post('/api/auth/login',json=self.creds).json()['csrf_token']
+            self.assertEqual(c.get('/api/life-ui/me').status_code,403)
+            c.headers['X-CSRF-Token']=csrf
+            self.assertEqual(c.post('/api/life-ui/auth/login',json={}).status_code,403)
+            self.assertEqual(c.get('/api/v1/me').status_code,404)
+            c.base_url='http://cloud.example'
+            self.assertIn(c.get('/api/life-ui/me').status_code,(401,403))
+
     def setUp(self):
         folder=tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -39,6 +167,9 @@ class PersonalCloudTests(unittest.TestCase):
         first,second=self.login(app),self.login(app)
         config=first.get('/api/auth/config').json()
         self.assertTrue(config['personal_workspace'])
+        old = first.get('/heartlife-connect?companion=authorize',follow_redirects=False)
+        self.assertEqual(old.status_code,303)
+        self.assertEqual(old.headers['location'],'/')
         self.assertNotIn('studio',config)
         self.assertNotIn('self_register',config)
         self.assertNotIn('/api/auth/register',app.openapi()['paths'])
@@ -97,6 +228,10 @@ from server import create_app
 enabled = sys.argv[1]
 os.environ.update(ECG_PERSONAL_WORKSPACE=enabled, ECG_PUBLIC_ACCESS='0')
 assert Path('course/platform.py').is_file() == (enabled=='1')
+assert Path('course/companion.py').is_file() == (enabled=='1')
+assert not Path('course/drafts.py').exists()
+if enabled=='1':
+    from course.companion import install_cloud_workbench
 with tempfile.TemporaryDirectory() as data:
     app=create_app(data)
     assert ('/api/studio/options' in app.openapi()['paths']) == (enabled=='1')

@@ -72,6 +72,15 @@ class Settings(BaseSettings):
     ecg_external_url: str | None = None
     ecg_api_base_url: str | None = None
     ecg_client_secret: str = ""
+    ecg_cloud_workbench_login: bool = False
+
+    @property
+    def workbench_login_enabled(self) -> bool:
+        return self.app_env == "course" or (
+            self.app_env == "production" and self.ecg_cloud_workbench_login
+            and self.cookie_secure and self.cookie_path == "/heartlife/"
+            and self.is_ecg_integration_enabled
+        )
 
     @field_validator("cookie_path")
     @classmethod

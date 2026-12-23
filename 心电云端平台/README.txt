@@ -6,9 +6,13 @@
 
 云端导航（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/README.md） · 使用说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/使用说明.md） · 故障排查（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/故障排查.md）
 
+## 从手机离线补传
+
+使用安卓联测版 1.1.16 时，先确认云端账号与心伴档案（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#云端工作台登录），再在「手机单机 → 我的 → 云端账号与离线同步」开启补传（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/手机端与安卓安装包.md#开启离线补传）。仅在已解锁时补传，公开试用包不含此功能。
+
 ## 使用本地课堂版
 
-将 Windows 包完整解压。只用电脑选「启动心电健康助手.cmd」，手机参与选「启动手机联测.cmd」，自动排练选「一键展示.cmd」。三者任选其一。联测时手机打开同版 APK，扫码并核对电脑地址和指纹，再登录同一工作台账号。前两种方式使用同一份本机档案，自动排练使用隔离资料。详见课堂流程（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/12月26日软件汇报.md）。
+将 Windows 包完整解压。只用电脑选「启动心电健康助手.cmd」，手机参与选「启动手机联测.cmd」，自动排练选「一键展示.cmd」。三者任选其一。使用 Windows 课堂包 1.1.10 联测时，手机打开「心电助手联测」1.1.16，扫码并核对电脑地址和指纹，再登录同一工作台账号。前两种方式使用同一份本机档案，自动排练使用隔离资料。详见课堂流程（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/12月26日软件汇报.md）。
 
 ## 使用现有平台
 
@@ -23,7 +27,7 @@
 
 ### 先确认使用的是哪个版本
 
-服务器已于 2026-11-27 部署 `6ac70ff3`；公开 Android 1.1.0 仍来自 `87f23ba`，本次未升级终端或安装包。手机浏览器可打开心伴（https://62.234.150.104/heartlife/），使用独立心伴账号，按绑定流程（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#用户流程）关联本人心电账号；当前公开 APK 未内置该连接入口。
+浏览器随服务器更新，APK 内置页面需要安装新版。查看版本对照（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/版本与交付状态.md#版本对照）可区分安卓联测包与公开试用版。手机和电脑使用云端工作台时登录原心电账号即可，已有独立心伴（https://62.234.150.104/heartlife/）数据时请按账号衔接步骤（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#云端工作台登录）关联。
 
 先查看客户端显示的版本，再对照版本与交付状态（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/版本与交付状态.md）中的源码提交、公开安装包和最近部署记录。Android 内置页面随 APK 更新；旧 1.0.0 的“记录、结果、账号”界面需手动安装新版才能更新。浏览器和 Windows 打开的网页随服务器更新，Windows 启动器版本单独维护。账号申请、固定时长测量等功能还需要配套服务和终端，不能仅凭 APK 或本地源码版本判断线上可用性。
 
@@ -76,7 +80,14 @@ QRS/RR 与 HRV 的公开数据复跑步骤集中在研究工具（https://github
 
 当前主分支已合入心电健康助手，操作见心电健康助手 1.1.0（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/心电健康助手.md）：登录页申请账号、管理员审核、记住登录、日／月／年趋势和 1／3／5 分钟测量。手机发起采集需配套更新云端与终端；Android 还需包含对应页面的 APK。浏览器无需安装 APK。
 
-本文按 2026-11-27 已部署的 `6ac70ff3` 网页功能和按钮名称说明操作。公开 APK 仍来自 `87f23ba`，较早页面的入口可能不同；真实账号和设备流程待验收。源码、安装包、服务器部署及实机验证分别查版本与交付状态（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/版本与交付状态.md）。
+云端工作台现已支持用同一项目账号进入日记、计划和发现。在独立心伴中已有资料时，按账号衔接步骤（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#云端工作台登录）操作。旧版网页和公开 APK 的部分按钮名称与联测版不同，先看版本对照（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/版本与交付状态.md#版本对照）。
+
+### 跨端查看同一次测量
+
+1. 手机选择「云端工作台」，电脑打开心电工作台（https://62.234.150.104/），登录同一个项目账号。若使用课堂电脑，请改为扫码配对并在两端登录本机账号。
+2. 任选一端发起测量，另一端查看同步波形。断网时点过「提前结束」且页面仍在等待确认，请保留页面、恢复网络并核对最终时长。服务端收到请求前可能仍在计时。
+3. 结束后在「最近记录」对照实际时长、测量时间、来源和报告。模拟测量不计入实采统计。查看旧记录时也可核对打印预览的来源标识。
+4. 生活资料与心电数据的导出入口不同。日记、习惯和社区资料用「个人资料与家庭 → 数据与隐私」导出 JSON，心电波形用记录页的 CSV 导出。见安卓说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/手机端与安卓安装包.md#联测版覆盖升级）。
 
 | 要完成的事 | 章节 |
 | --- | --- |
@@ -285,6 +296,17 @@ python tools/restore_database.py /实际数据目录/backups/ecg-backup-任务�
 # 云端故障排查
 
 快速开始（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/快速开始.md） · 使用说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/docs/使用说明.md） · 辅助工具（https://github.com/XiongBoT/bme-ecg-system/blob/main/心电云端平台/tools/README.md）
+
+## 手机联测版常见问题
+
+| 现象 | 处理方法 |
+| --- | --- |
+| 登录成功，日记或测量记录为空 | 核对手机单机、扫码连接电脑和云端工作台三个入口。确认另一端登录同一服务的同一账号，再清除筛选并查看回收站。核对档案与登录入口（https://github.com/XiongBoT/bme-ecg-system/blob/main/heartlife/docs/心电集成.md#云端工作台登录），旧独立档案不按同名合并 |
+| 离线点了提前结束，仍在计时 | 保留测量页，恢复网络，等待确认后核对报告的实际结束时间。不要重复发起新测量 |
+| 单机升级后找不到旧内容 | 确认包名、原档案名和使用模式。请保留应用数据，避免卸载、降级或重复建档。新版仅能读取设备上已有的加密档案 |
+| 离线记录未出现在云端 | 检查「我的 → 云端账号与离线同步」是否已确认同一账号和生活档案。保持解锁并联网，查看待传或冲突提示，详见补传说明（https://github.com/XiongBoT/bme-ecg-system/blob/main/docs/手机端与安卓安装包.md#开启离线补传） |
+| 周报有数字但图表空白，或打卡后连续天数异常 | 安卓联测版升级至 1.1.16。未记录日期留空，休息日不计入连续天数。电脑浏览器的界面取决于服务器部署版本 |
+| 提示已导出却找不到 JSON | 1.1.13 会打开系统文件选择器。检查所选目录和保存结果，取消后可重试。大于 8 MiB 的文件改从电脑导出 |
 
 ## 本机手机连接
 

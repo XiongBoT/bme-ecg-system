@@ -16,7 +16,7 @@ ROOT=Path(__file__).resolve().parent
 PROJECT=ROOT.parent
 WEB=PROJECT/'web'
 ASSETS=('applications.js','health.js','health_core.js','health.css','navigation.css','index.html','app.js','workspace.js','devices.js','measurement.js','mobile.js',
-        'heartlife_core.js','heartlife-connect.html','heartlife-connect.js','heartlife-connect.css','unified.js','unified.css',
+        'heartlife_core.js','unified.js','unified.css',
         'workflow_core.js','review.js','tasks.html','operations.html','workflow-page.js','workflow.css',
         'annotations.js','annotations.css','backup-schedule.js',
         'physiology.js','physiology.css','experience_core.js','experience.js','experience.css',
@@ -35,13 +35,15 @@ def prepare_assets(destination: Path):
         if name.endswith('.html'):
             html=source.read_text(encoding='utf-8')
             html=html.replace('<html lang="zh-CN">','<html lang="zh-CN" data-native-app="android">')
+            if name=='index.html':
+                html=html.replace('<html ', '<html data-life-export="android" ',1)
             html=re.sub(r'<script src="/assets/pwa.js" defer></script>','',html)
             html=re.sub(r'<link rel="manifest"[^>]*>','',html)
             html=html.replace('</head>','<style>.app-access,#account-install,#login-download,#nav-download{display:none!important}</style></head>')
             target.write_text(html,encoding='utf-8',newline='\n')
         else: shutil.copyfile(source,target)
     # Ensure no linked asset is missing. Do not package data, credentials or fixtures.
-    for name in ('index.html','device-manager.html','heartlife-connect.html'):
+    for name in ('index.html','device-manager.html'):
         for linked in re.findall(r'(?:src|href)="/assets/([^"?#]+)"',(destination/'web'/name).read_text(encoding='utf-8')):
             if not (destination/'web'/linked).is_file(): raise ValueError('Unpackaged asset: '+linked)
 
@@ -67,8 +69,6 @@ def prepare_link(destination: Path, companion=False, phone=False):
                 shutil.copyfile(file,life/file.name)
         loader='<script src="/assets/link.js"></script>'
         (life/'index.html').write_text(index.replace('<head>','<head>'+loader),encoding='utf8')
-        connect=(web/'heartlife-connect.html').read_text(encoding='utf8')
-        (web/'linked-connect.html').write_text(connect.replace('<head>','<head>'+loader),encoding='utf8')
         linked=web/'linked.html'
         linked.write_text(linked.read_text(encoding='utf8').replace('<head>','<head><meta name="paired-life" content="1">'),encoding='utf8')
     if phone:
@@ -133,7 +133,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="18"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.15"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="22"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.19"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
@@ -142,7 +142,7 @@ def main():
                           '    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n'
                           '    <application ')
         manifest.write_text(text,encoding='utf-8')
-        for name in ('PairCamera.java','PairQr.java'):
+        for name in ('PairCamera.java','PairQr.java','PhoneCloud.java'):
             shutil.copyfile(ROOT/name,sources/name)
         shutil.copyfile(ROOT/'LinkActivity.java',sources/'LinkActivity.java')
     (res/'drawable').mkdir(exist_ok=True)

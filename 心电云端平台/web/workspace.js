@@ -14,7 +14,7 @@ function clearAccount() {
   state.ready=false; state.user=null; state.csrf=''; state.sessions=[]; state.selected=null;
   $('nav-tasks').hidden=$('account-admin-group').hidden=$('account-work-group').hidden=$('account-security-group').hidden=true;
   $('account-heartlife-group').hidden=true;$('heartlife-entry').removeAttribute('href');
-  $('heartlife-entry').onclick=$('companion-start').onclick=null;
+  $('companion-start').hidden=true;$('companion-start').removeAttribute('href');
   text('nav-username','');text('account-role','');
   state.wave=null; state.analysis=null; state.analyzing=null; state.views.clear(); state.page=0;
   state.busy=false; state.total=0; state.filters={}; state.analysisKey=''; state.tableKey=''; state.listKey='';
@@ -45,7 +45,7 @@ function showLogin(message='') {
 let companionRevision=0;
 async function refreshCompanion(){
   if(!state.studio||!state.ready||!state.user||!state.heartlifeUrl)return;
-  if(state.localStudio){
+  if(state.localStudio||state.unifiedCloud){
     window.UnifiedHealth?.start();
     return;
   }
@@ -55,31 +55,14 @@ async function refreshCompanion(){
     const link=await (await api('/api/heartlife/link')).json();
     if(epoch!==state.epoch||revision!==companionRevision||!state.ready)return;
     const entry=$('companion-start');
-    entry.href=link.linked?state.heartlifeUrl.replace(/\/$/,'')+'/ecg':'/heartlife-connect';
-    entry.textContent=link.local_login?'我的心伴':link.linked?'心伴日记与测量':'连接心伴';
-    entry.onclick=link.local_login?async event=>{
-      event.preventDefault();
-      if(!link.linked){
-        const panel=$('join-companion');
-        $('join-allow').checked=false;
-        panel.showModal();
-        return;
-      }
-      await openCompanion(false);
-    }:null;
-  }catch{ /* The authorization page remains usable while offline. */ }
+    entry.hidden=!link.linked;
+    if(link.linked){
+      entry.href=state.heartlifeUrl.replace(/\/$/,'')+'/ecg';
+      entry.textContent='心伴日记与测量';
+    }else entry.removeAttribute('href');
+  }catch{ /* Leave the optional shortcut hidden until permissions are known. */ }
 }
 
-async function openCompanion(allow){
-  const epoch=state.epoch;
-  try{
-    const result=await (await api('/api/heartlife/open',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify(allow===undefined?{login_only:true}:{measurement_allowed:allow})})).json();
-    if(epoch!==state.epoch||!state.ready)return;
-    location.assign(state.heartlifeUrl.replace(/\/$/,'')+'/#workspace='+result.ticket);
-  }catch(e){notice(e.message)}
-}
-$('join-profile').onclick=()=>{$('join-companion').close();void openCompanion($('join-allow').checked)};
 function enterWorkspace(payload) {
   clearAccount(); state.user=payload?.user || null; state.csrf=payload?.csrf_token || ''; state.ready=true;
   $('login-panel').hidden=true; $('workspace-shell').hidden=false; $('password').value='';
@@ -103,19 +86,8 @@ function enterWorkspace(payload) {
     $('trend-choice').hidden=false;
     $('trend-source').value=state.localStudio?'demo':'real';
     const currentEpoch=state.epoch;
-    const companion=$('companion-start');
-    companion.hidden=state.localStudio||!state.heartlifeUrl;
-    if(state.heartlifeUrl){
-      companion.href='/heartlife-connect';
-      companion.textContent='连接心伴';
-      void refreshCompanion();
-      if(state.localStudio && !window.UnifiedHealth && new URLSearchParams(location.search).get('companion')==='authorize'){
-        history.replaceState(null,'',location.pathname);
-        $('join-allow').checked=false;
-        $('join-owner').textContent=state.user.username;
-        $('join-companion').showModal();
-      }
-    }
+    $('companion-start').hidden=true;
+    if(state.heartlifeUrl)void refreshCompanion();
     import('/studio-assets/personal.js').then(({personal})=>{
       if(currentEpoch!==state.epoch||!state.ready)return;
       state.personal=personal({$,api,openStudio,reloadList,current:()=>currentEpoch===state.epoch&&state.ready});
@@ -399,7 +371,8 @@ async function initialize() {
     $('pair-phone').hidden=!(config.pairing && location.hostname==='127.0.0.1');
     $('login-pair').hidden=$('pair-phone').hidden;
     if(config.self_register||state.studio)configureStudio(Boolean(config.self_register));
-    state.heartlifeUrl=typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
+    state.unifiedCloud=Boolean(config.personal_workspace&&config.unified_cloud);
+    state.heartlifeUrl=state.unifiedCloud?location.origin:typeof ECGHeartLife==='undefined'?null:ECGHeartLife.safeUrl(config.heartlife_url);
     if(state.auth) {
       state.token='';sessionStorage.removeItem('ecg-token');
       try {const payload=await (await api('/api/auth/me')).json();if(generation===initializeGeneration&&epoch===state.epoch)enterWorkspace(payload);}
@@ -460,6 +433,18 @@ if(typeof window!=='undefined' && typeof location!=='undefined' && location.host
     if(!$('login-panel').hidden)connectionStatus();
   };
 }
+function studioRequester(current){
+  return async(path,method='GET',payload=null)=>{
+    if(!current())throw Error('登录状态已变更');
+    // The next successful progress poll retries any unconfirmed stop.
+    // A stale network connection must not hold it up like a large waveform.
+    const timeoutMs=method==='GET' && path.startsWith('live/') ? 4000 : 60000;
+    const options={method,timeoutMs};
+    if(payload){options.body=JSON.stringify(payload);options.headers={'Content-Type':'application/json'}}
+    return (await api('/api/studio/'+path,options)).json();
+  };
+}
+
 // Restored sessions must wait for all deferred navigation handlers.
 if(document.readyState==='interactive')document.addEventListener('DOMContentLoaded',initialize,{once:true});
 else initialize();
@@ -482,12 +467,9 @@ function closeStudio(){
 }
 async function openStudio(record=null,live=null,returnUrl=null){
   if(!state.studio||!state.user)return;
-  const epoch=state.epoch,version=++studioGeneration;
+  const epoch=state.epoch,version=++studioGeneration,originScroll=window.scrollY;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
-  const request=async(path,method='GET',payload=null)=>{
-    if(!current())throw Error('登录状态已变更');
-    return (await api('/api/studio/'+path,{method,timeoutMs:60000,...(payload?{body:JSON.stringify(payload),headers:{'Content-Type':'application/json'}}:{})})).json();
-  };
+  const request=studioRequester(current);
   try{
     const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
     if(!current())return;
@@ -517,7 +499,7 @@ async function openStudio(record=null,live=null,returnUrl=null){
         selectSession(sid);
         if(typeof MobileUI!=='undefined')MobileUI.filtersChanged();
       }
-      reloadList();state.personal?.refresh();window.scrollTo(0,0);
+      reloadList();state.personal?.refresh();window.scrollTo(0,record?originScroll:0);
     };
     $('workspace-shell').hidden=true;
     host.hidden=false;

@@ -85,26 +85,15 @@ describe('HeartLife ECG account integration', () => {
     expect(wrapper.get('a[href="https://ecg.example.test/"]').attributes('rel')).toBe('noopener noreferrer')
   })
 
-  it('requires explicit consent and sends only a code with CSRF, clearing it after binding', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation((input, options) => {
-      if (options?.method === 'POST') return Promise.resolve(json(linked))
-      return Promise.resolve(json(String(input).includes('/summary') ? summary() : unlinked))
-    })
-    const storage = vi.spyOn(Storage.prototype, 'setItem')
+  it.each([true,false])('unlinked records have no code or login switching UI (unified %s)', async (enabled) => {
+    useAuthStore().publicConfig.workbench_login_enabled = enabled
+    const calls = vi.spyOn(globalThis,'fetch').mockImplementation(async () => json(unlinked))
     const wrapper = await render()
-    expect(wrapper.find('a[href="https://ecg.example.test/heartlife-connect"]').exists()).toBe(true)
-    await wrapper.get('#ecg-link-code').setValue('test-onetime-code-abcdefghijklmnopqrstuvwxyz')
-    expect(button(wrapper, '确认关联').attributes('disabled')).toBeDefined()
-    await wrapper.get('input[type="checkbox"]').setValue(true)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    const post = fetchMock.mock.calls.find(([, options]) => options?.method === 'POST')!
-    expect(post[0]).toBe('/api/v1/me/ecg/link')
-    expect(JSON.parse(post[1]!.body as string)).toEqual({ code: 'test-onetime-code-abcdefghijklmnopqrstuvwxyz' })
-    expect(new Headers(post[1]!.headers).get('X-CSRF-Token')).toBe('hl-test-csrf')
-    expect(wrapper.text()).toContain('心电账号：ecg_alice')
     expect(wrapper.find('#ecg-link-code').exists()).toBe(false)
-    expect(storage).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toMatch(/关联码|快捷登录|切换到原|绑定心电|确认关联|允许工作台/)
+    expect(wrapper.find('a[href*="heartlife-connect"]').exists()).toBe(false)
+    expect(wrapper.find('a[href="https://ecg.example.test/"]').exists()).toBe(true)
+    expect(calls.mock.calls.every(([,opts]) => !opts?.method || opts.method==='GET')).toBe(true)
   })
 
   it('shows missing heart rate as unavailable and preserves gaps in the plotted series', async () => {
@@ -116,23 +105,6 @@ describe('HeartLife ECG account integration', () => {
     expect(rows[0].text()).toContain('暂无数据')
     expect(rows[0].findAll('td')[0].text()).toBe('0')
     expect(wrapper.get('a[href="https://ecg.example.test/?record=record-a"]').text()).toBe('查看记录与报告')
-  })
-
-  it('rechecks the persisted status after an uncertain binding response before allowing another attempt', async () => {
-    let readCount = 0
-    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, options) => {
-      if (options?.method === 'POST') return Promise.resolve(json({ error: { code: 'ECG_UNAVAILABLE', message: '授权状态待确认' } }, 503))
-      readCount += 1
-      return Promise.resolve(json(readCount === 1 ? unlinked : { ...unlinked, revocation_pending: true }))
-    })
-    const wrapper = await render()
-    await wrapper.get('#ecg-link-code').setValue('uncertain-one-time-code')
-    await wrapper.get('input[type="checkbox"]').setValue(true)
-    await wrapper.get('form').trigger('submit')
-    await flushPromises()
-    expect(wrapper.text()).toContain('授权状态待确认')
-    expect(wrapper.find('#ecg-link-code').exists()).toBe(false)
-    expect(button(wrapper, '重试撤销')).toBeDefined()
   })
 
   it('discards an older period response even when the transport ignores abort', async () => {
@@ -165,19 +137,19 @@ describe('HeartLife ECG account integration', () => {
     expect(wrapper.text()).not.toContain('ecg_alice')
   })
 
-  it('replaces an old account view immediately and rejects its late mutation response', async () => {
+  it('rejects a delayed previous account link when the signed-in user changes', async () => {
     const slow = deferred<Response>()
-    vi.spyOn(globalThis, 'fetch').mockImplementation((_input, options) => options?.method === 'POST' ? slow.promise : Promise.resolve(json(unlinked)))
+    let calls = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => ++calls === 1 ? slow.promise : Promise.resolve(json(unlinked)))
     const wrapper = await render()
-    await wrapper.get('#ecg-link-code').setValue('code-for-alice')
-    await wrapper.get('input[type="checkbox"]').setValue(true)
-    await wrapper.get('form').trigger('submit')
-    useAuthStore().user = { ...useAuthStore().user!, id: 'hl-user-b', account: 'bob' }
+    const auth = useAuthStore()
+    auth.user = { ...auth.user!, id: 'hl-user-b', account: 'bob' }
     await flushPromises()
     slow.resolve(json(linked))
     await flushPromises()
     expect(wrapper.text()).not.toContain('ecg_alice')
-    expect((wrapper.get('#ecg-link-code').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('#ecg-link-code').exists()).toBe(false)
+    expect(wrapper.text()).toContain('在工作台查看本人')
   })
 
   it('hides late summaries during revoke and offers retry when the remote revoke is pending', async () => {
@@ -205,7 +177,7 @@ describe('HeartLife ECG account integration', () => {
     await button(wrapper, '重试撤销').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('已解除关联')
-    expect(wrapper.find('#ecg-link-code').exists()).toBe(true)
+    expect(wrapper.find('#ecg-link-code').exists()).toBe(false)
   })
 
   it('clears old data on a failed refresh without signing the HeartLife user out', async () => {

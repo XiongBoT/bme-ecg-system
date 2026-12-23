@@ -91,6 +91,8 @@ def validate(url, model, key):
 
 
 def configuration():
+    if os.getenv('ECG_DEPLOYMENT') == 'cloud' and os.getenv('ECG_CLOUD_AI_ENABLED') != '1':
+        return None
     if any(name in os.environ for name in ENV):
         try:
             return validate(*(os.getenv(name, '').strip() for name in ENV))
@@ -135,7 +137,7 @@ PROVIDER_ERRORS = (HTTPException, LookupError, ValueError, TypeError, OSError, R
 SCOPE = 'patient-v3'
 
 
-def coaching(info, kind, consent=False, target=None, *, record_id=''):
+def coaching(info, kind, consent=False, target=None, *, record_id='', online=True):
     """Only the public catalog route may opt in to educational case review."""
     src = info.get('public_source')
     public = kind == 'public' and bool(src)
@@ -157,7 +159,7 @@ def coaching(info, kind, consent=False, target=None, *, record_id=''):
     if rate is None or usable < 10 or quality < .8 or stats.get('intervals', 0) < 5:
         return dict(mode=mode, text=context+'\n本次信息有限，暂不提供在线建议。\n'+care, provider=None)
     advice = LOCAL_ADVICE
-    config = configuration()
+    config = configuration() if online else None
     pairs = stats['successive_pairs']
     metrics = dict(source='实采' if real else '模拟', seconds=round(seconds, 1),
                    usable_seconds=round(usable, 1), quality_percent=round(quality*100),
@@ -176,7 +178,7 @@ def coaching(info, kind, consent=False, target=None, *, record_id=''):
             care = '心慌反复或越来越频繁时，请带记录就医，医生可评估是否需要做动态心电图。\n'+URGENT
         elif not public and (rate < 60 or rate > 100):
             care = '若在安静休息时仍反复出现类似心率，请咨询医生。\n'+care
-    extra = dict(provider=None, hint='可在电脑端运行“配置AI解读.cmd”启用在线解读。')
+    extra = dict(provider=None, hint='云端暂未为此账号启用在线解读。' if os.getenv('ECG_DEPLOYMENT')=='cloud' else '可在电脑启动窗口下方设置 AI 解读。')
     if config:
         url, model, _ = config
         binding = hashlib.sha256(json.dumps([SCOPE, record_id, url, model, metrics]).encode()).hexdigest()

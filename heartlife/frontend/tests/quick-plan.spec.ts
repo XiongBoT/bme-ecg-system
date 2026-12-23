@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { planBody, dailyChoices } from '../src/utils/quickPlan'
+import { planBody, dailyChoices, sleepParts } from '../src/utils/quickPlan'
 
 it('creates a daily habit and only enables reminders with a valid time', () => {
   expect(planBody(' 记录心情 ', '', [1,2,3,4,5,6,7])).toEqual({
@@ -13,4 +13,11 @@ it('creates a daily habit and only enables reminders with a valid time', () => {
 it('offers one-tap daily starters without duplicating active or paused plans', () => {
   expect(dailyChoices([])).toEqual(['晚饭后散步', '健康日记', '按时饮水'])
   expect(dailyChoices([{title:' 健康日记 '}, {title:'按时饮水'}])).toEqual(['晚饭后散步'])
+})
+
+it('keeps missing sleep separate from zero and carries minutes through midnight',()=>{
+  expect(sleepParts('')).toEqual(['',''])
+  expect(sleepParts('0')).toEqual(['0','0'])
+  expect(sleepParts('421')).toEqual(['7','1'])
+  expect(sleepParts('1440')).toEqual(['24','0'])
 })

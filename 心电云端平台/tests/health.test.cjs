@@ -25,3 +25,10 @@ test('quick start defaults to a minute and only uses the bound, ready simulator'
   assert.equal(core.canQuickStart([device,{...device,simulated:false}],'demo'),false);
   assert.equal(core.canQuickStart([],null),false);
 });
+
+test('today shows the next incomplete plan from either store',()=>{
+  assert.equal(core.todaySummary([]).title,'从一个小习惯开始');
+  assert.deepEqual(core.todaySummary([{completed:true},{today_completed:true},{title:'晚饭后散步'}]),
+    {title:'晚饭后散步',count:'2 / 3'});
+  assert.equal(core.todaySummary([{today_completed:true}]).title,'今天的计划已完成');
+});

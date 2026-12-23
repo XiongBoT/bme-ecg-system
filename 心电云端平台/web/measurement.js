@@ -5,19 +5,20 @@ function renderMeasurement(session) {
   $('measurement-panel').hidden=!session;
   if(!session) return;
   const s=session, m=s.measurement_summary, stats=m?.analysis_stats;
+  const studio=s.studio && ECGExperience.studioInfo(s);
   if(typeof document!=='undefined' && document.getElementById?.('stat-heart')){
-    text('stat-heart',s.studio?'心率 · 回放':'心率 · 终端统计');
-    text('stat-quality',s.studio?'信号质量 · 回放':'有效信号 · 终端统计');
-    text('stat-class',s.studio?'心搏分类 · 回放':'心搏分类 · 终端保存');
+    text('stat-heart',studio?'心率 · '+studio.label:'心率 · 终端统计');
+    text('stat-quality',studio?'信号质量 · '+studio.label:'有效信号 · 终端统计');
+    text('stat-class',studio?'心搏分类 · '+studio.label:'心搏分类 · 终端保存');
   }
   if(s.studio){
     const c=s.studio;
-    text('measurement-plan','计划 '+c.planned/10+' 秒 · 已播放 '+c.ticks/10+' 秒');
+    text('measurement-plan','计划 '+c.planned/10+' 秒 · '+(studio.measurement?'已测量 ':'已播放 ')+c.ticks/10+' 秒');
     text('measurement-heart',c.rate==null?'暂无有效心搏':'均值 '+c.rate.toFixed(1)+' 次/分');
     text('measurement-quality','质量通过率 '+(c.quality*100).toFixed(1)+'% · 检出 '+c.peaks+' 搏');
     text('measurement-class',c.kind==='real'?'N '+c.counts.N+' / S '+c.counts.S+' / V '+c.counts.V:'合成数据不分类');
-    text('measurement-state',c.ticks<c.planned?'回放提前结束，已保存实际片段':'回放已保存');
-    text('measurement-next','回放记录不计入实采趋势。打开专业分析可复核心搏位置。');
+    text('measurement-state',studio.title);
+    text('measurement-next','模拟与回放记录不计入实采趋势。打开专业分析可复核心搏位置。');
     return;
   }
   const real=s.source==='serial', hr=real && s.sample_count>0 ? stats?.hr : null;

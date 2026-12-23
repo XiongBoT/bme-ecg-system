@@ -12,7 +12,7 @@ MEMBERS = (
     'server.py', 'protocol.py', 'run_server.py', 'uploader.py', 'requirements.txt', 'requirements-model.txt',
     'auth_store.py', 'workspace_store.py', 'analysis_tasks.py', 'manage_accounts.py', 'measurement_store.py',
     'account_applications.py', 'web/applications.js', 'health_routes.py', 'web/health.js', 'web/health_core.js', 'web/health.css', 'web/navigation.css', 'web/unified.css', 'web/unified.js',
-    'heartlife_bridge.py', 'web/heartlife_core.js', 'web/heartlife-connect.html', 'web/heartlife-connect.js', 'web/heartlife-connect.css',
+    'heartlife_bridge.py', 'web/heartlife_core.js',
     'device_store.py', 'device_routes.py', 'web/devices.js',
     'admin_console.py', 'web/admin-common.js', 'web/admin.css',
     'update_routes.py', 'client-releases.json', 'web/update_notice.js', 'web/update_notice.css',
@@ -48,7 +48,7 @@ MEMBERS = (
 def personal_files():
     """Pin the optional workspace to this checkout. No CSV, account DB or local launcher."""
     sources = {
-        'course': ('__init__.py','analysis.py','insights.py','public_ecg.py','platform.py','terminal.py','personal.py','exchange.py'),
+        'course': ('__init__.py','analysis.py','insights.py','public_ecg.py','platform.py','companion.py','terminal.py','personal.py','exchange.py'),
         'course/web': ('index.html','personal.js','plots.js','screening.js','studio.js','studio.css'),
         '树莓派心电终端': ('contracts.py','signal_analysis.py','rpeak_detector.py','signal_quality.py',
                           'notch_filter.py','preprocessing.py'),

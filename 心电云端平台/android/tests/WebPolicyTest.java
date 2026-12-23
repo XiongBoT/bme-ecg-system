@@ -8,7 +8,7 @@ public final class WebPolicyTest {
         for(String uri:new String[]{"http://62.234.150.104/","https://62.234.150.104.evil.test/","https://62.234.150.104@evil.test/","https://user@62.234.150.104/","https://62.234.150.104:444/","file:///etc/passwd","javascript:alert(1)","data:text/html,test","//62.234.150.104/"})check(!WebPolicy.trusted(uri));
         check("web/index.html".equals(WebPolicy.asset("/")));
         check("web/device-manager.html".equals(WebPolicy.asset("/devices")));
-        check("web/heartlife-connect.html".equals(WebPolicy.asset("/heartlife-connect")));
+        check(WebPolicy.asset("/heartlife-connect")==null);
         check(WebPolicy.asset("/heartlife/")==null);
         check(WebPolicy.asset("/heartlife/assets/app.js")==null);
         check("web/mobile.js".equals(WebPolicy.asset("/assets/mobile.js")));

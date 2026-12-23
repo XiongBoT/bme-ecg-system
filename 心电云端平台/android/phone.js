@@ -1,11 +1,14 @@
 import {renderScreening} from '/studio-assets/screening.js';
 import {bindPlots} from '/studio-assets/plots.js';
-import {unlock,summary,lifeRequest,dateOf} from './phone-store.mjs';
+import {unlock,profileStorage,summary,lifeRequest,dateOf,formatRate,phoneSync} from './phone-store.mjs';
 
 const $=id=>document.getElementById(id);
 const {drawWave,drawTrack,teal,clock,stateText}=bindPlots($);
 const shadow=$('life-host').attachShadow({mode:'open'});
 const screen=$('screen'),drawer=$('personal');
+const overview=ECGHealth.overview($('home'),()=>openLife('/plans'));
+$('home').querySelector('.intro').after(overview.box);
+let selectedDay='';
 let vault,catalog,life,mounting,tab='home',route='',run=null,version=0,current=null;
 function tag(parent,type,text='',cls=''){
   const el=document.createElement(type);
@@ -71,6 +74,92 @@ async function showLife(path){
   navigate('',path);
 }
 function menu(){if(!run&&vault&&!shadow.querySelector('dialog[open],.hl-dialog-content'))drawer.showModal()}
+let port,sync,sequence=0,verified,retry;
+const waiters=new Map();
+window.addEventListener('message',event=>{
+  if(event.data!=='phone-sync'||port||!event.ports[0])return;
+  port=event.ports[0];
+  port.onmessage=({data})=>{
+    const result=JSON.parse(data);
+    waiters.get(result.id)?.(result);
+  };
+  schedule();
+});
+function cloud(payload){
+  return new Promise((resolve,reject)=>{
+    if(!port)return reject(Error('连接未就绪'));
+    const id=++sequence;
+    const timer=setTimeout(()=>waiters.get(id)?.({status:503}),60000);
+    waiters.set(id,result=>{
+      clearTimeout(timer);waiters.delete(id);
+      if(result.status)reject(Object.assign(Error('无法同步'),{status:result.status}));
+      else resolve(result);
+    });
+    port.postMessage(JSON.stringify({...payload,id}));
+  });
+}
+function syncView(message=''){
+  const account=vault.state.sync,count=sync.pending(),active=account?.active;
+  const badge=!account?'仅本机':!active?'已暂停':count?'待传 '+count:'已同步';
+  $('badge').textContent=badge;
+  $('brief').textContent=account?account.username+' · '+badge:'未开启自动同步';
+  $('progress').textContent=message||$('brief').textContent;
+  $('pause').hidden=!active;
+  $('check').textContent=active?'立即重试':'核对云端账号';
+  const rows=sync.conflicts();
+  $('conflicts').textContent=rows.length?'内容不一致或无法写入，已保留两端数据。请在云端核对以下条目。'+
+    rows.slice(0,4).map(({item})=>item.day||item.title||new Date(item.stamp).toLocaleString()).join('、'):'';
+}
+function schedule(){
+  clearTimeout(retry);
+  if(!sync||!vault.state.sync?.active)return;
+  retry=setTimeout(transfer,850);
+}
+const feedback=status=>status===507?'无法保存同步进度，请检查手机可用空间后重试。':
+  status===401?'请登录原云端账号，返回后重试。':
+  status===403?'账号或生活档案已切换，已停止上传。请登录原账号。':
+  status===404?'云端服务尚未升级，记录保留在手机。':'暂时无法连接，记录已保留，联网后自动重试。';
+async function transfer(){
+  clearTimeout(retry);
+  if(!sync||!vault.state.sync?.active)return;
+  if(sync.pending()===sync.conflicts().length){syncView();return}
+  syncView('正在补传…');
+  const status=await sync.flush();
+  syncView(status?feedback(status):'');
+  if(!status&&sync.pending()>sync.conflicts().length)schedule();
+  if(status&&vault.state.sync?.active){
+    clearTimeout(retry);
+    retry=setTimeout(transfer,status===401||status===403?60000:15000);
+  }
+}
+window.addEventListener('online',schedule);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)schedule()});
+$('sync').onclick=()=>{drawer.close();syncView();$('panel').showModal()};
+$('dismiss').onclick=()=>$('panel').close();
+$('panel').onclose=()=>{verified=null;$('approve').hidden=true};
+$('sign-in').onclick=()=>{
+  verified=null;$('approve').hidden=true;
+  port?.postMessage(JSON.stringify({id:++sequence,action:'login'}));
+};
+$('check').onclick=async()=>{
+  if(vault.state.sync?.active)return transfer();
+  $('check').disabled=true;$('approve').hidden=true;syncView('正在核对云端登录…');
+  try{
+    verified=await cloud({action:'account'});
+    if(!$('panel').open)return;
+    const prior=vault.state.sync;
+    if(prior&&(prior.owner!==verified.owner||prior.profile!==verified.profile))return syncView(feedback(403));
+    syncView('本机「'+$('profile').textContent+'」将绑定云端「'+verified.username+'」。仅限本人，绑定后不可换绑到他人。');
+    $('approve').textContent='确认同步至 '+verified.username;
+    $('approve').hidden=false;
+  }catch(e){syncView(feedback(e.status))}
+  finally{$('check').disabled=false}
+};
+$('approve').onclick=async()=>{
+  $('approve').hidden=true;
+  await sync.enable(verified);syncView();await transfer();
+};
+$('pause').onclick=async()=>{await sync.pause();syncView()};
 $('unlock').onsubmit=async e=>{
   e.preventDefault();
   const name=$('name').value.trim(),create=e.submitter===$('create');
@@ -78,13 +167,27 @@ $('unlock').onsubmit=async e=>{
   $('error').textContent='';
   try{
     catalog=await asset('index');
-    vault=await unlock(localStorage,name,$('password').value,create);
+    vault=await unlock(profileStorage(),name,$('password').value,create);
+    sync=phoneSync(vault,cloud);
+    vault.onChange(schedule);
+    syncView();schedule();
     $('password').value='';
     $('profile').textContent=name;
     $('avatar').textContent=Array.from(name)[0];
     $('unlock').hidden=true;
     $('app-phone').hidden=false;
-    window.healthShell={request:lifeRequest(vault,name),navigate,phone:true};
+    const profile=vault;
+    window.healthShell={request:lifeRequest(profile,name),navigate,phone:true,
+      async journalDraft(day,value){
+        if(value===undefined)return profile.state.drafts?.[day]??null;
+        await profile.change(state=>{
+          state.drafts??={};
+          if(value)state.drafts[day]=value;
+          else delete state.drafts[day];
+        });
+        return null;
+      }
+    };
     home();
   }catch(e){
     $('error').textContent=e.name==='OperationError'?'密码不正确或本机档案损坏':e.name==='QuotaExceededError'?'本机空间不足':e.message;
@@ -104,7 +207,16 @@ function list(dst,items,trash=false){
 }
 function home(day){
   select('home');
-  const date=typeof day==='string'?day:'';
+  const date=selectedDay=typeof day==='string'?day:'';
+  overview.box.hidden=!!date;
+  const latest=vault.state.records.find(r=>!r.trash);
+  overview.recent(latest?{source:'模拟测量',rate:latest.rate,seconds:latest.ticks/10,
+    date:new Date(latest.stamp).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),
+    open:()=>showReport(latest)}:null);
+  const owner=vault;
+  window.healthShell.request('/api/v1/me/today').then(r=>r.json()).then(r=>{
+    if(vault===owner)overview.update(r.items||[]);
+  }).catch(()=>{if(vault===owner)overview.update([])});
   $('list-title').textContent=date?date+' 记录':'最近记录';
   $('reset').hidden=!date;
   list($('records'),vault.state.records.filter(r=>!r.trash&&(!date||r.day===date)));
@@ -142,7 +254,7 @@ function trends(){
       if(!groups.size)tag(rows,'p','暂无模拟记录');
       for(const [key,items] of groups){
         const rates=items.map(r=>r.rate).filter(Number.isFinite);
-        const avg=rates.length?Math.round(rates.reduce((a,b)=>a+b,0)/rates.length)+' 次/分':'—';
+        const avg=formatRate(rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:null);
         const section=tag(rows,'details','','card');
         tag(section,'summary',key+' · '+items.length+' 次 · 均值 '+avg);
         list(tag(section,'div'),items);
@@ -157,11 +269,16 @@ function choices(parent,options){
   for(const [value,label] of options)el.add(new Option(label,value));
   return el;
 }
-function replay(){
+function replay(previous){
   detail('公开心电回放');
   const card=tag(screen,'div','','card');
   const kind=choices(tag(card,'label','PhysioNet · ' + (Object.keys(catalog.labels).length-2) + ' 条公开记录'),Object.entries(catalog.labels).filter(([k])=>!['sim','flat'].includes(k)));
   const length=choices(tag(card,'label','时长'),[[600,'1 分钟'],[1800,'3 分钟'],[3000,'5 分钟']]);
+  if(previous){
+    kind.value=previous.kind;
+    // An early stop changes the report length, not the user's replay setting.
+    length.value=String(previous.planned??previous.ticks);
+  }
   const actions=tag(card,'div','','row');
   button(actions,'开始回放',()=>begin(kind.value,+length.value),'primary');
   button(actions,'查看报告',()=>showReport({kind:kind.value,ticks:+length.value}));
@@ -194,12 +311,18 @@ async function begin(kind,planned){
     if(version!==id)return;
     const stamp=Date.now();
     run={kind,planned,stamp,clip,id:crypto.randomUUID(),ticks:1};
-    button(card,clip.source?'结束并查看':'结束并保存',finish,'primary').id='stop';
+    const stop=button(card,clip.source?'结束并查看':'结束并保存',finish,'primary');
+    stop.id='stop';
+    stop.disabled=true;
+    stop.textContent='正在准备…';
     const step=()=>{
       if(!run||run.saving)return;
       const ticks=run.ticks=Math.min(planned,Math.max(1,Math.floor((Date.now()-stamp)/100)));
       const frame=clip.frames[ticks-1];
-      info.textContent=clock(Math.floor(ticks/10))+' / '+clock(planned/10)+' · '+(frame[1]??'—')+' 次/分';
+      if(stop.disabled&&ticks>=1){
+        stop.disabled=false;stop.textContent=clip.source?'结束并查看':'结束并保存';
+      }
+      info.textContent='剩余 '+clock(Math.ceil((planned-ticks)/10))+'  ·  '+(frame[1]==null?'正在获取心率':formatRate(frame[1]));
       status.textContent=(stateText[frame[0]]||'分析中')+' · '+(clip.source?'公开回放':'模拟信号');
       paint(clip,ticks);
       drawTrack('track',clip.frames.slice(0,planned),ticks);
@@ -210,18 +333,19 @@ async function begin(kind,planned){
 }
 async function finish(){
   if(!run||run.saving)return;
-  run.saving=true;clearTimeout(run.timer);
+  run.saving=true;clearTimeout(run.timer);$('stop').disabled=true;$('stop').textContent='正在保存…';
   const {id,kind,ticks,planned,stamp,clip}=run;
   const item={id,kind,ticks,planned,stamp,day:dateOf(new Date(stamp)),rate:summary(clip,ticks).rate,fingerprint:clip.fingerprint};
   try{
     if(!clip.source)await vault.change(s=>{if(!s.records.some(r=>r.id===id))s.records.unshift(item)});
   }catch{
-    run.saving=false;problem();$('stop').textContent='重试保存';return;
+    run.saving=false;problem();$('stop').disabled=false;$('stop').textContent='重试保存';return;
   }
   run=null;busy(false);
   await showReport(item,clip);
 }
 async function showReport(item,clip){
+  const fromHome=tab==='home', day=selectedDay, top=window.scrollY;
   select('report');
   const id=version;
   const {kind,ticks}=item;
@@ -231,13 +355,13 @@ async function showReport(item,clip){
     tag(screen,'p','波形版本已变化，无法还原原报告。');return;
   }
   const src=clip.source,m=summary(clip,ticks);
-  current=src?replay:home;
+  current=src?()=>replay(item):fromHome?()=>{home(day);window.scrollTo(0,top)}:home;
   tag(screen,'h1',catalog.labels[kind]+' · 报告');
   const card=tag(screen,'div','','card');
   if(!src)button(card,'当天日记',()=>openLife('/journal?date='+item.day),'diary-action');
   tag(card,'small',(src?'公开回放':'模拟测量')+' · '+m.seconds+' 秒'+(ticks<item.planned?' · 提前结束':''));
   renderScreening(tag(card,'section','','screening'),{...m,source:src?'公开回放':'模拟测量'});
-  if(Number.isFinite(m.rate))tag(card,'p','平均心率 '+Math.round(m.rate)+' 次/分','report-rate');
+  if(Number.isFinite(m.rate))tag(card,'p','平均心率 '+formatRate(m.rate),'report-rate');
   const info=tag(card,'details','','signal-details');
   tag(info,'summary','查看波形与信号质量');
   const grid=tag(info,'div','','grid');
@@ -268,6 +392,8 @@ async function showReport(item,clip){
   }
   tag(screen,'small','课程算法回放，仅供学习。模拟和公开数据均不反映个人健康。');
 }
+// Keep unsaved text only in the current unlocked page. Locking reloads it.
+let noteDraft='',writingNote=false;
 function discover(){
   select('discover');
   const switches=tag(screen,'div','','row'),body=tag(screen,'div');
@@ -277,30 +403,53 @@ function discover(){
     if(topic==='百科'){
       const search=tag(body,'input');search.type='search';search.placeholder='搜索百科';search.setAttribute('aria-label','搜索百科');
       const results=tag(body,'section');
+      results.setAttribute('aria-live','polite');
       search.oninput=()=>{
         results.replaceChildren();
+        const query=search.value.trim().toLowerCase();
         for(const [label,[org,url],entries] of catalog.articles){
-          const matches=entries.filter(e=>(label+e.join('')).includes(search.value.trim()));
+          const matches=entries.filter(e=>(label+e.join('')).toLowerCase().includes(query));
           if(!matches.length)continue;
           const group=tag(results,'details','','card');
-          tag(group,'summary',label+' · '+matches.length);group.open=!!search.value;
+          tag(group,'summary',label+' · '+matches.length);group.open=!!query;
           for(const [title,intro,exercise] of matches){
             const part=tag(group,'details');tag(part,'summary',title);
             tag(part,'p',intro);tag(part,'p',exercise);tag(part,'small',org+' · '+url);
           }
         }
+        if(!results.childElementCount)tag(results,'p','未找到相关内容，请换个关键词。');
       };
       search.oninput();
     }else{
       tag(body,'p','本机交流笔记仅自己可见，不会自动发布。');
       const input=tag(body,'textarea');input.placeholder='写下今天的观察';input.maxLength=1000;
-      button(body,'保存笔记',async()=>{
-        if(!input.value.trim())return;
-        await vault.change(s=>s.posts.unshift(input.value.trim()));render(topic);
+      input.value=noteDraft;
+      const feedback=tag(body,'div');
+      feedback.setAttribute('role','status');
+      input.oninput=()=>{noteDraft=input.value;feedback.textContent=''};
+      async function changeNote(change,savedDraft){
+        if(writingNote)return;
+        writingNote=true;
+        try{
+          await vault.change(change);
+          if(noteDraft===savedDraft)noteDraft='';
+          $('notice').textContent='';
+        }catch{
+          problem();return;
+        }finally{writingNote=false}
+        if(input.isConnected)render(topic);
+      }
+      button(body,'保存笔记',()=>{
+        const draft=input.value;
+        if(!draft.trim()){
+          feedback.textContent='请先填写笔记内容。';
+          input.focus();return;
+        }
+        return changeNote(s=>s.posts.unshift(draft.trim()),draft);
       },'primary');
       for(const [i,text] of vault.state.posts.entries()){
         const card=tag(body,'div','','card');tag(card,'p',text);
-        button(card,'删除',async()=>{if(confirm('删除这条笔记？')){await vault.change(s=>s.posts.splice(i,1));render(topic)}},'link');
+        button(card,'删除',()=>{if(confirm('删除这条笔记？'))return changeNote(s=>s.posts.splice(i,1))},'link');
       }
       for(const [label,,entries] of catalog.articles){
         const card=tag(body,'details','','card');tag(card,'summary','讨论 · '+label);
@@ -320,7 +469,7 @@ $('options').onclick=()=>$('setup').showModal();
 document.addEventListener('click',e=>{if(!$('more').contains(e.target))$('more').open=false});
 $('cancel').onclick=()=>$('setup').close();
 $('start').onclick=()=>begin($('signal').value,+$('duration').value);
-$('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=replay;
+$('trend').onclick=trends;$('reset').onclick=home;$('replay').onclick=()=>replay();
 $('weekly').onclick=()=>openLife('/weekly-report');
 $('lock').onclick=()=>location.reload();
 $('recycle').onclick=trash;

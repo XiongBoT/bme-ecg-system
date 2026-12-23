@@ -117,12 +117,14 @@ var UserExperience = (() => {
   function openReport(){
     const s=session();if(!s)return;
     const summary=ECGExperience.describe(s,state.analysis,state.physiology);
+    const studio=ECGExperience.studioInfo(s);
     const wave=state.wave,rows=[
       ['记录名称',s.name || '未命名记录'],['记录编号',s.session_id],['账号',state.user?.username || '本机工作台'],
-      [s.studio?'回放保存时间':'采集时间（设备记录）',date(s.started_utc)],['来源',sources[s.source] || '来源未知'],['设备',s.studio?'本机回放':s.device_id || '未提供'],
+      [studio?(studio.measurement?'模拟测量时间':'回放保存时间'):'采集时间（设备记录）',date(s.started_utc)],
+      ['来源',studio?studio.source+' · '+studio.kind:sources[s.source] || '来源未知'],['设备',studio?.device || s.device_id || '未提供'],
       ['记录状态',summary.title],['测量时长',ECGExperience.duration(s.sample_count)],
-      [s.studio?'心率 · 回放':'心率 · 终端统计',$('measurement-heart').textContent],[s.studio?'质量 · 回放':'有效信号 · 终端统计',$('measurement-quality').textContent],
-      [s.studio?'心搏分类 · 回放':'心搏分类 · 终端保存',$('measurement-class').textContent],['心搏分类 · 云端',summary.classification],
+      [studio?'心率 · '+studio.label:'心率 · 终端统计',$('measurement-heart').textContent],[studio?'质量 · '+studio.label:'有效信号 · 终端统计',$('measurement-quality').textContent],
+      [studio?'心搏分类 · '+studio.label:'心搏分类 · 终端保存',$('measurement-class').textContent],['心搏分类 · 云端',summary.classification],
       ['心搏与间期分析 · 云端',summary.physiology],['记录备注',s.note || '无']
     ];
     if(typeof RecordReview!=='undefined')rows.push(...RecordReview.reportRows());

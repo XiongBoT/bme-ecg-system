@@ -175,3 +175,42 @@ progress::-webkit-progress-value{background:var(--mint)}
   #study #overview{padding:12px}
 }
 @media print{#ask-ai{display:none}}
+
+/* Daily view keeps the waveform, pulse and timer visible. */
+#watch.simple :is(.wave .caption,.wave>.row .actions,.metrics,.timeline,#spark,.heading small,#origin){display:none!important}
+#watch.simple #advice{line-height:1.6;font-size:14px;padding:8px 0}
+#watch.simple .pulse{min-height:0}
+#watch.simple .pulse strong{font-size:clamp(30px,3vw,46px)}
+#watch.simple #clean{min-height:135px;max-height:340px}
+#watch.simple #play:disabled{background:#e1eeea;color:#42635a;opacity:1}
+#watch.simple .timing{gap:8px;font-size:14px}
+#watch.simple #total{white-space:nowrap}
+#study .report-insight{font-size:15px;line-height:1.65;overflow-wrap:anywhere}
+#study .care-step{background:#ffffffb8;border-radius:9px;padding:9px 12px}
+#study .care-step strong{font-size:14px}
+#study #insights-text>span:last-child{border-top:0}
+#study #insights-hint{font-size:12px}
+#study #ask-ai:disabled{opacity:.7}
+@media screen and (min-width:980px){
+ #study:not(.technical):not([hidden]):has(#personal-result strong){display:grid;grid-template-columns:minmax(0,1.4fr) minmax(330px,1fr);gap:14px 20px;align-items:start}
+ #study:not(.technical)>.heading,#study:not(.technical)>.report-switch{grid-column:1/-1;justify-self:start;margin-bottom:0}
+ #study:not(.technical)>.heading{width:100%}
+ #study:not(.technical)>.report-insight{grid-column:2;grid-row:3/6;padding:20px 22px;margin:0}
+ #study:not(.technical)>.summary,#study:not(.technical)>#overview{grid-column:1;margin:0}
+ #study:not(.technical)>#overview{grid-row:4}
+ #study:not(.technical) .tile strong{font-size:26px}
+ #watch.simple .monitor{grid-template-columns:minmax(0,2.5fr) minmax(235px,1fr)}
+}
+@media screen and (max-width:720px){
+ :host header:has(#nav[hidden]):has(#closeStudio[hidden]){display:none}
+ :host #watch.simple .heading{margin:0 0 8px}
+ :host #watch.simple .wave{padding:11px}
+ :host #watch.simple .readings{display:block;padding:10px}
+ :host #watch.simple .pulse{padding:10px 14px;min-height:0}
+ :host #watch.simple #advice{margin:0;padding:7px 2px 0;font-size:13px}
+ :host #watch.simple .monitor{gap:10px}
+ :host #watch.simple .setup:has(#duration[hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px}
+ :host #watch.simple .setup:has(#duration[hidden]) #play{flex:none;width:auto;max-width:56%;padding-inline:16px}
+ :host #watch.simple #caseHint{font-size:13px}
+ :host #study .report-insight{font-size:14px;padding:14px}
+}

@@ -52,6 +52,7 @@ export const useAuthStore = defineStore('auth', () => {
       const cfg = await api.get<PublicConfig>('/public-config')
       publicConfig.value = {
         assistant_enabled: Boolean(cfg?.assistant_enabled),
+        workbench_login_enabled: Boolean(cfg?.workbench_login_enabled),
         ecg_external_url: cfg?.ecg_external_url ?? null,
         ecg_integration_enabled: Boolean(cfg?.ecg_integration_enabled),
         demo_mode: Boolean(cfg?.demo_mode),

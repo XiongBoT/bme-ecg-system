@@ -41,6 +41,7 @@ const item=(label,value,unit='',note='')=>`<div class="tile">${label}<strong>${v
 const table=(heads,rows)=>`<div class="scroll"><table><thead><tr>${heads.map(h=>'<th>'+h+'</th>').join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`;
 function notice(msg=''){$('notice').hidden=!msg;$('notice').textContent=msg}
 async function api(path,method='GET'){
+  if(method==='GET' && /^(case|record)\//.test(path) && !path.includes('?'))path+='?compact=true';
   if(bridge)return bridge.request(path,method);
   const r=await fetch('/api/'+path,{method,headers:{'X-ECG-Course':'1'}});
   if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(typeof error.detail==='string'?error.detail:'本机服务暂时不可用')}
@@ -95,14 +96,15 @@ function drawWatch(){
   const n=data.frames.length,k=clamp(tick,1,n),frame=data.frames[k-1],s=frame[0];
   const endSample=running?clamp(Math.floor((performance.now()-startTime)*.36),0,n*36):tick*36;
   const len=Number($('scale').value)*360,start=Math.max(0,endSample-len),end=start+len;
-  const visible=$('showR').checked?data.peaks.filter(p=>p.seen<=endSample):[];
+  const visible=expert&&$('showR').checked?data.peaks.filter(p=>p.seen<=endSample):[];
   if(expert)drawWave('raw',data.raw,start,end,[],blue,-1,endSample);
   drawWave('clean',data.filtered,start,end,visible,teal,-1,endSample);
   $('badge').textContent=bridge?.live?'同步测量中':preview?'片段预览':running?'回放中 · 1×':'回放结束';
-  $('clock').textContent=clock(tick/10);$('total').textContent=clock(n/10);
+  $('clock').textContent=clock(tick/10);
+  $('total').textContent=bridge?.live&&!expert?'剩余 '+clock(Math.ceil((n-tick)/10)):clock(n/10);
   $('progress').value=tick/n;
   $('status').textContent=stateText[s]||'等待信号';
-  $('bpm').textContent=fix(frame[1],0);
+  $('bpm').textContent=fix(frame[1],1);
   $('rr').innerHTML=fix(frame[2],0)+' <i>ms</i>';
   $('count').textContent=frame[4];$('quality').textContent=pct(frame[3]/(k*36));
   $('classified').textContent=measured(data)?frame[5]:'—';
@@ -114,7 +116,11 @@ function drawWatch(){
     $('advice').textContent='原库人工标注 · 当前为房颤区间。模型仅输出逐搏分类。';
   }
   $('trackHint').textContent=preview?'预览前 15 秒 · 点击开始后从头回放':`质量通过 ${fix(frame[3]/360)} 秒 · 已播放 ${fix(tick/10)} 秒`;
-  drawTrack('track',data.frames,tick);spark(data.frames,tick);
+  if(!expert&&bridge?.live){
+    $('advice').textContent=s==='flat'?'信号受到干扰，心率暂时不可用。':s==='good'?
+      '可以随时提前结束，记录会自动保存。':'正在等待信号稳定…';
+  }
+  if(expert){drawTrack('track',data.frames,tick);spark(data.frames,tick)}
 }
 let lastPaint=0, deadlineTimer;
 function animate(now){
@@ -219,6 +225,7 @@ function openReport(){
   if(bridge && (viewing || bridge.live))$('nav').hidden=true;
   for(const el of $('study').children)el.hidden=false;
   $('print').hidden=!!bridge?.paired;
+  $('stage').value='filtered';
   if(bridge?.journal){
     const diary=$('report-journal') || document.createElement('button');
     diary.id='report-journal';
@@ -240,7 +247,7 @@ function openReport(){
     $('subtitle').textContent='本人记录 · '+fix(data.raw.length/360,2)+' 秒 · '+stamp;
   }
   const s=summary,rr=s.stats,beats=s.peaks,real=measured(data),ct=s.counts;
-  if(src)$('subtitle').textContent+=' · '+sourceLabel(src)+' · '+src.license;
+  if(src)$('subtitle').textContent=cases[data.kind]+' · '+fix(limit/10)+' 秒 · 仅供学习';
   $('summary').innerHTML=item('平均心率',fix(rr.mean_rate_bpm),'次/分',`范围 ${fix(s.low,0)} – ${fix(s.high,0)} 次/分`)+
     item('质量通过率',pct(s.quality),'',`通过 ${fix(s.quality*sampleCount()/360)} 秒 · 含预热限制`)+
     item('检出 R 峰',beats.length,'个',`有效 RR 间期 ${rr.intervals} 个`)+
@@ -272,6 +279,7 @@ function openReport(){
           if(split>0){
             const heading=document.createElement('strong');
             heading.textContent=paragraph.slice(0,split);
+            if(['现在怎么做','什么时候就医','就医提醒'].includes(heading.textContent))line.className='care-step';
             line.append(heading);
           }
           line.append(paragraph.slice(split+1));
@@ -312,7 +320,7 @@ function openReport(){
   renderScreening(section,{source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
     intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)});
   if(src){
-    section.querySelector('details').append('公开回放不计入个人趋势及周报。');
+    section.querySelector('details').append('公开回放不计入个人趋势及周报。'+sourceLabel(src)+' · '+src.license);
     const note=$('recommendation');
     $('review-content').prepend(note);
   }else $('comparison').after($('recommendation'));
@@ -363,6 +371,22 @@ async function showDecision(){
   }catch(e){if(id===windowVersion)$('algorithm').textContent=e.message}
 }
 $('decision').ontoggle=showDecision;
+let pendingFilters=false;
+async function loadFilters(){
+  const current=data;
+  pendingFilters=true;
+  try{
+    const path=savedId?'record/'+savedId:'case/'+current.kind+'/'+current.ticks;
+    const full=await api(path+'?compact=false');
+    if(life.signal.aborted||data!==current)return;
+    current.hp=full.hp;current.notch=full.notch;
+  }catch{
+    if(data===current){$('stage').value='filtered';notice('滤波阶段未载入，可重新选择。')}
+  }finally{
+    pendingFilters=false;
+    if(!life.signal.aborted&&page==='study'&&data&&summary&&!$('review-content').hidden)inspect();
+  }
+}
 function inspect(){
   showDecision();
   const peaks=summary.peaks,beat=peaks[active],stage=$('stage').value;
@@ -370,6 +394,12 @@ function inspect(){
   $('seek').value=point;
   $('stageLabel').textContent=$('stage').selectedOptions[0].textContent+' · 检测路径 R 峰';
   drawWave('before',data.raw,start,start+size,[],blue);
+  if(!data[stage]){
+    $('stageLabel').textContent='正在载入滤波阶段…';
+    surface('after');
+    if(!pendingFilters)void loadFilters();
+    return;
+  }
   drawWave('after',data[stage],start,start+size,peaks,teal,beat?.r);
   drawTrack('qbar',data.frames.slice(0,limit),limit);
   const frame=data.frames[Math.min(limit-1,Math.floor(point/36))];
@@ -474,14 +504,17 @@ window.addEventListener('afterprint',()=>{
 $('print').onclick=()=>window.print();
 $('full').onclick=async()=>{try{await(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())}catch{notice('请使用 F11 切换全屏。')}};
 document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'退出全屏':'全屏'},{signal:life.signal});
-$('expert').onclick=()=>{expert=!expert;$('rawPanel').hidden=!expert;$('clean').style.height=expert?'':bridge?.paired?'22vh':'36vh';$('expert').textContent=expert?'切换简洁视图':'切换专业视图';drawWatch()};
-$('expert').textContent='切换简洁视图';
-if(bridge?.paired && window.matchMedia('(max-width: 720px)').matches){
-  expert=false;
-  $('rawPanel').hidden=true;
-  $('clean').style.height='22vh';
-  $('expert').textContent='专业视图';
+function setExpert(on){
+  expert=on;
+  $('watch').classList.toggle('simple',!on);
+  $('rawPanel').hidden=!on;
+  $('clean').style.height=on?'':bridge?.paired?'24vh':'36vh';
+  $('expert').textContent=on?'简洁视图':'专业视图';
+  $('expert').setAttribute('aria-pressed',String(on));
+  drawWatch();
 }
+$('expert').onclick=()=>setExpert(!expert);
+setExpert(!bridge);
 $('scale').onchange=$('showR').onchange=drawWatch;
 $('stage').onchange=inspect;
 $('seek').oninput=e=>selectPoint(+e.target.value,false);
@@ -508,15 +541,16 @@ async function monitorMeasurement(taskInfo){
   $('save').hidden=$('back').hidden=true;
   $('caseHint').textContent=(mode==='flat'?'平直干扰实验':'合成心电')+' · '+duration_s/60+' 分钟 · 服务端计时';
   $('origin').textContent='模拟终端';
-  $('play').classList.add('stop');
-  $('play').disabled=false;
-  $('play').textContent='提前结束';
+  $('play').classList.remove('stop');
+  $('play').disabled=true;
+  $('play').textContent='正在准备…';
+  $('caseHint').textContent=(mode==='flat'?'平直干扰':'模拟信号')+' · '+duration_s/60+' 分钟';
   $('badge').textContent='正在连接';
   $('advice').textContent='正在等待终端信号。离开页面不会中断任务。';
   let stopping=false,finished=false,painted=0,serverTick=0,received=0;
   let retryStop=false;
   $('play').onclick=async()=>{
-    if(stopping||finished||!alive())return;
+    if(stopping||finished||!alive()||serverTick<1)return;
     retryStop=false;
     stopping=true;$('play').disabled=true;$('play').textContent='正在结束…';
     try{await bridge.stop(id)}
@@ -558,7 +592,9 @@ async function monitorMeasurement(taskInfo){
       }
       if(['failed','expired'].includes(info.status)){
         finished=true;running=false;$('play').disabled=true;$('play').textContent='任务已结束';
-        $('badge').textContent='已结束';notice(info.message);return;
+        $('badge').textContent='已结束';$('advice').textContent=info.message;
+        $('play').textContent='返回记录';$('play').disabled=false;$('play').classList.remove('stop');
+        $('play').onclick=()=>bridge.exit();notice();return;
       }
       if(retryStop&&!info.stopping&&info.status==='recording')void $('play').onclick();
       if(info.stopping||info.status==='uploading'){
@@ -569,12 +605,17 @@ async function monitorMeasurement(taskInfo){
         if(!alive())return;
         return void (timer=setTimeout(poll,0));
       }
-      if(data){serverTick=info.ticks;received=performance.now()}
+      if(data){
+        serverTick=info.ticks;received=performance.now();
+        if(serverTick>0&&!stopping&&!retryStop){
+          $('play').classList.add('stop');$('play').disabled=false;$('play').textContent='提前结束';
+        }
+      }
       else $('advice').textContent=info.message;
     }catch(e){
       if(!alive())return;
       notice(retryStop?'结束请求尚未确认。请保持页面打开，重连后会重试，时长以终端为准。':'同步暂时中断，正在重新连接。'+e.message);
-      if(e.status===404||e.status===403){finished=true;running=false;return}
+      if(e.status===404||e.status===403){finished=true;running=false;notice('任务已失效，请返回记录查看。');return}
     }
     if(alive())timer=setTimeout(poll,850);
   }

@@ -233,8 +233,8 @@ onMounted(() => {
       </div>
     </section>
 
-    <EcgMeasurementPanel v-if="integrated && grant?.linked && grant.measurement_allowed" :measurement-allowed="true" :ecg-url="auth.safeEcgExternalUrl" :connect-url="null" :authorization-expires-at="grant.expires_at" />
-    <WorkbenchAccess v-else-if="integrated && grant && !grant.linked" :independent="grant.independent" />
+    <EcgMeasurementPanel v-if="integrated && grant?.linked && grant.measurement_allowed" :measurement-allowed="true" :ecg-url="auth.safeEcgExternalUrl" :authorization-expires-at="grant.expires_at" />
+    <WorkbenchAccess v-else-if="integrated && grant && !grant.linked" />
     <section v-else-if="auth.publicConfig.ecg_integration_enabled" class="hl-card row-between" aria-label="心电记录入口">
       <div class="stack-sm">
         <div class="row-wrap"><HeartPulse :size="22" aria-hidden="true" /><h2 class="section-title">我的心电记录</h2></div>

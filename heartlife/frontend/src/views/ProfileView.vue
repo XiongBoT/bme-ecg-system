@@ -558,7 +558,7 @@ onMounted(() => {
             v-if="auth.publicConfig.ecg_integration_enabled"
             to="/ecg"
             title="我的心电记录"
-            description="关联本人心电账号，查看测量摘要与趋势"
+            description="查看本人的测量摘要与趋势"
           >
             <template #icon><HeartPulse :size="22" /></template>
           </FeatureTile>
