@@ -609,3 +609,5 @@ window.ecgLinkedBack=()=>{
   if(tab==='weekly-report')void openLife('/journal');else (current||home)();
   return true;
 };
+$('boot').hidden=true;
+$('login').disabled=$('create').disabled=false;

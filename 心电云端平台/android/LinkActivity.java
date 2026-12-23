@@ -220,12 +220,13 @@ public final class LinkActivity extends Activity {
 
     @Override protected void onResume(){
         super.onResume();
-        if(web!=null)web.resumeTimers();
+        if(web!=null)web.onResume();
         foreground=true;
         if(activeClient!=null)ping(false);
     }
 
     @Override protected void onPause(){
+        if(web!=null)web.onPause();
         foreground=false;
         timer.removeCallbacks(check);
         if(camera!=null){camera.dismiss();camera=null;}

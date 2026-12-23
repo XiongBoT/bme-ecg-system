@@ -126,8 +126,18 @@ public final class MainActivity extends Activity {
         });
     }
     @Override public void onBackPressed() { goBack(); }
-    @Override protected void onPause() { if(updateReminder!=null)updateReminder.onPause(); web.onPause(); web.pauseTimers(); CookieManager.getInstance().flush(); super.onPause(); }
-    @Override protected void onResume() { super.onResume(); if (web != null) {web.onResume();web.resumeTimers();} if(updateReminder!=null)updateReminder.onResume(); }
+    @Override protected void onPause() {
+        if(updateReminder!=null)updateReminder.onPause();
+        // Global WebView timers also control the next standalone or paired page.
+        if(web!=null)web.onPause();
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if(web!=null)web.onResume();
+        if(updateReminder!=null)updateReminder.onResume();
+    }
     @Override public void onWindowFocusChanged(boolean focused) { super.onWindowFocusChanged(focused); if(updateReminder!=null)updateReminder.onWindowFocusChanged(focused); }
     @Override protected void onDestroy() { profileExport.close(); if(updateReminder!=null)updateReminder.close(); io.shutdownNow(); if(reportPrinter!=null)reportPrinter.close(); if(web != null) {web.stopLoading(); web.destroy();} super.onDestroy(); }
 

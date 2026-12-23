@@ -17,7 +17,8 @@
 <p>解锁后可在「我的」绑定云端账号。本机档案加密保存，卸载或忘记密码将无法找回未同步数据。</p>
 <label>本机档案名<input id="name" required maxlength="32" autocomplete="username"></label>
 <label>密码<input type="password" id="password" required minlength="8" maxlength="128" placeholder="至少 8 位" autocomplete="off"></label>
-<div class="row"><button class="primary" id="login">解锁</button><button id="create">新建本机档案</button></div>
+<div class="row"><button class="primary" id="login" disabled>解锁</button><button id="create" disabled>新建本机档案</button></div>
+<div id="boot" role="status">正在打开本机档案… 长时间未响应可<a href="/">重新加载</a></div>
 <div role="alert" id="error"></div>
 </form>
 <div id="app-phone" hidden>

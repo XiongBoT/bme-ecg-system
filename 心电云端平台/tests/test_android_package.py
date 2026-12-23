@@ -1,5 +1,6 @@
 """Exercise APK asset preparation without Android SDK, network or real records."""
 import importlib.util
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -19,6 +20,27 @@ installer=importlib.util.module_from_spec(sdk_spec)
 sdk_spec.loader.exec_module(installer)
 
 class AndroidPackageTests(unittest.TestCase):
+    def test_switching_modes_never_suspends_other_webviews(self):
+        android=ROOT/'android'
+        cloud=(android/'src/com/xiongbot/ecgrecords/MainActivity.java').read_text(encoding='utf8')
+        link=(android/'LinkActivity.java').read_text(encoding='utf8')
+        for activity in (cloud,link):
+            self.assertIsNone(re.search(r'\.(?:pause|resume)Timers\s*\(',activity))
+            self.assertIn('web.onPause()',activity)
+            self.assertIn('web.onResume()',activity)
+
+    def test_offline_unlock_waits_for_its_handler_and_offers_local_retry(self):
+        android=ROOT/'android'
+        html=(android/'phone.html').read_text(encoding='utf8')
+        script=(android/'phone.js').read_text(encoding='utf8')
+        for name in ('login','create'):
+            self.assertRegex(html,rf'<button[^>]*id="{name}"[^>]* disabled')
+        self.assertIn('id="boot"',html)
+        self.assertIn('href="/"',html)
+        self.assertIn("form-action 'none'",html)
+        self.assertLess(script.index("$('unlock').onsubmit"),script.index("$('boot').hidden=true"))
+        self.assertIn("$('login').disabled=$('create').disabled=false",script.split("$('boot').hidden=true")[1])
+
     def test_phone_background_is_opt_in_and_jobs_use_only_sealed_replica_data(self):
         android=ROOT/'android'
         job=(android/'SyncJob.java').read_text(encoding='utf8')
