@@ -29,6 +29,7 @@ if(bridge){
   }
 }
 const publicKinds=new Set();
+const pendingReviews=new WeakSet();
 let data,summary,cases,planned=1800,mode='real',running=false,busy=false,startTime,playingId,
     page='watch',tick=0,point=0,active=-1,limit=0,preview=true,saved=false,stamp='',expert=true;
 const measured=d=>d.kind==='real'||Boolean(d.public_source);
@@ -255,24 +256,36 @@ function openReport(){
   const seconds=sampleCount()/360,usable=s.quality*seconds;
   const flat=data.frames.slice(0,limit).some(f=>f[0]==='flat');
   const prior=data.previous;
-  const insight=$('insights'),ask=$('ask-ai'),recordId=savedId;
-  const report=summary,review=src?report.insight:data.insight;
+  let insight=$('insights');
+  const ask=$('ask-ai'),recordId=savedId;
+  const report=summary,reviewSource=src?report:data,review=reviewSource.insight;
   const endpoint=src?'summary/'+data.kind+'/'+report.ticks:recordId?'record/'+recordId:null;
   if(insight){
     ask.hidden=true;
-    ask.disabled=false;
+    ask.disabled=pendingReviews.has(report);
     ask.onclick=null;
     const requestLabel='获取 AI 健康建议';
     insight.hidden=!review;
-    insight.open=false;
+    if(insight.tagName==='DETAILS')insight.open=false;
     if(review){
       const show=result=>{
+        if(typeof result?.text!=='string'||!result.text.trim())throw Error('解读正文为空');
+        const online=result.mode==='AI 辅助解读';
+        // Only the local preview folds. A completed answer has a static heading.
+        if(online!==insight.classList.contains('online')){
+          const panel=document.createElement(online?'section':'details');
+          const title=document.createElement(online?'h2':'summary');
+          title.id='insights-mode';
+          panel.id='insights';
+          panel.classList.toggle('online',online);
+          panel.append(title,$('insights-text'),$('insights-hint'));
+          insight.replaceWith(panel);
+          insight=panel;
+        }
         const ready=!!(result.provider&&result.target&&endpoint&&bridge&&consentText(result));
         $('insights-mode').textContent=result.mode+(ready&&result.mode==='本地解读'?' · 可用 AI':'');
         const body=$('insights-text');
         body.replaceChildren();
-        insight.classList.toggle('online',result.mode==='AI 辅助解读');
-        if(result.mode==='AI 辅助解读')insight.open=true;
         for(const paragraph of result.text.split('\n\n')){
           const line=document.createElement('span');
           const split=paragraph.indexOf('　');
@@ -286,20 +299,36 @@ function openReport(){
           body.append(line);
         }
         $('insights-hint').textContent=ready?result.provider+' · '+result.model:(result.hint||'');
-        ask.hidden=!ready||result.mode==='AI 辅助解读';
+        ask.hidden=!ready||online;
       };
-      ask.textContent=requestLabel;
+      ask.textContent=ask.disabled?'正在生成解读…':requestLabel;
       show(review);
       ask.onclick=async()=>{
+        if(pendingReviews.has(report))return;
         const {target,scope}=review;
         const prompt=consentText(review);
         if(!target||!prompt||!confirm(prompt))return;
+        pendingReviews.add(report);
         ask.disabled=true;ask.textContent='正在生成解读…';
         try{
           const result=await bridge.request(endpoint+'/coaching','POST',{consent:true,target,scope});
-          if(summary===report&&savedId===recordId&&!life.signal.aborted)show(result);
-        }catch{if(summary===report)notice('暂时无法在线解读，已保留本地结果。')}
-        finally{if(summary===report){ask.disabled=false;ask.textContent=requestLabel}}
+          if(summary!==report||savedId!==recordId||life.signal.aborted)return;
+          show(result);
+          // Reopening this same in-memory report must not discard a paid response
+          // or resubmit a spent consent ticket. Never persist it across accounts.
+          reviewSource.insight=result;
+          if(insight.tagName==='DETAILS')insight.open=true;
+          if(page==='study')insight.scrollIntoView({block:'start'});
+        }catch{
+          if(summary===report&&savedId===recordId&&!life.signal.aborted){
+            if(insight.tagName==='DETAILS')insight.open=true;
+            notice('暂时无法在线解读，已保留本地结果。');
+          }
+        }
+        finally{
+          pendingReviews.delete(report);
+          if(summary===report){ask.disabled=false;ask.textContent=requestLabel}
+        }
       };
     }
   }
@@ -636,6 +665,18 @@ else task(async()=>{
   for(const key of options.public_cases||[])publicKinds.add(key);
   $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   if(!options.real)$('kind').value='sim';
+  if(bridge?.publicExample){
+    if(!publicKinds.has(bridge.publicExample))throw Error('该公开示例暂不可用');
+    $('kind').value=bridge.publicExample;
+    planned=3000;
+    notice('正在生成公开回放报告，首次分析需要一点时间…');
+    await loadCase();
+    if(life.signal.aborted)return;
+    if(!data.public_source||data.kind!==bridge.publicExample)throw Error('公开示例来源不匹配');
+    notice();
+    openReport();
+    return;
+  }
   if(!bridge&&publicKinds.has('afdb')){
     $('kind').value='afdb';planned=600;
   }

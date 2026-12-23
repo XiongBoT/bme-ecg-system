@@ -98,6 +98,46 @@ window.UnifiedHealth = (() => {
       open:canOpen?()=>openStudio(s.session_id):null
     });
   }
+  // These are shortcuts to the read-only public catalog, never personal sessions.
+  async function publicExamples(){
+    const before=epoch;
+    const current=()=>active()&&epoch===before&&state.unifiedCloud&&state.user?.username==='demo';
+    if(!current())return;
+    let options;
+    try{options=await studioRequester(current)('options')}catch{return}
+    if(!current()||!Array.isArray(options?.public_cases))return;
+    const available=new Set(options.public_cases.filter(key=>typeof options.cases?.[key]==='string'));
+    if(!available.size)return;
+    const keys=[...new Set(['mitdb_105','nsrdb','svdb_801','afdb',...available])].filter(k=>available.has(k));
+    const box=element('section','public-examples');
+    box.id='public-examples';
+    box.setAttribute('aria-labelledby','examples-title');
+    const head=element('div','examples-head'), title=element('h2','','公开示例');
+    title.id='examples-title';
+    head.append(title,element('span','','PhysioNet · 5 分钟'));
+    const grid=element('div','examples-grid');
+    grid.id='examples-grid';
+    for(const key of keys){
+      const label=options.cases[key].replace(/^公开\s*·\s*/,'');
+      const button=action(label,()=>{if(current())openStudio(null,null,null,key)},'example-pick');
+      button.dataset.publicExample=key;
+      button.setAttribute('aria-label',label+'，查看公开回放报告');
+      grid.append(button);
+    }
+    if(keys.length>4){
+      const all='全部 '+keys.length+' 段';
+      const more=action(all,()=>{
+        const expanded=grid.classList.toggle('expanded');
+        more.textContent=expanded?'收起':all;
+        more.setAttribute('aria-expanded',String(expanded));
+      },'examples-more');
+      more.setAttribute('aria-expanded','false');
+      more.setAttribute('aria-controls',grid.id);
+      head.append(more);
+    }
+    box.append(head,grid,element('div','examples-foot','点选查看报告，可申请 AI 解读。仅供教学，不计入个人记录。'));
+    by('records-heading').closest('.page-heading').before(box);
+  }
   async function today(){
     const before=epoch, id=++todayRequest;
     if(!active()||!panel.hidden||document.hidden)return;
@@ -805,13 +845,14 @@ window.UnifiedHealth = (() => {
     by('health-measure-open').textContent='发起测量';
     by('account-heartlife-group').hidden=false;
     mark('records');
-    latest();void today();void connection();receiveDesktop();
+    latest();void publicExamples();void today();void connection();receiveDesktop();
     pairTimer=setInterval(()=>{void connection();if(panel.hidden&&!shell.hidden)void today()},15000);
   }
   function reset(){
     if(!initialized)return;
     closeTransfer();
     epoch=-1;current=last='';slide=null;lastList='';previousTop=0;clearInterval(pairTimer);overview.reset();
+    by('public-examples')?.remove();
     closeDrawer();
     for(const fold of shell.querySelectorAll('.health-annotations'))fold.open=false;
     view?.destroy();view=null;pending=null;shadow.replaceChildren();panel.hidden=true;
