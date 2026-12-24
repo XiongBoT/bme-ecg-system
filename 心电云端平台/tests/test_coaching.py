@@ -9,16 +9,16 @@ class CoachingTests(unittest.TestCase):
     def setUp(self):
         self.info = dict(ticks=600, quality=.98, stats=dict(mean_rate_bpm=72, intervals=70, successive_pairs=68, prr50_percent=25),
                          counts=dict(N=51, S=2, V=3), note='private')
-        self.advice = dict(title='两类标记和间隔变化有关吗？',
-                           interpretation='这段记录同时有疑似室上性和室性标记。平均心率无法描述个别心搏提前的程度。',
-                           comparison='间隔差值描述相邻心跳的时间变化，不能说明标记出现在何处。',
-                           action='对照标记前后的心跳间隔，在记录上找出变化出现的位置。',
-                           question='间隔改变与这两类标记是否出现在同一时段？')
-        self.unmarked = dict(title='平均心率能反映间隔的起伏吗？',
-                             interpretation='心跳间隔之间有差异，平均心率只能概括这段记录的整体速度。',
-                             comparison='仅凭差值比例无法确定间隔变化是集中出现还是分散在各处。',
-                             action='选择不同时间段，比较前后相邻心跳间隔的变化。',
-                             question='间隔的变化集中在记录开头还是末尾？')
+        self.advice = dict(title='有些心跳可能提前了',
+                           interpretation='这段心电提示可能有早搏，心脏比预期提前跳动，有时会感觉漏跳了一拍。',
+                           comparison='平均心率反映整体快慢，无法判断个别心跳的变化是否严重。',
+                           action='如果出现心慌，记下开始时间、持续多久和当时在做什么，就诊时带上记录。',
+                           question='如果反复心慌，是否需要做动态心电图？')
+        self.unmarked = dict(title='心跳间隔有些变化',
+                             interpretation='这段心跳间隔有些变化，单凭短时记录无法解释所有不适。',
+                             comparison='平均心率概括整体快慢，看不出每次心慌时的情况。',
+                             action='如有心慌，记下发生时间、持续多久和当时的活动。',
+                             question='如果心慌总在活动后发生，需要进一步检查吗？')
         client = patch('course.insights.HTTPSConnection')
         self.client = client.start()
         self.addCleanup(client.stop)
@@ -111,9 +111,9 @@ class CoachingTests(unittest.TestCase):
     @patch('course.insights.configuration', return_value=(*PRESET, 'temporary'))
     def test_punctuation_and_spacing_checked_before_display(self, config):
         local = coaching(self.info, 'real')
-        self.respond(dict(self.advice, action='对照“标记”前后的心跳间隔, 记录变化出现的位置。'))
+        self.respond(dict(self.advice, action='如有“心慌”, 记录发作时间和当时的活动。'))
         result = coaching(self.info, 'real', True, local['target'])
-        self.assertIn('心跳间隔，记录变化', result['text'])
+        self.assertIn('心慌，记录发作', result['text'])
         self.respond(dict(self.advice, action='心跳间隔有变化，已经确 诊为心脏病。'))
         result = coaching(self.info, 'real', True, local['target'])
         self.assertEqual(result['reason'], 'content')
@@ -195,33 +195,69 @@ class CoachingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 advice_text(dict(self.unmarked, question=question), metrics)
         self.assertIn(self.unmarked['question'], advice_text(self.unmarked, metrics))
-        action = '以差别最小处作参照，回看变化处前后各自维持了多久。'
-        self.assertIn(action, advice_text(dict(self.unmarked, action=action), metrics))
-        question = '这些较大差值在回放里是集中在一小段，还是分散在各段？'
-        self.assertIn(question, advice_text(dict(self.unmarked, question=question), metrics))
         with self.assertRaises(ValueError):
-            advice_text(dict(self.unmarked, question=question), dict(metrics, rr_over_50ms=0))
+            advice_text(dict(self.unmarked, action='以差别最小处作参照，回看变化处前后各自维持了多久。'), metrics)
+        with self.assertRaises(ValueError):
+            advice_text(dict(self.unmarked, question='这些差值在回放里是集中在一小段，还是分散在各段？'), metrics)
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
-    def test_a_count_in_a_marker_reference_is_verified_then_omitted(self, config):
-        from course.insights import advice_text
-        m = dict(coaching(self.info,'real')['metrics'],source='公开回放')
-        question = '这两处室上性标记心搏前后的间隔，是否都呈现先短后长的顺序？'
-        answer = dict(self.advice,question=question)
-        self.assertIn('这些室上性标记心搏',advice_text(answer,m))
-        for wrong in (dict(m,s_beats=12),dict(m,s_beats=1),dict(m,s_beats=0)):
-            with self.assertRaises(ValueError):
-                advice_text(answer,wrong)
-        for bad in ('这十二处室上性标记心搏前后的间隔有何区别？','服用两片药之后间隔如何？'):
-            with self.assertRaises(ValueError):
-                advice_text(dict(answer,question=bad),m)
+    def test_technical_review_is_not_patient_advice(self, config):
+        from course.insights import advice_text, advice_prompt
+        for source in ['实采','公开回放']:
+            m = dict(coaching(self.info,'real')['metrics'],source=source)
+            prompt = advice_prompt(m)
+            self.assertIn('门诊',prompt)
+            self.assertNotIn('给出具体读图方法',prompt)
+            self.assertNotIn('关注占比较小',prompt)
+            for field,content in [
+                ('action','请挑出疑似室性心搏，分别对照标记前后的间隔。'),
+                ('action','如果心慌请记录发作时间并回看标记前后的心跳间隔。'),
+                ('question','这两处室上性标记心搏前后的间隔，是否都呈现先短后长的顺序？'),
+                ('question','这十二处室上性标记心搏前后的间隔有何区别？'),
+                ('question','服用两片药之后间隔如何？'),
+                ('title','这段心电已证明有早搏'),
+                ('interpretation','这是早搏，心脏提前跳动。'),
+                ('interpretation','可能有早搏，已经证实是压力引起的心跳变化。'),
+                ('interpretation','可能有早搏，你的心慌是早搏引起的。'),
+                ('interpretation','这段心跳显示频发室性早搏。'),
+                ('action','记下心慌时间，多休息就好，不用看医生。'),
+                ('action','如果心慌，记录时间并在家观察几天再去医院。'),
+            ]:
+                with self.subTest(field=field,content=content),self.assertRaises(ValueError):
+                    advice_text(dict(self.advice,**{field:content}),m)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_conditional_public_guidance_and_triage_order(self, config):
+        info=dict(self.info,public_source=dict(record='105'))
+        a=coaching(info,'public')
+        reply=coaching(info,'public',True,a['target'])
+        text=reply['text']
+        self.assertIn('不代表你的健康状况',text)
+        self.assertLess(text.index('可能有早搏'),text.index('本段数据'))
+        self.assertLess(text.index('现在怎么做'),text.index('什么时候看医生'))
+        self.assertIn('反复',text)
+        self.assertEqual(text.count('呼叫当地急救服务'),1)
+        self.respond(dict(self.advice,action='你要记下自己发生心慌的时间和当时活动。'))
+        self.assertEqual(coaching(info,'public',True,a['target'])['reason'],'content')
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_public_example_is_not_a_document_to_bring_to_a_doctor(self, config):
+        info=dict(self.info,public_source=dict(record='105'))
+        preview=coaching(info,'public')
+        self.respond(dict(self.advice,action='如果心慌或如有不适，记下持续多久和当时的活动，就诊时带上这份汇总和记录。'))
+        reply=coaching(info,'public',True,preview['target'])
+        self.assertEqual(reply['mode'],'AI 辅助解读')
+        self.assertNotIn('这份汇总',reply['text'])
+        self.assertNotIn('或如有',reply['text'])
+        self.assertIn('本人的心电记录',reply['text'])
+        self.assertEqual(self.client.return_value.request.call_count,1)
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
     def test_context_questions_and_unsupported_claims(self, config):
         from course.insights import advice_text
         metrics = coaching(self.info, 'real')['metrics']
         slow = dict(metrics, mean_bpm=54.9, source='公开回放')
-        specific = dict(self.advice, question='这段记录时的活动和身体状态背景是什么？')
+        specific = dict(self.advice, question='就诊时要说明心慌前的活动和身体感受吗？')
         self.assertIn(specific['question'], advice_text(specific, slow))
         for update in (dict(title='平均心率平稳但间隔起伏'),
                        dict(comparison='相邻间隔变化的幅度不大。'),
@@ -237,7 +273,7 @@ class CoachingTests(unittest.TestCase):
     def test_wrong_origin_invented_numbers_and_generic_replies_are_rejected(self, config):
         info=dict(self.info,counts=dict(N=53,S=0,V=3),public_source=dict(record='101'))
         a=coaching(info,'public')
-        for bad in [self.advice, self.unmarked,
+        for bad in [dict(self.advice, interpretation='有疑似室上性标记，可能是早搏，心跳提前了。'), self.unmarked,
                     dict(self.advice, interpretation='心率是每分钟八十次，变化伴随室性标记。'),
                     dict(self.advice, interpretation='疑似室性标记表示已经确诊了心律失常。'),
                     dict(self.advice, action='建议每天早睡早起，保证睡眠。')]:
@@ -258,9 +294,7 @@ class CoachingTests(unittest.TestCase):
         prompt = json.loads(self.client.return_value.request.call_args.args[2])['messages'][0]['content']
         self.assertIn('室性', prompt)
         self.assertNotIn('毫无', prompt)
-        self.respond(dict(self.advice, title='疑似室性标记代表什么？',
-                          interpretation='疑似室性标记占已分类心搏的较大部分，需要结合间隔观察。',
-                          question='这些标记附近的心跳间隔有何变化？'))
+        self.respond(dict(self.advice, interpretation='这段记录提示有些心跳可能提前了，可能是早搏，要由医生结合原始心电图确认。'))
         self.assertEqual(coaching(info, 'public', True, preview['target'])['mode'], 'AI 辅助解读')
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'private-token'))
@@ -292,9 +326,9 @@ class CoachingTests(unittest.TestCase):
         reply = coaching(info, 'public', True, full['target'], record_id='public:mitdb_105')
         self.assertEqual(reply['mode'], 'AI 辅助解读')
         self.assertIn('急救',reply['text'])
-        self.assertIn('疑似室上性',reply['text'])
+        self.assertIn('可能有早搏',reply['text'])
         self.assertNotRegex(reply['text'],'原库|模型|复核|数据库')
-        for heading in ('本段数据','对照解读','现在怎么做','可以追问'):
+        for heading in ('本段数据','怎么看待这次结果','现在怎么做','就诊时可以问'):
             self.assertIn(heading, reply['text'])
         actual = json.loads(json.loads(self.client.return_value.request.call_args.args[2])['messages'][1]['content'])
         self.assertEqual(actual, full['metrics'])
