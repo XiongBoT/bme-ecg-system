@@ -1,5 +1,11 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-24 · 1.1.22 AI 报告联测
+
+心伴源码和数据模型未变。先复现旧局域网模板、APK 模板缺失和云端旧入口兼容问题，修复后复测通过。`python tools/run_checks.py --suite cloud` 退出 0（345 项，跳过 8 项），`python tools/run_checks.py --suite web` 退出 0（266 项）。另在心电云端平台、`PYTHONPATH=tests` 下执行 `python -m unittest test_platform_studio test_android_package test_coaching`，退出 0（52 项）。最后追加云端与本机模板分流，单独复跑两个入口用例均通过。
+
+在独立工作区使用 `python work/bundle.py` 与 `python work/cross.py`（临时联测脚本，退出 0）。前者显式设置独立心伴环境 `HEARTLIFE_PYTHON`，验证解压包的日记、计划、打卡、心电、双向同步与删除恢复。后者在隔离浏览器核对公开报告、旧客户端入口及回复复用。正式服务使用原心伴进程，通过健康检查，见[部署记录](../../docs/统一部署.md#1122-报告升级)。
+
 ## 2026-12-23 整合与交付 1.1.20 · #111
 
 在独立工作区 `work/integrate-120` 将 `e0cc319` 合到 `42d1727`，保留两边的文档。修复与随包指南的程序提交为 `d5da40b`。临时脚本、测试档案、日志和安装包留在仓库之外或忽略目录，交付摘要见[版本与交付状态](../../docs/版本与交付状态.md#版本对照)。
