@@ -128,10 +128,29 @@ class PersonalCloudTests(unittest.TestCase):
             self.assertIsNone(c.get(path).json()['insight']['provider'])
             os.environ['ECG_AI_OWNER_ID']=c.get('/api/auth/me').json()['user']['id']
             insight=c.get(path).json()['insight']
-            payload=dict(consent=True,target=insight['target'],scope=insight['scope'])
+            self.assertIsNone(insight['provider'])
+            self.assertNotIn('target',insight)
+            old=dict(consent=True,target='stale',scope='patient-v3')
+            self.assertEqual(c.post(path+'/coaching',json=old).status_code,403)
             provider.assert_not_called()
-            self.assertEqual(c.post(path+'/coaching',json=payload).json()['mode'],'AI 辅助解读')
-            self.assertEqual(c.post(path+'/coaching',json=payload).status_code,409)
+            # Consent still applies to an eligible public report, bound to its source and owner.
+            result=dict(ticks=3000,quality=.98,counts=dict(N=385,S=2,V=14),
+                        stats=dict(intervals=412,mean_rate_bpm=83.5,successive_pairs=411,prr50_percent=9.25),
+                        public_source=dict(database='MITDB',record='105'))
+            other=path
+            path='/api/studio/summary/mitdb_105/3000'
+            with patch('course.platform.inputs',return_value=()), patch('course.platform.process'), \
+                    patch('course.platform.report',return_value=result):
+                os.environ['ECG_AI_OWNER_ID']='another-user'
+                self.assertIsNone(c.get(path).json()['insight']['provider'])
+                os.environ['ECG_AI_OWNER_ID']=c.get('/api/auth/me').json()['user']['id']
+                insight=c.get(path).json()['insight']
+                payload=dict(consent=True,target=insight['target'],scope=insight['scope'])
+                self.assertEqual(c.post(other+'/coaching',json=payload).status_code,403)
+                self.assertEqual(c.post(path.replace('3000','600')+'/coaching',json=payload).status_code,409)
+                provider.assert_not_called()
+                self.assertEqual(c.post(path+'/coaching',json=payload).json()['mode'],'AI 辅助解读')
+                self.assertEqual(c.post(path+'/coaching',json=payload).status_code,409)
             provider.assert_called_once()
 
     def test_public_replay_does_not_block_measuring(self):
@@ -196,6 +215,10 @@ class PersonalCloudTests(unittest.TestCase):
         first,second=self.login(app),self.login(app)
         config=first.get('/api/auth/config').json()
         self.assertTrue(config['personal_workspace'])
+        # The cloud WebView loads studio JS from the server, even on a 1.1.21 APK.
+        view=first.get('/api/studio/view').json()['html']
+        self.assertIn('id="ai-confirm"',view)
+        self.assertEqual(view,first.get('/api/studio/view?layout=2').json()['html'])
         old = first.get('/heartlife-connect?companion=authorize',follow_redirects=False)
         self.assertEqual(old.status_code,303)
         self.assertEqual(old.headers['location'],'/')

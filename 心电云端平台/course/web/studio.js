@@ -1,5 +1,5 @@
 'use strict';
-import {renderScreening,consentText} from './screening.js';
+import {renderScreening,consentText,reviewPoints,reviewMarks,adviceParts,adjacentIntervals} from './screening.js';
 import {bindPlots} from './plots.js';
 
 export function mountStudio(root,bridge=null){
@@ -196,13 +196,37 @@ $('review-mode').onclick=$('inspect-snippet').onclick=()=>reportMode(true);
 $('overview').ontoggle=()=>{
   if($('overview').open && summary && page==='study')overview();
 };
+$('signal-info').ontoggle=()=>{
+  if($('overview').open&&$('signal-info').open&&summary&&page==='study')overview();
+};
 function overview(){
   const frames=data.frames.slice(0,limit);
   const n=sampleCount(),size=Math.min(n,1800);
   const start=clamp(point-Math.floor(size/2),0,n-size);
   $('overview-end').textContent=clock(n/360);
   $('snippet-time').textContent=fix(start/360,1)+' – '+fix((start+size)/360,1)+' 秒';
-  drawWave('snippet',data.filtered,start,start+size,[],teal);
+  const index=marks.indexOf(active),focus=index>=0?summary.peaks[active]:null;
+  drawWave('snippet',data.filtered,start,start+size,focus?[focus]:[],teal,focus?.r);
+  $('mark-controls').hidden=!marks.length;
+  $('visit-questions').hidden=!focus;
+  $('visit-mark').textContent=focus?
+    '第 '+fix(focus.r/360,2)+' 秒的标记，能从原始心电图确认是提前心跳吗？还有哪些可能的解释？':'';
+  const spacing=focus&&adjacentIntervals(summary.peaks,active);
+  const comparison=$('beat-spacing');
+  comparison.hidden=!spacing;
+  comparison.replaceChildren();
+  if(spacing){
+    const names=['前一次间隔','到橙点的间隔','后一次间隔'];
+    spacing.forEach((ms,i)=>{
+      const cell=document.createElement('div'),number=document.createElement('strong');
+      number.textContent=ms+' 毫秒';
+      cell.append(names[i],number);
+      comparison.append(cell);
+    });
+  }
+  $('mark-prev').hidden=$('mark-next').hidden=marks.length<2&&!!focus;
+  $('mark-position').textContent=focus?
+    '疑似提前心搏  '+(index+1)+' / '+marks.length+'  ·  '+fix(focus.r/360,2)+' 秒':'回到疑似提前心搏';
   drawTrack('overview-track',frames,limit);
   const gaps=[];
   for(let i=0;i<frames.length;i++){
@@ -219,6 +243,140 @@ function overview(){
     (summary.stats.mean_rate_bpm==null?'未获得足够的有效间期，心率留空。':'平均值只使用有效心搏间期。');
 }
 
+const savedAdvice=new WeakMap();
+const unavailable={
+  credentials:'AI 服务未通过授权，请检查服务设置。',
+  balance:'AI 服务余额不足。',
+  busy:'AI 服务繁忙，请稍后再试。',
+  network:'连接 AI 服务超时或中断。',
+  service:'AI 服务暂时无法响应。',
+  format:'AI 返回的内容格式不完整。',
+  content:'AI 建议未通过内容检查。'
+};
+let marks=[],adviceView=0;
+function confirmAdvice(text){
+  const dialog=$('ai-confirm');
+  if(!dialog.showModal)return Promise.resolve(confirm(text));
+  const [recipient,...lines]=text.split('\n');
+  $('ai-destination').textContent=recipient;
+  $('ai-fields').textContent=lines.slice(0,-1).join('\n');
+  dialog.returnValue='cancel';
+  return new Promise(resolve=>{
+    dialog.addEventListener('close',()=>resolve(dialog.returnValue==='send'),{once:true});
+    dialog.showModal();
+  });
+}
+function presentAdvice(report,recordId,initial,endpoint){
+  const view=++adviceView;
+  const current=()=>adviceView===view&&summary===report&&savedId===recordId&&!life.signal.aborted;
+  const ask=$('ask-ai'),panel=$('advice-panel'),status=$('ai-progress'),hint=$('insights-hint');
+  const text=(tag,value)=>{const node=document.createElement(tag);node.textContent=value;return node};
+  const state=savedAdvice.get(report)||{result:initial};
+  savedAdvice.set(report,state);
+  const provider=value=>value==='api.deepseek.com'?'DeepSeek':value;
+  function show(){
+    const result=state.result;
+    const ai=result?.mode==='AI 辅助解读';
+    const ready=!!(result?.provider&&result.target&&endpoint&&bridge&&consentText(result));
+    const failed=state.retry||result?.mode?.includes('暂不可用');
+    $('advice-head').hidden=!result;
+    $('insights-mode').textContent=ai?'AI 辅助解读':'本地解读';
+    $('provider-name').textContent=ai?provider(result.provider)||'在线生成':ready?'可用 '+provider(result.provider):'';
+    panel.classList.toggle('online',ai);
+    $('insights').hidden=!ai;
+    const body=$('insights-text');
+    body.replaceChildren();
+    hint.textContent='';
+    if(ai){
+      const {context,steps,urgent}=adviceParts(result.text);
+      body.append(text('p',context));
+      for(const {title,body:message} of steps){
+        const row=document.createElement('div');
+        if(title)row.append(text('strong',title));
+        row.append(text('p',message));
+        if(title==='现在怎么做'&&endpoint?.startsWith('summary/')){
+          row.className='care-step';
+          for(const {r,kind,intervals} of reviewPoints(report.peaks)){
+            const jump=text('button','回看 '+fix(r/360,2)+' 秒 · '+kind+' ');
+            jump.type='button';
+            jump.append(text('span',intervals));
+            jump.onclick=()=>{
+              if(!current())return;
+              reportMode(true);
+              selectPoint(r,true);
+              $('after').scrollIntoView({block:'center'});
+            };
+            row.append(jump);
+          }
+        }
+        body.append(row);
+      }
+      if(urgent){
+        const caution=document.createElement('aside');
+        caution.append(text('strong','何时需要立即求助 · 固定提醒'),text('p',urgent));
+        body.append(caution);
+      }
+      hint.textContent='AI 只读取本次汇总。心搏标记和间隔由本地程序计算，需由医生确认。';
+    }else if(result){
+      const detail=document.createElement('details');
+      detail.append(text('summary',result.hint?.startsWith('模拟记录')?'模拟记录说明':'日常建议与就医提醒'),text('p',result.text));
+      body.append(detail);
+      $('insights').hidden=false;
+      hint.textContent=ready?'确认后仅发送汇总指标':result.hint||'';
+      if(result.mode.includes('变化'))hint.textContent='配置或指标已变化，请重新打开报告。';
+    }
+    status.textContent=state.busy?'正在生成建议，可先查看本地结果。':
+      failed?(unavailable[result?.reason]||'暂未获得可用的 AI 建议。')+'已保留本地解读。':'';
+    ask.hidden=ai||!(ready||state.retry);
+    ask.disabled=!!state.busy;
+    ask.textContent=state.busy?'正在解读…':failed?'重新获取 AI 建议':'获取 AI 健康建议';
+  }
+  state.refresh=()=>{if(current())show()};
+  show();
+  ask.onclick=async()=>{
+    if(!current()||state.busy||ask.hidden||ask.disabled)return;
+    ask.disabled=true;
+    try{
+      if(state.retry){
+        const fresh=(await api(endpoint)).insight;
+        if(!current())return;
+        state.result=fresh;
+        state.retry=false;
+        show();
+      }
+      const review=state.result;
+      const prompt=review?.target&&consentText(review);
+      if(!prompt||!await confirmAdvice(prompt)||!current()||page!=='study')return;
+      state.busy=true;
+      show();
+      const result=await bridge.request(endpoint+'/coaching','POST',
+        {consent:true,target:review.target,scope:review.scope});
+      if(typeof result?.text!=='string'||!result.text.trim())throw Error('解读正文为空');
+      state.result=result;
+      state.retry=result.mode!=='AI 辅助解读';
+    }catch{
+      state.retry=true;
+    }finally{
+      state.busy=false;
+      state.refresh();
+    }
+  };
+}
+function moveMark(delta){
+  if(!marks.length)return;
+  const index=marks.indexOf(active);
+  active=marks[index<0?0:(index+delta+marks.length)%marks.length];
+  point=summary.peaks[active].r;
+  $('overview').open=true;
+  overview();
+}
+$('mark-prev').onclick=()=>moveMark(-1);
+$('mark-next').onclick=()=>moveMark(1);
+$('jump-mark').onclick=()=>{
+  reportMode(false);
+  moveMark(0);
+  $('overview').scrollIntoView({block:'nearest'});
+};
 function openReport(){
   display('study');limit=summary.ticks;
   $('overview').open=false;
@@ -255,54 +413,9 @@ function openReport(){
   const seconds=sampleCount()/360,usable=s.quality*seconds;
   const flat=data.frames.slice(0,limit).some(f=>f[0]==='flat');
   const prior=data.previous;
-  const insight=$('insights'),ask=$('ask-ai'),recordId=savedId;
-  const report=summary,review=src?report.insight:data.insight;
-  const endpoint=src?'summary/'+data.kind+'/'+report.ticks:recordId?'record/'+recordId:null;
-  if(insight){
-    ask.hidden=true;
-    ask.disabled=false;
-    ask.onclick=null;
-    const requestLabel='获取 AI 健康建议';
-    insight.hidden=!review;
-    insight.open=false;
-    if(review){
-      const show=result=>{
-        const ready=!!(result.provider&&result.target&&endpoint&&bridge&&consentText(result));
-        $('insights-mode').textContent=result.mode+(ready&&result.mode==='本地解读'?' · 可用 AI':'');
-        const body=$('insights-text');
-        body.replaceChildren();
-        insight.classList.toggle('online',result.mode==='AI 辅助解读');
-        if(result.mode==='AI 辅助解读')insight.open=true;
-        for(const paragraph of result.text.split('\n\n')){
-          const line=document.createElement('span');
-          const split=paragraph.indexOf('　');
-          if(split>0){
-            const heading=document.createElement('strong');
-            heading.textContent=paragraph.slice(0,split);
-            if(['现在怎么做','什么时候就医','就医提醒'].includes(heading.textContent))line.className='care-step';
-            line.append(heading);
-          }
-          line.append(paragraph.slice(split+1));
-          body.append(line);
-        }
-        $('insights-hint').textContent=ready?result.provider+' · '+result.model:(result.hint||'');
-        ask.hidden=!ready||result.mode==='AI 辅助解读';
-      };
-      ask.textContent=requestLabel;
-      show(review);
-      ask.onclick=async()=>{
-        const {target,scope}=review;
-        const prompt=consentText(review);
-        if(!target||!prompt||!confirm(prompt))return;
-        ask.disabled=true;ask.textContent='正在生成解读…';
-        try{
-          const result=await bridge.request(endpoint+'/coaching','POST',{consent:true,target,scope});
-          if(summary===report&&savedId===recordId&&!life.signal.aborted)show(result);
-        }catch{if(summary===report)notice('暂时无法在线解读，已保留本地结果。')}
-        finally{if(summary===report){ask.disabled=false;ask.textContent=requestLabel}}
-      };
-    }
-  }
+  const review=src?summary.insight:summary.insight||data.insight;
+  const endpoint=src?'summary/'+data.kind+'/'+summary.ticks:savedId?'record/'+savedId:null;
+  presentAdvice(summary,savedId,review,endpoint);
   $('comparison').hidden=!prior;
   $('comparison').textContent=prior?'上次同类模拟测量（'+new Date(prior.stamp).toLocaleString('zh-CN',{hour12:false})+'）持续 '+
     fix(prior.seconds)+' 秒，质量通过率为 '+pct(prior.quality)+'，本次为 '+pct(s.quality)+'。两次仅比较信号质量。':'';
@@ -317,8 +430,13 @@ function openReport(){
   }
   const section=$('personal-result');
   const source=src?'公开回放':!real?'模拟测量':data.origin==='serial'?'本人实采':'历史回放';
-  renderScreening(section,{source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
-    intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)});
+  const values={source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
+    intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)};
+  renderScreening(section,values);
+  marks=reviewMarks(values,beats,sampleCount());
+  $('signal-info').open=!marks.length;
+  $('visit-questions').open=false;
+  $('jump-mark').hidden=!marks.length;
   if(src){
     section.querySelector('details').append('公开回放不计入个人趋势及周报。'+sourceLabel(src)+' · '+src.license);
     const note=$('recommendation');
@@ -332,7 +450,8 @@ function openReport(){
     $('classes').append(' 原库前五分钟标注 417 搏，其中室性早搏 12 搏。课程模型仅统计已分类心搏，需逐搏核对。');
   }
   $('explain').innerHTML=`<b>如何理解本次结果</b><br>360 Hz · 0.5 Hz 高通 → 50 Hz 陷波 → 40 Hz 低通。独立纵轴按窗口缩放，数值为 ADC 计数，未经电极电压标定。<br>通过率按质量合格且完成预热的采样点数计算。心率按有效 RR 总时长加权，平滑曲线采用最近最多 5 个有效间期的中位数。信号不可用时停止统计。<br>${real?'CardioEdgeAI 的 N 类包含束支阻滞，不代表临床正常。S、V 结果需复核。':'合成信号的滤波曲线用于教学，检测采用项目原有模拟路径。'} RR 变化仅描述这一段记录，未确认正常搏，不能用来评定健康等级。`;
-  active=beats.findIndex(p=>p.model);
+  active=marks[0]??beats.findIndex(p=>p.model);
+  $('overview').open=marks.length>0;
   if(active<0&&beats.length)active=Math.min(3,beats.length-1);
   point=active>=0?beats[active].r:0;
   reportMode(false);
@@ -636,10 +755,22 @@ else task(async()=>{
   for(const key of options.public_cases||[])publicKinds.add(key);
   $('kind').innerHTML=Object.entries(cases).filter(([k])=>options.real||k!=='real').map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   if(!options.real)$('kind').value='sim';
+  if(bridge?.publicExample){
+    if(!publicKinds.has(bridge.publicExample))throw Error('该公开示例暂不可用');
+    $('kind').value=bridge.publicExample;
+    planned=3000;
+    notice('正在生成公开回放报告，首次分析需要一点时间…');
+    await loadCase();
+    if(life.signal.aborted)return;
+    if(!data.public_source||data.kind!==bridge.publicExample)throw Error('公开示例来源不匹配');
+    notice();
+    openReport();
+    return;
+  }
   if(!bridge&&publicKinds.has('afdb')){
     $('kind').value='afdb';planned=600;
   }
   await loadCase();
 });
-return ()=>{running=false;clearTimeout(deadlineTimer);life.abort()};
+return ()=>{running=false;clearTimeout(deadlineTimer);life.abort();$('ai-confirm')?.close?.()};
 }

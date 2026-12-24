@@ -1,7 +1,54 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const file='../course/web/screening.js';
+test('public review links match actual peaks and never span gaps',async()=>{
+  const {reviewPoints}=await import(file);
+  const peaks=[{r:360,segment:0},{r:720,segment:0,rr:1000},{r:900,segment:0,rr:500},
+               {r:2900,segment:1},{r:3350,segment:1,rr:1250},{r:3800,segment:1,rr:1250}];
+  const points=reviewPoints(peaks);
+  assert.deepEqual(points.map(p=>p.r),[720,3350]);
+  assert.match(points[0].intervals,/1000 → 500/);
+  assert.match(points[1].intervals,/1250 → 1250/);
+  assert.deepEqual(reviewPoints(peaks.slice(1,4)),[]);
+  assert.deepEqual(reviewPoints([]),[]);
+  peaks[1].model={label:'S'};peaks[4].model={label:'V'};
+  const marked=reviewPoints(peaks);
+  assert.match(marked[0].kind,/室上性/);assert.match(marked[1].kind,/室性/);
+  assert.deepEqual(marked.map(p=>p.r),[720,3350]);
+});
 const sample={source:'公开回放',rate:72,usable:58,quality:98,intervals:70,pairs:68,changes:18,classes:{N:385,S:2,V:14}};
+test('the three intervals surrounding a mark cannot span a break or an absent reading',async()=>{
+  const {adjacentIntervals}=await import(file);
+  const peaks=[719.6,400,1020].map(rr=>({rr,segment:2}));
+  assert.deepEqual(adjacentIntervals(peaks,1),[720,400,1020]);
+  assert.equal(adjacentIntervals(peaks,0),null);
+  assert.equal(adjacentIntervals(peaks,2),null);
+  peaks[2].segment=3;
+  assert.equal(adjacentIntervals(peaks,1),null);
+  peaks[2]={rr:null,segment:2};
+  assert.equal(adjacentIntervals(peaks,1),null);
+});
+test('explanation links only to reviewed S or V peaks in this eligible segment',async()=>{
+  const {reviewMarks}=await import(file);
+  const peaks=[{r:10},{r:30,model:{label:'N'}},{r:40,model:{label:'S'}},
+    {r:45,model:{label:'V'}},{r:50,model:{label:'V'}},{r:52,model:{label:'?'}}];
+  assert.deepEqual(reviewMarks(sample,peaks,50),[2,3]);
+  for(const change of [{source:'模拟测量'},{usable:9.5},{quality:79},{intervals:3},{rate:null},
+                       {classes:{N:2,S:0,V:0}}]){
+    assert.deepEqual(reviewMarks({...sample,...change},peaks,50),[]);
+  }
+});
+test('AI paragraphs keep patient actions and the local urgent message separate',async()=>{
+  const {adviceParts}=await import(file);
+  const text='公开回放\n\n可能是什么情况　可能是早搏。\n\n可能的诱因　睡眠不足。\n\n现在怎么做　记录时间。\n\n什么时候就医　反复心慌。\n\n就医提醒　请呼叫当地急救服务。';
+  const parts=adviceParts(text);
+  assert.equal(parts.context,'公开回放');
+  assert.equal(parts.steps[0].body,'可能是早搏。');
+  assert.equal(parts.steps[1].title,'现在怎么做');
+  assert.equal(parts.urgent,'请呼叫当地急救服务。');
+  assert.equal(parts.steps.length,4);
+  assert.equal(adviceParts('信息不足。').context,'信息不足。');
+});
 test('review separates predictions, rate reference, variability and next steps',async()=>{
   const {screening}=await import(file);
   const s=screening(sample);
@@ -44,6 +91,9 @@ test('consent shows every field and refuses unknown or missing data',async()=>{
   assert.equal(consentText({...info,scope:undefined}),null);
   assert.equal(consentText({...info,metrics:{...info.metrics,diary:'secret'}}),null);
   assert.equal(consentText({...info,metrics:{source:'实采'}}),null);
+  const {s_beats,v_beats,classified,...summary}=info.metrics;
+  assert.equal(consentText({...info,metrics:{...summary,source:'模拟'}}),null);
+  assert.equal(consentText({...info,metrics:{...info.metrics,source:'模拟'}}),null);
 });
 
 test('public permission rejects reference counts and old consent',async()=>{

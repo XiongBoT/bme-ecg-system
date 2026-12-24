@@ -147,15 +147,8 @@ progress::-webkit-progress-value{background:var(--mint)}
   :host #study #subtitle{font-size:12px;overflow-wrap:anywhere}
 }
 
-#insights{margin-top:6px}
-#insights>summary{cursor:pointer;font-weight:600;padding:4px 0}
-#insights-text{margin:3px 0}
-#insights-text>span{display:block;margin:0 0 9px}
-#insights-text>span>strong{display:block;margin-bottom:1px}
-#insights-text>span:last-child{padding-top:7px;border-top:1px solid #b8d9d1}
-#personal-result:has(+#insights.online[open])>div{display:none}
-#insights-hint{display:block;font-weight:400;font-size:12px;overflow-wrap:anywhere;line-height:1.5}
-#ask-ai{margin-top:8px}
+#insights-text .care-step button{display:block;width:100%;margin-top:7px;padding:8px 10px;height:auto;min-height:42px;white-space:normal;line-height:1.5;text-align:left;color:#075c54;background:#f0faf7;border:1px solid #96cec1;font-size:13px}
+#insights-text .care-step button span{display:inline-block;white-space:nowrap;font-variant-numeric:tabular-nums}
 #recommendation:empty{display:none}
 #personal-result strong{display:block;margin-bottom:4px;font-size:1.04em}
 #personal-result div+div{margin-top:4px}
@@ -186,9 +179,6 @@ progress::-webkit-progress-value{background:var(--mint)}
 #watch.simple .timing{gap:8px;font-size:14px}
 #watch.simple #total{white-space:nowrap}
 #study .report-insight{font-size:15px;line-height:1.65;overflow-wrap:anywhere}
-#study .care-step{background:#ffffffb8;border-radius:9px;padding:9px 12px}
-#study .care-step strong{font-size:14px}
-#study #insights-text>span:last-child{border-top:0}
 #study #insights-hint{font-size:12px}
 #study #ask-ai:disabled{opacity:.7}
 @media screen and (min-width:980px){
@@ -213,4 +203,99 @@ progress::-webkit-progress-value{background:var(--mint)}
  :host #watch.simple .setup:has(#duration[hidden]) #play{flex:none;width:auto;max-width:56%;padding-inline:16px}
  :host #watch.simple #caseHint{font-size:13px}
  :host #study .report-insight{font-size:14px;padding:14px}
+}
+
+/* Keep local findings, generated advice and signal markers distinguishable. */
+#study #advice-panel{border:1px solid #c9e2dd;border-radius:16px;background:#fff;color:#193949;line-height:1.62;min-width:0}
+.advice-head,.ai-request,#mark-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.advice-head{color:#08776d;border-bottom:1px solid #dceae9;padding-bottom:12px;margin-bottom:12px}
+.advice-head strong{font-size:18px;color:#0f3b40}
+#provider-name:not(:empty){margin-left:auto;padding:3px 10px;border-radius:16px;font-size:12px;background:#e3f4ef;overflow-wrap:anywhere}
+#study #personal-result>div{margin:8px 0}
+#personal-result>div:nth-child(3){background:#eff8f6;padding:9px 12px;border-radius:8px}
+#personal-result details,#insights-text details{font-size:14px;line-height:1.6}
+#insights-text details p{white-space:pre-line;margin:6px 0}
+#personal-result details p,#insights-text details p{color:#405963}
+#insights-text>p{font-size:13px;color:#486570}
+#insights-text>div{margin-top:12px}
+#insights-text>div:first-of-type{background:#e8f7f3;border-radius:10px;padding:12px 15px;color:#103e3a}
+#insights-text strong{display:block;font-size:14px;font-weight:650;color:#086b62;margin-bottom:3px}
+#insights-text>div:not(:first-of-type) strong{display:flex;align-items:center;gap:7px}
+#insights-text>div:not(:first-of-type) strong:before{content:"";height:12px;width:3px;border-radius:2px;background:#38a494}
+#insights-text>aside{margin-top:14px;background:#fff4e9;color:#763a1b;padding:10px 14px;border-radius:9px;font-size:14px}
+#insights-text>aside strong{color:#873d12}
+#study .online #personal-result>:not(details){display:none}
+#study .online #personal-result{order:3;font-size:13px}
+#study #advice-panel.online{border-top:3px solid #138875;display:flex;flex-direction:column}
+#insights-text>div p,#insights-text>aside p{color:inherit;font-size:inherit;line-height:1.6}
+#insights-text>div:first-of-type p{font-size:1.07em;font-weight:500}
+#study #insights-hint{font-weight:400;letter-spacing:0}
+#study #mark-controls small{font-weight:400;letter-spacing:0}
+#study #personal-result details p,#study #insights-text details p{color:#405963;font-size:14px}
+@media screen and (min-width:980px) and (max-height:850px){
+ #study .heading{margin:8px 0}
+ #study .heading small{display:none}
+ #study .heading h1{font-size:24px}
+ #study:not(.technical) #snippet{height:126px}
+ #study #overview,#study:not(.technical) .tile{padding:11px 16px}
+ #study #overview>summary{margin:0}
+ #study #quality-reason{margin:6px 0}
+ #study #advice-panel{padding:14px 16px}
+ #study #insights-text>div,#study #insights-text>aside{margin-top:8px}
+ #study #insights-text>div:first-of-type,#study #insights-text>aside{padding:8px 12px}
+ #study .advice-head{padding-bottom:8px;margin-bottom:8px}
+}
+#study.technical .online #insights-text{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px}
+#study.technical .online #insights-text>:is(p,aside){grid-column:1/-1}
+.ai-request{margin-top:12px}
+.ai-request:has(button[hidden]):has(small:empty){display:none}
+#insights-hint,#ai-progress{color:#516d76;line-height:1.55;font-size:13px}
+#ai-progress:not(:empty){margin-top:8px;color:#92450c}
+#study #ask-ai{margin:0;min-height:40px}
+#study #ask-ai:hover:enabled{background:#07594e}
+#jump-mark{color:var(--mint);font-weight:600;font-size:14px;margin:8px 0 0;padding:5px 0;background:none;border:0}
+#mark-controls{justify-content:space-between;margin:4px 0 12px;padding:9px 12px;border-radius:9px;background:#fff6eb;color:#893f11}
+#mark-controls small{display:block;font-size:12px;color:#744b2c}
+#mark-controls strong{font-size:14px;font-variant-numeric:tabular-nums}
+#mark-controls .actions{gap:6px;margin-left:auto}
+#signal-info,#visit-questions{margin-top:9px;border-top:1px solid var(--line);padding-top:8px;font-size:14px}
+#visit-questions p{font-size:14px;color:#274956;margin-top:6px}
+#beat-spacing{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;color:#455f6a;margin:0 0 7px;text-align:center;font-size:13px}
+#beat-spacing>div{border-radius:7px;padding:5px;background:#f1f6f7}
+#beat-spacing>div:nth-child(2){color:#8e4111;background:#ffeddb}
+#beat-spacing strong{display:block;font-size:16px;font-variant-numeric:tabular-nums}
+@media(max-width:480px){#beat-spacing{font-size:11px}#beat-spacing strong{font-size:14px}}
+#mark-controls button{font:23px/1 sans-serif;width:38px;height:38px;padding:0;color:#86410d;border-color:#e0c9b4}
+#ai-confirm{width:min(435px,92vw);max-height:90dvh;padding:22px;border:1px solid var(--line);border-radius:18px;color:var(--ink);font:inherit;background:#fff;box-shadow:0 16px 64px #102c3f30}
+#ai-confirm::backdrop{background:#0c263e66}
+#ai-confirm h2{font-size:19px;margin:0 0 10px}
+#ai-destination{font-size:14px;color:var(--mint);overflow-wrap:anywhere}
+#ai-fields{white-space:pre-line;line-height:1.9;background:#ecf6f4;border-radius:10px;padding:12px;margin:12px 0;font-size:14px}
+#ai-confirm p{font-size:13px;color:#495e69}
+#ai-confirm .actions{margin-top:18px;justify-content:flex-end;flex-wrap:wrap}
+@media screen and (min-width:980px){
+ #study:not(.technical):has(#overview[open]) #jump-mark{display:none}
+ #study:not(.technical):has(#personal-result strong){grid-template-columns:minmax(0,1.21fr) minmax(380px,1fr)}
+ #study:not(.technical) #snippet{height:150px}
+ #study:not(.technical):has(#mark-controls:not([hidden])) #overview>summary{margin-bottom:6px}
+ #study:not(.technical) #quality-reason{font-size:13px;line-height:1.5;margin:5px 0 8px}
+ #study:not(.technical) #snippet{margin:6px 0}
+ #study:not(.technical) #overview{padding:14px 17px}
+ #study:not(.technical) #mark-controls{padding:6px 10px;margin:4px 0 6px}
+ #study:not(.technical) #inspect-snippet{font-size:13px;padding:6px 11px}
+}
+@media (max-width:720px){
+ #study.technical .online #insights-text{display:block}
+ #study #advice-panel{font-size:14px;padding:14px}
+ .advice-head strong{font-size:16px}
+ #insights-text>aside{font-size:13px}
+ #mark-controls>div:first-child{flex:1 1 145px}
+ #mark-controls .actions{flex:0 0 auto}
+ #mark-controls small{font-size:11px}
+ #ai-confirm{padding:17px}
+}
+@media print{
+ #ai-confirm,#jump-mark,#ai-progress,#mark-controls button,.ai-request button{display:none!important}
+ #study #advice-panel,#study #insights-text :is(p,strong){font-size:11px}
+ #insights-text>div,#insights-text>aside{break-inside:avoid}
 }

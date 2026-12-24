@@ -166,6 +166,25 @@ def insert_session(db, chunk_path, now, sid, owner, data, plan, info, created, *
                    (sid,idx,digest,stop-start,start,stop-1,stop-start,json.dumps(desc,sort_keys=True)))
 
 
+LEGACY_REPORT = """<div class="report-insight" role="status"><div id="personal-result"></div>
+<details id="insights" hidden><summary id="insights-mode">本地解读</summary>
+<p id="insights-text" style="white-space:pre-line"></p><small id="insights-hint"></small></details>
+<button id="ask-ai" type="button" hidden>获取 AI 健康建议</button>
+<div id="comparison" hidden></div><div id="recommendation"></div></div>
+<div id="summary" class="summary"></div>
+<details id="overview" class="card"><summary>查看波形与信号质量</summary>
+<div class="row"><h2>本次信号</h2><span class="muted" id="report-source"></span></div>
+<div class="row overview-time"><span>00:00</span><span id="overview-end"></span></div>
+<canvas id="overview-track" aria-label="全程信号状态"></canvas>
+<div class="legend"><span>可用</span><span>准备 / 恢复</span><span>干扰</span></div>
+<p id="quality-reason"></p>
+<div class="row"><b>波形片段</b><span id="snippet-time" class="muted"></span></div>
+<canvas id="snippet" aria-label="滤波后的波形片段"></canvas>
+<div class="row"><span class="muted">滤波后 · ADC 计数</span><button id="inspect-snippet">查看心搏与滤波过程</button></div>
+</details>
+"""
+
+
 def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows,now,*,allow_private_example=True):
     def owner():
         who = identity()
@@ -197,6 +216,8 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     def advise(record_id, summary, kind, target=None):
         uid = owner()
+        if target is not None and kind not in ('real','public'):
+            raise HTTPException(403, '该记录仅提供本地解读')
         cloud = not allow_private_example
         permitted = not cloud or (bool(uid) and uid == os.getenv('ECG_AI_OWNER_ID'))
         if target is not None and cloud:
@@ -227,8 +248,15 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
         return FileResponse(WEB/name)
 
     @router.get('/view')
-    def template():
+    def template(layout: int | None = None):
         html=(WEB/'index.html').read_text(encoding='utf8')
+        # Through 1.1.21 LAN pairing uses APK-bundled studio JS, whereas
+        # cloud mode fetches studio JS from this server even on those APKs.
+        if layout == 1 or (layout is None and allow_private_example):
+            start = html.index('<article class="report-insight"')
+            end = html.index('<div id="review-content"', start)
+            html = html[:start] + LEGACY_REPORT + html[end:]
+            html = html.split('<dialog id="ai-confirm"', 1)[0].rstrip() + '</body></html>'
         return {'html':html.split('<body>',1)[1].split('</body>',1)[0]}
 
     @router.get('/options')

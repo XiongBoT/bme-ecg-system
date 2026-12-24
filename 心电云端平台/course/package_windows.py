@@ -208,7 +208,7 @@ def build(out, heartlife_env=None, public_ecg=False):
     (out/'配置AI解读.cmd').write_text(
         '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course.ai_setup\npause\n',
         encoding='ascii',newline='\r\n')
-    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，逐次确认后发送模拟 7 项、实采或公开回放 10 项汇总参数。\n\n'
+    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，实采和公开回放逐次确认后仅发送 10 项汇总。模拟和干扰记录仅本地展示。\n\n'
     for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',

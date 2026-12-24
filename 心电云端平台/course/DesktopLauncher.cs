@@ -11,8 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.20.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.1.20")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.22.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.1.22")]
 sealed class DesktopLauncher : Form
 {
     static readonly string Root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "应用文件");
@@ -41,7 +41,7 @@ sealed class DesktopLauncher : Form
         return b;
     }
     DesktopLauncher() {
-        Text="心电健康助手  1.1.20";
+        Text="心电健康助手  1.1.22";
         Font=new Font("Microsoft YaHei UI",10);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
@@ -121,7 +121,7 @@ sealed class DesktopLauncher : Form
     async void Configure(string mode) {
         if(configuring) return;
         if(mode=="verify" && (secret.Text.Trim().Length==0 || MessageBox.Show(this,
-            "将用固定模拟参数请求一次 DeepSeek，可能产生费用。验证成功后将密钥加密保存在本机。继续吗？",
+            "将查询 DeepSeek 可用模型，不发送心电数据或生成解读。验证成功后将密钥加密保存在本机。继续吗？",
             "验证密钥",MessageBoxButtons.OKCancel)!=DialogResult.OK)) return;
         if(mode=="clear" && MessageBox.Show(this,"清除本机密钥并回到本地解读？","清除密钥",
             MessageBoxButtons.OKCancel)!=DialogResult.OK) return;
