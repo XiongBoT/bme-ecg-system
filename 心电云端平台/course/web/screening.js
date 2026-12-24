@@ -46,19 +46,46 @@ export function renderScreening(container,values){
   container.replaceChildren(item('strong',title),item('div',summary),next,details);
 }
 
+// Use only the open report. Neighbouring RR values meet at the middle peak.
+// Positions and individual RR values never enter the consent payload.
+export function reviewPoints(peaks){
+  const choices=[];
+  for(let i=1;i+1<peaks.length;i++){
+    const a=peaks[i-1],b=peaks[i],c=peaks[i+1];
+    if(a.segment!==b.segment||b.segment!==c.segment||!(a.r<b.r&&b.r<c.r)||
+       !Number.isFinite(b.rr)||!Number.isFinite(c.rr))continue;
+    choices.push({r:b.r,type:b.model?.label,diff:Math.abs(b.rr-c.rr),
+      intervals:Math.round(b.rr)+' → '+Math.round(c.rr)+' 毫秒'});
+  }
+  choices.sort((a,b)=>b.diff-a.diff);
+  const selected=[];
+  function add(beat,kind){
+    if(beat)selected.push({r:beat.r,kind,intervals:beat.intervals});
+  }
+  add(choices.find(p=>p.type==='S'),'疑似室上性');
+  add(choices.find(p=>p.type==='V'),'疑似室性');
+  if(!selected.length)add(choices[0],'间隔差最大处');
+  if(selected.length===1){
+    const rest=choices.filter(p=>p.r!==selected[0].r);
+    const unmarked=rest.find(p=>p.type==='N');
+    if(unmarked&&choices.some(p=>p.type==='S'||p.type==='V'))add(unmarked,'未标记处');
+    else add(rest.at(-1),'对照位置');
+  }
+  return selected;
+}
+
 // The confirmation must describe every outgoing field, even with a newer server.
 export function consentText({provider,model,metrics:m,scope}){
-  if(scope!=='patient-v3'||!m||!['实采','模拟','公开回放'].includes(m.source))return null;
-  const fields=['seconds','usable_seconds','quality_percent','mean_bpm','rr_pairs','rr_over_50ms'];
-  const classified=m.source!=='模拟';
-  if(classified)fields.push('classified','s_beats','v_beats');
+  if(scope!=='patient-v3'||!m||!['实采','公开回放'].includes(m.source))return null;
+  const fields=['seconds','usable_seconds','quality_percent','mean_bpm','rr_pairs','rr_over_50ms',
+                'classified','s_beats','v_beats'];
   if(Object.keys(m).length!==fields.length+1||fields.some(key=>!Number.isFinite(m[key])))return null;
   return [
     '仅本次发送至 '+provider+'（'+model+'）',
     m.source+' · 总时长 '+m.seconds+' 秒 · 有效 '+m.usable_seconds+' 秒',
     '质量 '+m.quality_percent+'% · 平均心率 '+m.mean_bpm+' 次/分',
     '相邻间隔 '+m.rr_pairs+' 对，差值超过 50 毫秒 '+m.rr_over_50ms+' 对',
-    classified?'已分类 '+m.classified+' 搏，疑似室上性 '+m.s_beats+' 搏、室性 '+m.v_beats+' 搏':'',
+    '已分类 '+m.classified+' 搏，疑似室上性 '+m.s_beats+' 搏、室性 '+m.v_beats+' 搏',
     '不发送账号、日记或波形。服务可能计费，继续吗？'
   ].filter(Boolean).join('\n');
 }

@@ -197,6 +197,8 @@ def add_studio(app,connect,identity,write_lock,chunk_path,find_session,read_rows
 
     def advise(record_id, summary, kind, target=None):
         uid = owner()
+        if target is not None and kind not in ('real','public'):
+            raise HTTPException(403, '该记录仅提供本地解读')
         cloud = not allow_private_example
         permitted = not cloud or (bool(uid) and uid == os.getenv('ECG_AI_OWNER_ID'))
         if target is not None and cloud:

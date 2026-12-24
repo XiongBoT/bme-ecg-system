@@ -1,6 +1,21 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const file='../course/web/screening.js';
+test('public review links match actual peaks and never span gaps',async()=>{
+  const {reviewPoints}=await import(file);
+  const peaks=[{r:360,segment:0},{r:720,segment:0,rr:1000},{r:900,segment:0,rr:500},
+               {r:2900,segment:1},{r:3350,segment:1,rr:1250},{r:3800,segment:1,rr:1250}];
+  const points=reviewPoints(peaks);
+  assert.deepEqual(points.map(p=>p.r),[720,3350]);
+  assert.match(points[0].intervals,/1000 → 500/);
+  assert.match(points[1].intervals,/1250 → 1250/);
+  assert.deepEqual(reviewPoints(peaks.slice(1,4)),[]);
+  assert.deepEqual(reviewPoints([]),[]);
+  peaks[1].model={label:'S'};peaks[4].model={label:'V'};
+  const marked=reviewPoints(peaks);
+  assert.match(marked[0].kind,/室上性/);assert.match(marked[1].kind,/室性/);
+  assert.deepEqual(marked.map(p=>p.r),[720,3350]);
+});
 const sample={source:'公开回放',rate:72,usable:58,quality:98,intervals:70,pairs:68,changes:18,classes:{N:385,S:2,V:14}};
 test('review separates predictions, rate reference, variability and next steps',async()=>{
   const {screening}=await import(file);
@@ -44,6 +59,9 @@ test('consent shows every field and refuses unknown or missing data',async()=>{
   assert.equal(consentText({...info,scope:undefined}),null);
   assert.equal(consentText({...info,metrics:{...info.metrics,diary:'secret'}}),null);
   assert.equal(consentText({...info,metrics:{source:'实采'}}),null);
+  const {s_beats,v_beats,classified,...summary}=info.metrics;
+  assert.equal(consentText({...info,metrics:{...summary,source:'模拟'}}),null);
+  assert.equal(consentText({...info,metrics:{...info.metrics,source:'模拟'}}),null);
 });
 
 test('public permission rejects reference counts and old consent',async()=>{

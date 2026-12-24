@@ -1,5 +1,5 @@
 'use strict';
-import {renderScreening,consentText} from './screening.js';
+import {renderScreening,consentText,reviewPoints} from './screening.js';
 import {bindPlots} from './plots.js';
 
 export function mountStudio(root,bridge=null){
@@ -297,6 +297,22 @@ function openReport(){
           }
           line.append(paragraph.slice(split+1));
           body.append(line);
+          if(online&&src&&paragraph.startsWith('现在怎么做　')){
+            for(const {r,kind,intervals} of reviewPoints(report.peaks)){
+              const jump=document.createElement('button');
+              jump.type='button';
+              const pair=document.createElement('span');
+              pair.textContent=intervals;
+              jump.append('回看 '+fix(r/360,2)+' 秒 · '+kind+' ',pair);
+              jump.onclick=()=>{
+                if(summary!==report||life.signal.aborted)return;
+                reportMode(true);
+                selectPoint(r,true);
+                $('after').scrollIntoView({block:'center'});
+              };
+              line.append(jump);
+            }
+          }
         }
         $('insights-hint').textContent=ready?result.provider+' · '+result.model:(result.hint||'');
         ask.hidden=!ready||online;

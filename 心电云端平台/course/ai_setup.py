@@ -2,13 +2,34 @@
 import ctypes
 from ctypes import wintypes
 import getpass
+from http.client import HTTPSConnection
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 
-from .insights import ENV, PRESET, PROVIDER_ERRORS, recommend, validate
+from .insights import ENV, PRESET, PROVIDER_ERRORS, validate
+
+
+def verify_key(config):
+    """Check the preset account without generating a report or sending any ECG."""
+    url,model,key=config
+    if (url, model)!=PRESET:
+        raise ValueError('仅可验证预设服务')
+    client=HTTPSConnection('api.deepseek.com',timeout=15)
+    try:
+        client.request('GET','/models',headers={'Authorization':'Bearer '+key})
+        reply=client.getresponse()
+        if reply.status!=200:
+            raise ValueError({401:'密钥无效',402:'余额不足',403:'服务拒绝访问',429:'请求过于频繁'}.get(
+                reply.status,'服务返回错误'))
+        result=json.loads(reply.read(65537))
+        if not (isinstance(result,dict) and isinstance(result.get('data'),list) and
+                any(isinstance(item,dict) and item.get('id')==model for item in result['data'])):
+            raise ValueError('服务未提供预设模型')
+    finally:
+        client.close()
 
 
 class Blob(ctypes.Structure):
@@ -82,7 +103,7 @@ def desktop_command(action, stream):
         if not value.endswith('\n'):
             return 'invalid'
         config = validate(*PRESET, value.strip())
-        recommend(config, dict(source='模拟',seconds=60,usable_seconds=57,quality_percent=95,mean_bpm=72))
+        verify_key(config)
     except (ValueError, *PROVIDER_ERRORS):
         return 'invalid'
     save(config)
@@ -117,7 +138,7 @@ def main():
     if action:
         return 0
     print(*PRESET)
-    print('输入密钥并回车将向 DeepSeek 发送一次固定模拟测试，可能产生少量费用。')
+    print('输入密钥并回车将查询 DeepSeek 可用模型，不发送心电数据或生成解读。')
     print('不读取个人报告。输入时不显示字符，留空退出。')
     while True:
         key = getpass.getpass('DeepSeek API Key  ').strip()
@@ -125,7 +146,7 @@ def main():
             return 0
         try:
             config = validate(*PRESET, key)
-            recommend(config, dict(source='模拟', seconds=60, usable_seconds=57, quality_percent=95, mean_bpm=72))
+            verify_key(config)
         except PROVIDER_ERRORS as exc:
             reason = str(exc)
             if reason not in ('密钥无效', '余额不足', '服务拒绝访问', '请求过于频繁', '服务返回错误'):
