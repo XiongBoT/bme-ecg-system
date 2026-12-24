@@ -311,7 +311,7 @@ function presentAdvice(report,recordId,initial,endpoint){
         const row=document.createElement('div');
         if(title)row.append(text('strong',title));
         row.append(text('p',message));
-        if(title==='现在怎么做'&&endpoint?.startsWith('summary/')){
+        if(title==='本段数据'&&endpoint?.startsWith('summary/')){
           row.className='care-step';
           for(const {r,kind,intervals} of reviewPoints(report.peaks)){
             const jump=text('button','回看 '+fix(r/360,2)+' 秒 · '+kind+' ');
@@ -331,7 +331,7 @@ function presentAdvice(report,recordId,initial,endpoint){
         caution.append(text('strong','何时需要立即求助 · 固定提醒'),text('p',urgent));
         body.append(caution);
       }
-      hint.textContent='AI 只读取本次汇总。心搏标记和间隔由本地程序计算，需由医生确认。';
+      hint.textContent='AI 只读取本次汇总。就医提醒由系统提供，心搏标记需医生确认。';
     }else if(result){
       const detail=document.createElement('details');
       detail.append(text('summary',result.hint?.startsWith('模拟记录')?'模拟记录说明':'日常建议与就医提醒'),text('p',result.text));
