@@ -55,6 +55,47 @@ class CoachingTests(unittest.TestCase):
         self.assertEqual(self.client.return_value.request.call_count, 2)
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_unmarked_public_uses_pair_counts_without_grading_rate(self, config):
+        from course.insights import advice_prompt, advice_text
+        prompts = {}
+        self.respond(self.unmarked)
+        for record, rate, pairs, changed, count in (
+                ('800', 63.0, 311, 70, 306), ('16272', 67.3, 332, 13, 325),
+                ('16265', 96.4, 476, 6, 464)):
+            info = dict(self.info, ticks=3000, quality=298/300, counts=dict(N=count, S=0, V=0),
+                        public_source=dict(record=record), stats=dict(
+                            mean_rate_bpm=rate, intervals=pairs+1, successive_pairs=pairs,
+                            prr50_percent=100*changed/pairs))
+            preview = coaching(info, 'public')
+            result = coaching(info, 'public', True, preview['target'])
+            self.assertEqual(result['mode'], 'AI 辅助解读')
+            messages = json.loads(self.client.return_value.request.call_args.args[2])['messages']
+            metrics = json.loads(messages[1]['content'])
+            self.assertEqual(metrics, preview['metrics'])
+            self.assertEqual(len(metrics), 10)
+            prompt = prompts[record] = messages[0]['content']
+            self.assertNotRegex(prompt, '早搏|异位|private|'+record)
+            self.assertNotEqual(prompt, advice_prompt(dict(metrics, rr_over_50ms=0)))
+            self.assertIn('行动建议中不要提及', prompt)
+            self.assertNotIn('可能有什么感觉', prompt)
+            self.assertIn('不要举例描述感受', prompt)
+            self.assertIn('不要使用“相邻间隔”', prompt)
+            with self.assertRaisesRegex(ValueError, 'public sample'):
+                advice_text(dict(self.unmarked, action='如果心慌要记下时间和活动，带上这份回放样本就诊。'), metrics)
+            for bad in ('平均心率偏慢，心跳间隔有些变化。', '心率平稳，心跳间隔比较均匀。',
+                        '这段心跳有些偏快，间隔有变化。', '这段记录里的心跳有可能提前了。',
+                        '这段心跳间隔发生变化，有时会感觉漏跳。',
+                        '请比较心跳相邻间隔，回看时间位置。'):
+                with self.assertRaises(ValueError):
+                    advice_text(dict(self.unmarked, interpretation=bad), metrics)
+        self.assertEqual(self.client.return_value.request.call_count, 3)
+        self.assertNotEqual(prompts['800'], prompts['16272'])
+        for prompt in prompts.values():
+            self.assertIn('偏慢', prompt)
+            self.assertIn('偏快', prompt)
+            self.assertIn('心跳间隔', prompt)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
     def test_only_marked_beats_request_possible_ectopy(self, config):
         for source, s, v in [('real', 0, 0), ('real', 1, 0), ('real', 0, 1)]:
             with self.subTest(source=source, s=s, v=v):

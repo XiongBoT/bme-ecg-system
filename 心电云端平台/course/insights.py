@@ -61,6 +61,24 @@ def focus_points(m):
             '解释为什么平均心率不能说明个别心跳或严重程度，需要医生结合原始心电图和症状判断。')
     elif not m['classified']:
         finding = '本次未完成心搏分类。只解释心率与短时记录的局限，不推测心搏种类或疾病。'
+    elif m['source']=='公开回放':
+        # This is a comparison of counted pairs, never a clinical cutoff.
+        pairs, changed = m['rr_pairs'], m['rr_over_50ms']
+        finding = (
+            '这段教学记录只解释心跳间隔和平均心率。统一使用“心跳间隔”，不要使用“相邻间隔”等技术用语。'
+            '不写具体感觉或推测心跳种类。'
+            'rr_over_50ms是rr_pairs中间隔差超过统计界限的对数，不能当作发作次数。'
+            '不评价快慢是否合适，不用偏慢、偏快、较慢、较快、稳定或幅度大小之类的判断。'
+            '不猜测变化出现的顺序。标题要对应这段记录能回答的问题。'
+            '行动建议中不要提及样本、示例、回放或教学材料，即使是否定句也不提。'
+            '就诊材料只写本人的心电记录或本人记下的症状。')
+        if pairs>=5 and changed:
+            if changed*10<pairs:
+                finding += '只有少数间隔对超过统计界限。解释短时记录的局限，不说全段心跳忽快忽慢。'
+            elif changed*2<=pairs:
+                finding += '部分间隔对超过统计界限。解释为什么平均快慢看不出每次心跳之间的时间差。'
+            else:
+                finding += '超过一半的间隔对超过统计界限。解释为什么这不能说明变化会持续多久。'
     else:
         finding = '本次没有特定心搏提示。只解释心跳间隔和整体快慢，不提分类、病名或异常心搏。'
     if m['quality_percent']<95 or m['usable_seconds']<30:
@@ -75,6 +93,9 @@ def focus_points(m):
 
 
 def advice_prompt(metrics):
+    interpretation = ('用日常语言解释心跳间隔和记录时长的局限，不要举例描述感受或推断症状'
+                      if metrics['source']=='公开回放' and not has_markers(metrics) else
+                      '解释这段心跳可能有什么变化，可能有什么感觉')
     source = ('这是公开教学样本，解释同类情况。不称呼你或您，不把样本当作读者的检查结果。就诊时只能建议带本人的心电记录，不能带这份教学样本。'
               if metrics['source']=='公开回放' else
               '这是本人的记录。针对本人给出下一步，不假设已有不适。')
@@ -86,7 +107,7 @@ def advice_prompt(metrics):
         '不要说心率正常、平稳或没有问题。不能据此推测全天发作频率。'
         '仅返回一个 JSON 对象，严格使用以下五个字段。'
         '{"title":"一句通俗小标题，表达可能性或用问句",'
-        '"interpretation":"解释这段心跳可能有什么变化，可能有什么感觉",'
+        f'"interpretation":"{interpretation}",'
         '"comparison":"平均心率能看出什么、不能判断什么，医生还需要什么信息",'
         '"action":"以如果出现心慌开头，具体说应记下发生时间、持续多久和当时活动，就诊带什么",'
         '"question":"一句可以直接问医生的问题，例如反复心慌是否需要更长时间的心电监测？"}'
