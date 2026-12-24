@@ -1,6 +1,8 @@
 """Exercise both replay paths without downloading patient data in CI."""
 from hashlib import sha256
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 from uuid import uuid4
@@ -84,6 +86,18 @@ class PublicReplayTests(TestCase):
                 self.assertTrue(preview['target'])
                 marked = bool(summary['counts']['S'] or summary['counts']['V'])
                 self.assertEqual('早搏' in advice_prompt(metrics), marked)
+
+    def test_packager_script_can_load_public_catalog_without_shadowing_platform(self):
+        # Mirror a direct "python course/package_windows.py" invocation in a clean interpreter.
+        result = subprocess.run(
+            [sys.executable, '-B', '-c',
+             "from pathlib import Path; import runpy, sys; "
+             "sys.path[0] = str(Path.cwd()); "
+             "runpy.run_path('package_windows.py'); "
+             "import platform; assert callable(platform.system); "
+             "from course.public_ecg import PUBLIC; assert len(PUBLIC) >= 24"],
+            cwd=Path(catalog.__file__).parent, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_release_only_permits_verified_excerpts(self):
         from course.package_windows import copy_public_ecg, check_distribution
