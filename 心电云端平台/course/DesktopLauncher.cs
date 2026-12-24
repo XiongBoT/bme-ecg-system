@@ -11,8 +11,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.1.23.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.1.23")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.24.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.1.24")]
 sealed class DesktopLauncher : Form
 {
     static readonly string Root = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "应用文件");
@@ -41,7 +41,7 @@ sealed class DesktopLauncher : Form
         return b;
     }
     DesktopLauncher() {
-        Text="心电健康助手  1.1.23";
+        Text="心电健康助手  1.1.24";
         Font=new Font("Microsoft YaHei UI",10);
         AutoScaleDimensions=new SizeF(96,96);
         AutoScaleMode=AutoScaleMode.Dpi;
