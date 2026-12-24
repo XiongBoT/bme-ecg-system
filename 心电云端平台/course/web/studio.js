@@ -1,6 +1,6 @@
 'use strict';
-import {renderScreening,consentText,reviewPoints,reviewMarks,adviceParts,adjacentIntervals} from './screening.js';
-import {bindPlots} from './plots.js';
+import {renderScreening,consentText,reviewPoints,stripEvidence,reviewMarks,adviceParts,adjacentIntervals} from './screening.js';
+import {bindPlots,renderStrips} from './plots.js';
 
 export function mountStudio(root,bridge=null){
 const $=id=>root.getElementById(id);
@@ -187,7 +187,24 @@ function reportMode(review){
   $('review-mode').setAttribute('aria-pressed',String(review));
   $('review-content').hidden=!review;
   $('overview').hidden=review;
+  const hasStrips=$('strip-list').childElementCount>0;
+  $('strip-pair').hidden=review||!hasStrips;
+  $('strip-return').hidden=!review||!hasStrips;
   drawReport();
+}
+
+$('strip-return').onclick=()=>{
+  reportMode(false);
+  const buttons=[...$('strip-list').children];
+  const target=buttons.find(b=>Number(b.dataset.sample)===point)||buttons[0];
+  target?.focus({preventScroll:true});
+  $('strip-pair').scrollIntoView({block:'center'});
+};
+function inspectPeak(r){
+  if(life.signal.aborted||page!=='study')return;
+  reportMode(true);
+  selectPoint(r,true);
+  $('after').scrollIntoView({block:'center'});
 }
 
 $('summary-mode').onclick=()=>reportMode(false);
@@ -302,9 +319,7 @@ function presentAdvice(report,recordId,initial,endpoint){
             jump.append(text('span',intervals));
             jump.onclick=()=>{
               if(!current())return;
-              reportMode(true);
-              selectPoint(r,true);
-              $('after').scrollIntoView({block:'center'});
+              inspectPeak(r);
             };
             row.append(jump);
           }
@@ -433,6 +448,10 @@ function openReport(){
   const values={source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
     intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)};
   renderScreening(section,values);
+  const evidence=stripEvidence(values,beats,sampleCount());
+  renderStrips($,evidence,data.filtered,data.frames,sampleCount(),r=>{
+    if(summary===s)inspectPeak(r);
+  });
   marks=reviewMarks(values,beats,sampleCount());
   $('signal-info').open=!marks.length;
   $('visit-questions').open=false;

@@ -49,10 +49,10 @@ test('AI paragraphs keep patient actions and the local urgent message separate',
   assert.equal(parts.steps.length,4);
   assert.equal(adviceParts('信息不足。').context,'信息不足。');
 });
-test('review separates predictions, rate reference, variability and next steps',async()=>{
+test('personal review separates predictions, rate reference, variability and next steps',async()=>{
   const {screening}=await import(file);
-  const s=screening(sample);
-  assert.match(s.title,/公开回放/);
+  const s=screening({...sample,source:'本人实采'});
+  assert.match(s.title,/本人实采/);
   assert.match(s.basis,/疑似室性异位.*14.*室上性异位.*2/);
   assert.match(s.summary,/早搏.*提前/);
   assert.doesNotMatch(s.summary+s.action,/模型|原库|复核|14 搏/);
@@ -94,6 +94,22 @@ test('consent shows every field and refuses unknown or missing data',async()=>{
   const {s_beats,v_beats,classified,...summary}=info.metrics;
   assert.equal(consentText({...info,metrics:{...summary,source:'模拟'}}),null);
   assert.equal(consentText({...info,metrics:{...info.metrics,source:'模拟'}}),null);
+});
+
+test('public teaching notes describe actual markers and avoid addressing a patient',async()=>{
+  const {screening}=await import(file);
+  const both=screening(sample);
+  assert.match(both.title,/公开回放/);
+  assert.match(both.summary,/401.*室上性.*2.*室性.*14/);
+  assert.match(both.action,/两类/);
+  for(const [S,V] of [[0,0],[1,0],[0,3],[2,14]]){
+    const {summary,action}=screening({...sample,classes:{N:200,S,V}});
+    assert.doesNotMatch(summary+action,/心慌|如有|就医|你有|确诊|正常心电/);
+    if(S&&!V)assert.match(summary,/室上性.*1/);
+    if(V&&!S)assert.match(summary,/室性.*3/);
+    if(!S&&!V)assert.match(action,/间隔/);
+  }
+  assert.match(screening({...sample,pairs:0,changes:0}).action,/不足/);
 });
 
 test('public permission rejects reference counts and old consent',async()=>{

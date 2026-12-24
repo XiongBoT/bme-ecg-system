@@ -57,6 +57,12 @@
 <button id="jump-mark" type="button" hidden>在波形中查看标记 ↓</button>
 <div id="comparison" hidden></div><div id="recommendation"></div></article>
 <div id="summary" class="summary"></div>
+<article class="card" id="strip-pair" hidden aria-labelledby="strip-heading">
+<div class="row"><h2 id="strip-heading">心搏片段对照</h2><span class="strip-origin">本机计算</span></div>
+<p id="strip-detail"></p>
+<div id="strip-list"></div>
+<p class="strip-key">橙线标出当前 R 峰，虚线标出相邻 R 峰。横向每格 0.5 秒，滤波后波形共用纵轴刻度。无可用信号处留空。</p>
+</article>
 <details id="overview" class="card"><summary>查看波形与信号质量</summary>
 <div class="row"><b>波形片段</b><span id="snippet-time" class="muted"></span></div>
 <canvas id="snippet" aria-label="滤波后的波形片段"></canvas>
@@ -88,6 +94,7 @@
 <div class="row"><span>00:00</span><input id="seek" type="range" min="0" step="1" aria-label="波形中心时间"><span id="end"></span></div>
 <canvas id="qbar" title="单击质量时间轴定位"></canvas>
 <div class="muted" id="loc"></div>
+<button type="button" id="strip-return" hidden>返回片段对照</button>
 </div><aside class="beat"><div class="row"><b id="beatnum">心搏</b><div class="actions"><button id="prev" aria-label="前一搏">‹</button><button id="next" aria-label="后一搏">›</button></div></div>
 <div id="details"></div></aside></div>
 <div class="muted" id="classes"></div>

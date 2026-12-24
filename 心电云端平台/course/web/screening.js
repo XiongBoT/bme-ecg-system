@@ -56,10 +56,23 @@ export function screening({source,rate,usable,quality,intervals,pairs,changes,cl
     if(S)marks.push('疑似室上性异位心搏 '+S+' 搏');
     if(total)basis.push('模型完成 '+total+' 搏分类。室上性标记尤其容易误判，需核对原始波形。');
     if(marks.length)basis.unshift(marks.join('，')+'。');
-    result=marks.length?'可能有早搏，心脏比预期提前跳动，有时会让人觉得漏跳了一拍。':
-      total?'本段未提示明显的提前心跳，短时记录仍不能排除间歇性异常。':'未完成逐搏分类，无法判断是否有提前心跳。';
-    action='如反复心慌，请记下发作时间、持续多久和当时的活动，带记录就医。';
-    if(!personal)action='仅供学习，不代表你的健康状况。'+action;
+    if(source==='公开回放'){
+      const labels=[];
+      if(S)labels.push('疑似室上性（S）'+S+' 搏');
+      if(V)labels.push('疑似室性（V）'+V+' 搏');
+      result=labels.length?'已分类 '+total+' 搏，其中'+labels.join('、')+'。标记需要结合波形核对。':
+        total?'已分类 '+total+' 搏，本段没有 S、V 标记。短片段不能排除间歇性异常。':
+        '本段未完成心搏分类，只能观察检测到的心搏和间隔。';
+      action=!pairs?'连续间隔不足，请查看信号质量。':
+        labels.length===2?'比较两类标记前后的间隔顺序，再查看对应的原始波形。':
+        labels.length?'查看标记附近的心搏，对照前后两个间隔的长短。':
+        '比较相邻间隔变化最大的位置和其他位置，注意两侧间隔的长短顺序。';
+    }else{
+      result=marks.length?'可能有早搏，心脏比预期提前跳动，有时会让人觉得漏跳了一拍。':
+        total?'本段未提示明显的提前心跳，短时记录仍不能排除间歇性异常。':'未完成逐搏分类，无法判断是否有提前心跳。';
+      action='如反复心慌，请记下发作时间、持续多久和当时的活动，带记录就医。';
+      if(!personal)action='仅供学习，不代表你的健康状况。'+action;
+    }
   }
   return {title,summary:result,action,basis:basis.join('')};
 }
@@ -80,19 +93,21 @@ export function renderScreening(container,values){
 
 // Use only the open report. Neighbouring RR values meet at the middle peak.
 // Positions and individual RR values never enter the consent payload.
-export function reviewPoints(peaks){
+export function reviewPoints(peaks,length=Infinity){
   const choices=[];
   for(let i=1;i+1<peaks.length;i++){
     const a=peaks[i-1],b=peaks[i],c=peaks[i+1];
-    if(a.segment!==b.segment||b.segment!==c.segment||!(a.r<b.r&&b.r<c.r)||
-       !Number.isFinite(b.rr)||!Number.isFinite(c.rr))continue;
+    if(a.segment==null||a.segment!==b.segment||b.segment!==c.segment||
+       ![a.r,b.r,c.r].every(Number.isInteger)||!(0<=a.r&&a.r<b.r&&b.r<c.r&&c.r<length)||
+       ![b.rr,c.rr].every(ms=>Number.isFinite(ms)&&ms>0))continue;
     choices.push({r:b.r,type:b.model?.label,diff:Math.abs(b.rr-c.rr),
+      before:Math.round(b.rr),after:Math.round(c.rr),neighbours:[a.r,c.r],
       intervals:Math.round(b.rr)+' → '+Math.round(c.rr)+' 毫秒'});
   }
   choices.sort((a,b)=>b.diff-a.diff);
   const selected=[];
   function add(beat,kind){
-    if(beat)selected.push({r:beat.r,kind,intervals:beat.intervals});
+    if(beat)selected.push({r:beat.r,kind,intervals:beat.intervals,before:beat.before,after:beat.after,neighbours:beat.neighbours});
   }
   add(choices.find(p=>p.type==='S'),'疑似室上性');
   add(choices.find(p=>p.type==='V'),'疑似室性');
@@ -104,6 +119,21 @@ export function reviewPoints(peaks){
     else add(rest.at(-1),'对照位置');
   }
   return selected;
+}
+
+// Counts cover all model outputs. Only matched peaks with valid RR on both
+// sides can be drawn. Positions and per-beat RR stay in this browser.
+export function stripEvidence(values,peaks,length){
+  const {source,pairs,changes,classes:{N,S,V}}=values;
+  if(source==='模拟测量'||!sufficient(values)||!Number.isInteger(pairs)||pairs<1||
+     !Number.isInteger(changes)||changes<0||changes>pairs)return null;
+  const strips=reviewPoints(peaks,length);
+  if(!strips.length)return null;
+  const total=N+S+V;
+  const classified=total?'已分类 '+total+' 搏，室上性标记 S '+S+' 搏、室性标记 V '+V+' 搏。':'本段未完成心搏分类。';
+  const detail=classified+pairs+' 对相邻 RR 中，'+changes+' 对相差超过 50 毫秒（'+
+    (100*changes/pairs).toFixed(1)+'%）。';
+  return {strips,detail};
 }
 
 // The confirmation must describe every outgoing field, even with a newer server.
