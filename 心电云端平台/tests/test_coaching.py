@@ -32,6 +32,78 @@ class CoachingTests(unittest.TestCase):
         self.reply.read.return_value = json.dumps({'choices':[{'message':{'content':content}}]}).encode()
 
     @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_patient_guide_counts_beats_not_episodes_and_stays_local(self, config):
+        info = dict(self.info, ticks=3000, quality=298/300, counts=dict(N=385, S=2, V=14),
+                    stats=dict(mean_rate_bpm=83.5, intervals=412, successive_pairs=411,
+                               prr50_percent=3800/411), public_source=dict(record='105'))
+        preview = coaching(info, 'public')
+        online = coaching(info, 'public', True, preview['target'])
+        guide = online.get('guide', {})
+        self.assertRegex(guide.get('finding',''), '401.*16.*可能提前')
+        self.assertRegex(guide['summary'], '298.*83.5')
+        self.assertRegex(guide['focus'], '心慌.*时间|心慌.*时段')
+        self.assertNotRegex(''.join(guide.values()), '你|您|16 次发作|风险')
+        self.assertEqual(preview['guide'], guide)
+        self.assertEqual(coaching(info, 'public', online=False)['guide'], guide)
+        request = json.loads(self.client.return_value.request.call_args.args[2])
+        self.assertEqual(json.loads(request['messages'][1]['content']), preview['metrics'])
+        self.assertNotIn(guide['finding'], request['messages'][0]['content'])
+        self.assertEqual(len(preview['metrics']), 10)
+
+    def test_focus_distinguishes_no_marks_no_classification_and_missing_time(self):
+        def guide(**changes):
+            return coaching(dict(self.info, **changes), 'real', online=False).get('guide', {})
+        absent = guide(counts=dict(N=64, S=0, V=0))
+        self.assertRegex(absent.get('finding',''), '64.*未标出')
+        self.assertRegex(absent['focus'], '记录时|测量时')
+        incomplete = guide(counts=dict(N=0, S=0, V=0))
+        self.assertIn('未完成', incomplete['finding'])
+        self.assertNotRegex(''.join(incomplete.values()), '未标出|早搏|正常')
+        self.assertIn('有效', guide(ticks=180)['focus'])
+        self.assertIn('未计入', guide(quality=.81)['focus'])
+        self.assertIn('间隔', guide(stats=dict(self.info['stats'],prr50_percent=85))['focus'])
+        self.assertIn('无法', guide(stats=dict(self.info['stats'],successive_pairs=2),
+                                    counts=dict(N=45,S=0,V=0))['focus'])
+        for kind, info in [('sim',self.info), ('flat',self.info), ('replay',self.info),
+                           ('real',dict(self.info, quality=.77)), ('real',dict(self.info, ticks=75))]:
+            self.assertNotIn('guide', coaching(info, kind, online=False))
+        self.client.assert_not_called()
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_resting_rate_context_is_not_lost_when_there_are_also_markers(self, config):
+        for rate, direction in [(54.9,'低于'), (118.4,'高于')]:
+            info = dict(self.info, stats=dict(self.info['stats'],mean_rate_bpm=rate))
+            preview = coaching(info, 'real')
+            reply = coaching(info, 'real', True, preview['target'])
+            self.assertRegex(reply.get('guide',{}).get('focus',''), direction+'.*成人.*静息')
+            self.assertIn('安静休息', reply['text'])
+            self.assertNotIn('安静休息', coaching(dict(info, public_source={'record':'clip'}),
+                                              'public', online=False)['text'])
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_followup_question_and_action_depend_on_the_observation(self, config):
+        from course.insights import advice_prompt, advice_text
+        m = coaching(self.info, 'real')['metrics']
+        def task(**change):
+            return advice_prompt(dict(m, **change)).split('"action":')[-1]
+        self.assertNotEqual(task(), task(s_beats=0,v_beats=0))
+        self.assertNotEqual(task(), task(usable_seconds=20))
+        self.assertNotEqual(task(), task(mean_bpm=112))
+        self.assertNotEqual(task(), task(rr_over_50ms=63))
+        self.assertNotEqual(task(classified=0,s_beats=0,v_beats=0), task(s_beats=0,v_beats=0))
+        helpful = '心跳提前的提示不代表发作次数，需要结合当时的感觉。'
+        self.assertIn(helpful, advice_text(dict(self.advice, comparison=helpful), m))
+        for update in [dict(comparison='心跳提前的次数代表发作次数，说明情况很轻。'),
+                       dict(interpretation='这段心电提示早搏，已经明确是轻度心律失常。'),
+                       dict(action='如果心慌，记录时间，等下次发作再去医院。'),
+                       dict(question='心慌是否能排除所有心脏疾病？')]:
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                advice_text(dict(self.advice, **update), m)
+        self.respond(dict(self.advice, action='如果有心慌，记下是否在测量时出现，就诊时带上本人的心电记录。'))
+        self.assertEqual(coaching(self.info,'real',True,coaching(self.info,'real')['target'])['mode'],
+                         'AI 辅助解读')
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
     def test_unmarked_public_prompt_and_rejected_denial(self, config):
         # NSRDB 16265: a negative mention used to be prompted and then discarded.
         info = dict(self.info, ticks=3000, quality=298/300, counts=dict(N=464, S=0, V=0),

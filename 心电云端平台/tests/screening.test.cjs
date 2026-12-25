@@ -49,6 +49,44 @@ test('AI paragraphs keep patient actions and the local urgent message separate',
   assert.equal(parts.steps.length,4);
   assert.equal(adviceParts('信息不足。').context,'信息不足。');
 });
+test('a guided report separates measured findings, generated wording, routine and urgent care',async()=>{
+  const {adviceParts}=await import(file);
+  const guide={finding:'401 次中有 16 次被标为可能提前。',summary:'有效 298 秒',focus:'留意心慌时间。'};
+  const text=['公开回放','怎么看平均值？　有些心跳可能提前。','怎么看待这次结果　平均值有局限。',
+    '现在怎么做　记下持续多久。','就诊时可以问　是否要做更长时间的监测？','什么时候看医生　反复心慌时预约。',
+    '本段数据　已分类 401 搏。','就医提醒　持续不缓解请呼叫急救服务。'].join('\n\n');
+  const parts=adviceParts(text,guide);
+  assert.deepEqual(parts.reading,{
+    finding:guide.finding,summary:guide.summary,focus:guide.focus,
+    title:'怎么看平均值？',meaning:'有些心跳可能提前。',reason:'平均值有局限。',
+    action:'记下持续多久。',question:'是否要做更长时间的监测？',
+    visit:'反复心慌时预约。',data:'已分类 401 搏。'
+  });
+  assert.equal(parts.urgent,'持续不缓解请呼叫急救服务。');
+  assert.equal(parts.context,'公开回放');
+  for(const [source,metadata] of [[text,undefined],[text,{...guide,focus:''}],
+      [text.replace('什么时候看医生','其他说明'),guide],[text+'\n\n更多信息　记录尚不完整。',guide]]){
+    const legacy=adviceParts(source,metadata);
+    assert.equal(legacy.reading,undefined);
+    assert.ok(legacy.steps.some(s=>s.body==='反复心慌时预约。'));
+    assert.equal(legacy.urgent,parts.urgent);
+  }
+});
+test('the consent preview explains the finding without hiding technical detail or overriding signal limits',async()=>{
+  const {screening}=await import(file);
+  const guide={finding:'401 次心跳中，有 16 次可能提前。',focus:'留意心慌时间。',summary:'有效 58 秒'};
+  for(const source of ['公开回放','本人实采']){
+    const local=screening({...sample,source},guide);
+    assert.equal(local.summary,guide.finding);
+    assert.equal(local.action,guide.focus);
+    assert.match(local.basis,/室性.*14.*室上性.*2/);
+  }
+  for(const change of [{source:'模拟测量'},{source:'历史回放'},{usable:8},{quality:42}]){
+    const local=screening({...sample,...change},guide);
+    assert.notEqual(local.summary,guide.finding);
+    assert.notEqual(local.action,guide.focus);
+  }
+});
 test('personal review separates predictions, rate reference, variability and next steps',async()=>{
   const {screening}=await import(file);
   const s=screening({...sample,source:'本人实采'});

@@ -291,6 +291,46 @@ function presentAdvice(report,recordId,initial,endpoint){
   const state=savedAdvice.get(report)||{result:initial};
   savedAdvice.set(report,state);
   const provider=value=>value==='api.deepseek.com'?'DeepSeek':value;
+  function reviewLinks(row){
+    if(!endpoint?.startsWith('summary/'))return;
+    for(const {r,kind,intervals} of reviewPoints(report.peaks)){
+      const jump=text('button','回看 '+fix(r/360,2)+' 秒 · '+kind+' ');
+      jump.type='button';
+      jump.append(text('span',intervals));
+      jump.onclick=()=>{if(current())inspectPeak(r)};
+      row.classList.add('care-step');
+      row.append(jump);
+    }
+  }
+  function paragraph(title,message,tag='div'){
+    const row=document.createElement(tag);
+    if(title)row.append(text('strong',title));
+    row.append(text('p',message));
+    return row;
+  }
+  function showReading(body,reading,urgent){
+    const first=paragraph('这次发现了什么',reading.finding);
+    first.className='reading-finding';
+    first.append(text('small',reading.summary));
+    const care=paragraph('什么时候就医',urgent,'aside');
+    care.append(text('p',reading.visit));
+    const question=paragraph('就诊时可以问',reading.question);
+    question.className='reading-question';
+    const details=document.createElement('details');
+    details.className='reading-details';
+    details.append(text('summary','查看解读依据与本段数据'),text('strong',reading.title),
+      text('p',reading.reason),text('p',reading.data));
+    if(report.public_source){
+      const src=report.public_source;
+      details.append(text('p','仅供学习，不计入个人趋势及周报。'+sourceLabel(src)+' · '+src.license));
+    }
+    const links=document.createElement('div');
+    reviewLinks(links);
+    body.append(first,paragraph('可能意味着什么',reading.meaning),
+      paragraph('需要留意什么',reading.focus),paragraph('接下来怎么做',reading.action),
+      care,question,details);
+    if(links.childElementCount)body.append(links);
+  }
   function show(){
     const result=state.result;
     const ai=result?.mode==='AI 辅助解读';
@@ -300,41 +340,31 @@ function presentAdvice(report,recordId,initial,endpoint){
     $('insights-mode').textContent=ai?'AI 辅助解读':'本地解读';
     $('provider-name').textContent=ai?provider(result.provider)||'在线生成':ready?'可用 '+provider(result.provider):'';
     panel.classList.toggle('online',ai);
+    panel.classList.remove('guided');
     $('insights').hidden=!ai;
     const body=$('insights-text');
     body.replaceChildren();
     hint.textContent='';
     if(ai){
-      const {context,steps,urgent}=adviceParts(result.text);
+      const {context,steps,reading,urgent}=adviceParts(result.text,result.guide);
       body.append(text('p',context));
-      for(const {title,body:message} of steps){
-        const row=document.createElement('div');
-        if(title)row.append(text('strong',title));
-        row.append(text('p',message));
-        if(title==='本段数据'&&endpoint?.startsWith('summary/')){
-          row.className='care-step';
-          for(const {r,kind,intervals} of reviewPoints(report.peaks)){
-            const jump=text('button','回看 '+fix(r/360,2)+' 秒 · '+kind+' ');
-            jump.type='button';
-            jump.append(text('span',intervals));
-            jump.onclick=()=>{
-              if(!current())return;
-              inspectPeak(r);
-            };
-            row.append(jump);
-          }
+      if(reading){
+        panel.classList.add('guided');
+        showReading(body,reading,urgent);
+        hint.textContent='AI 只读取本次汇总。发现、关注点与就医提醒由工作台提供，心搏标记需医生确认。';
+      }else{
+        for(const {title,body:message} of steps){
+          const row=paragraph(title,message);
+          if(title==='本段数据')reviewLinks(row);
+          body.append(row);
         }
-        body.append(row);
+        if(urgent)body.append(paragraph('何时需要立即求助 · 固定提醒',urgent,'aside'));
+        hint.textContent='AI 只读取本次汇总。就医提醒由系统提供，心搏标记需医生确认。';
       }
-      if(urgent){
-        const caution=document.createElement('aside');
-        caution.append(text('strong','何时需要立即求助 · 固定提醒'),text('p',urgent));
-        body.append(caution);
-      }
-      hint.textContent='AI 只读取本次汇总。就医提醒由系统提供，心搏标记需医生确认。';
     }else if(result){
       const detail=document.createElement('details');
       detail.append(text('summary',result.hint?.startsWith('模拟记录')?'模拟记录说明':'日常建议与就医提醒'),text('p',result.text));
+      detail.open=!report.public_source&&result.text.includes('急救');
       body.append(detail);
       $('insights').hidden=false;
       hint.textContent=ready?'确认后仅发送汇总指标':result.hint||'';
@@ -447,7 +477,7 @@ function openReport(){
   const source=src?'公开回放':!real?'模拟测量':data.origin==='serial'?'本人实采':'历史回放';
   const values={source,rate:rr.mean_rate_bpm,quality:100*s.quality,usable,classes:ct,
     intervals:rr.intervals,pairs:rr.successive_pairs,changes:Math.round(rr.successive_pairs*rr.prr50_percent/100)};
-  renderScreening(section,values);
+  renderScreening(section,values,review?.guide);
   const evidence=stripEvidence(values,beats,sampleCount());
   renderStrips($,evidence,data.filtered,data.frames,sampleCount(),r=>{
     if(summary===s)inspectPeak(r);

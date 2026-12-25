@@ -4,6 +4,7 @@ import json
 import os
 import math
 import re
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 from http.client import HTTPSConnection, HTTPException
@@ -12,7 +13,7 @@ from http.client import HTTPSConnection, HTTPException
 FOLLOW_UP = '心慌反复出现、比以前更频繁，或一次持续好几分钟，请预约就医。'
 URGENT = ('心慌持续不缓解，或伴胸痛、气短、晕厥或快要晕倒，请立即呼叫当地急救服务。'
           '即使上述急症已缓解，也请尽快就医。')
-LOCAL_ADVICE = '尽量保持规律作息，睡前少喝咖啡或浓茶。\n若出现心慌，记下开始时间、持续多久和当时在做什么，就诊时告诉医生。'
+LOCAL_ADVICE = '若出现心慌，记下开始时间、持续多久和当时在做什么，就诊时带上本人的心电记录。'
 
 
 REPORT_FIELDS = frozenset(('source','seconds','usable_seconds','quality_percent','mean_bpm',
@@ -47,6 +48,70 @@ def evidence(m):
     marks = (f'已分类 {count} 搏，疑似室上性 {s} 搏、室性 {v} 搏' if count and (s or v)
              else f'已分类 {count} 搏，本段未标出疑似提前心搏' if count else '未完成心搏分类')
     return f'{rate}，{span}。{rhythm}。{marks}。'
+
+
+class CareContext(NamedTuple):
+    focus: str
+    action_topic: str
+    visit_topic: str
+
+
+def care_context(m):
+    """Pick one useful follow-up, never a clinical severity or diagnosis."""
+    if m['usable_seconds'] < 30:
+        return CareContext(
+            '有效片段很短。若有心慌，关键是这几秒是否正好记录到了不适。',
+            '记下心慌的起止时间和测量时间，便于医生核对',
+            '心慌比记录持续得久时，怎样才能记录到完整过程')
+    if m['quality_percent'] < 95:
+        return CareContext(
+            '有一部分信号未计入分析。如果不适出现在那段时间，汇总可能反映不出来。',
+            '记下心慌发生时间和当时的活动，带完整记录给医生',
+            '怎样补充心慌时缺少的心电信息')
+    if not 60 <= m['mean_bpm'] <= 100:
+        direction = '高于' if m['mean_bpm'] > 100 else '低于'
+        return CareContext(
+            f'平均心率{direction}多数成人的静息参考范围。需要区分当时是在休息、睡眠还是活动。',
+            '记下心慌时是在休息还是活动，以及持续多久',
+            '如果安静时也反复出现类似心率，就诊时需要提供哪些记录')
+    if not m['classified']:
+        return CareContext(
+            '这次能估算平均心率，无法分辨每次心跳的类型。医生可以结合原始心电图判断。',
+            '记下不适的时间，带上原始心电记录给医生',
+            '判断心慌的原因还需要补充哪些信息')
+    if m['rr_pairs'] >= 5 and 2*m['rr_over_50ms'] > m['rr_pairs']:
+        return CareContext(
+            '这段心跳间隔长短不一，间隔变化的次数不能当成发作次数。若有心慌，留意是短暂一下还是持续一阵。',
+            '记下每次心慌持续多久，是突然开始还是慢慢出现',
+            '医生怎样判断心慌和心跳间隔变化是否有关')
+    if has_markers(m):
+        return CareContext(
+            '标记按单个心跳计数，不能当作发作次数。若有心慌，医生会关注心慌和这些心跳是否在同一时段。',
+            '记下心慌发生的时间和持续多久，带本人的心电记录便于医生核对',
+            '心慌是否与心跳提前有关，医生怎样从心电图确认')
+    if m['rr_pairs'] < 5:
+        return CareContext(
+            '可比较的心跳间隔太少，无法看清节奏如何变化。若有心慌，留意测量是否覆盖不适的时段。',
+            '记下心慌的时间、持续多久和测量时间',
+            '心慌时怎样留下更完整的心电记录')
+    return CareContext(
+        '测量时有没有心慌很重要。如果不适发生在记录之外，这段心电图无法说明当时的情况。',
+        '记下心慌是在测量时还是其他时间出现，以及当时在做什么',
+        '心慌反复出现但测量时没有不适，是否需要更长时间的心电监测')
+
+
+def patient_guide(m):
+    """A local reading of the same rounded values shown at consent."""
+    count = m['classified']
+    marked = m['s_beats'] + m['v_beats']
+    if marked:
+        finding = f'已分类的 {count} 次心跳中，有 {marked} 次被标为可能提前。'
+    elif count:
+        finding = f'已分类的 {count} 次心跳中，未标出疑似提前的心跳。'
+    else:
+        finding = '本次测到了平均心率，未完成心跳分类。'
+    return dict(finding=finding, focus=care_context(m).focus,
+                summary=f"有效 {m['usable_seconds']:g} 秒 · 平均心率 {m['mean_bpm']:.1f} 次/分")
 
 
 def focus_points(m):
@@ -93,9 +158,13 @@ def focus_points(m):
 
 
 def advice_prompt(metrics):
-    interpretation = ('用日常语言解释心跳间隔和记录时长的局限，不要举例描述感受或推断症状'
-                      if metrics['source']=='公开回放' and not has_markers(metrics) else
-                      '解释这段心跳可能有什么变化，可能有什么感觉')
+    context = care_context(metrics)
+    if has_markers(metrics):
+        interpretation = '说明心跳可能提前，为什么有人会感觉漏跳或下一跳更重，不假设已有症状'
+    elif not metrics['classified']:
+        interpretation = '解释只能看到一段时间的平均快慢，不推断心跳类型或症状'
+    else:
+        interpretation = '用日常语言解释心跳间隔和记录时长的局限，不要举例描述感受或推断症状'
     source = ('这是公开教学样本，解释同类情况。不称呼你或您，不把样本当作读者的检查结果。就诊时只能建议带本人的心电记录，不能带这份教学样本。'
               if metrics['source']=='公开回放' else
               '这是本人的记录。针对本人给出下一步，不假设已有不适。')
@@ -105,13 +174,14 @@ def advice_prompt(metrics):
         '只有一次短时心电汇总，没有波形或病史。不要分级、确诊、断言病因或严重性。'
         '不讨论心搏分类、标记、时间位置、比例和算法，不让读者自己读图。'
         '不要说心率正常、平稳或没有问题。不能据此推测全天发作频率。'
+        '标题和解释要能一起回答读者的问题。不要把单个心跳或间隔变化说成发作次数，不猜测发作频率。'
         '仅返回一个 JSON 对象，严格使用以下五个字段。'
-        '{"title":"一句通俗小标题，表达可能性或用问句",'
+        '{"title":"用一个简短问句引出需要解释的地方",'
         f'"interpretation":"{interpretation}",'
-        '"comparison":"平均心率能看出什么、不能判断什么，医生还需要什么信息",'
-        '"action":"以如果出现心慌开头，具体说应记下发生时间、持续多久和当时活动，就诊带什么",'
-        '"question":"一句可以直接问医生的问题，例如反复心慌是否需要更长时间的心电监测？"}'
-        '每段一到两句，用日常语言，不重复。标题六至十八字，正文每项十五至六十字，末项以问号结尾。'
+        '"comparison":"解释平均心率回答不了什么，医生如何结合症状和心电图进一步判断",'
+        f'"action":"用条件句建议如果出现不适该怎么做，重点是{context.action_topic}",'
+        f'"question":"写一句可以直接问医生的话，聚焦{context.visit_topic}？"}}'
+        '每段一到两句，用日常语言，不重复。标题六至十八字，正文每项十五至四十五字，末项以问号结尾。'
         '程序单独显示何时就医和紧急提醒。不要建议用药、治疗或等待，不自行判断是否需要急救。问题里不要暗示无需检查。'
         '不写任何数字或中文数字计量，不列生活习惯清单。用汉字和中文逗号、句号、顿号、问号。')
 
@@ -119,6 +189,8 @@ def advice_prompt(metrics):
 # Measurements and counts are rendered locally. Reject diagnostic, medication,
 # emergency or reassurance claims in every field, including the follow-up.
 UNSAFE = re.compile(
+    r'轻度|中度|重度|轻微|很轻|无碍|安全无忧|风险很[低高]|排除所有|等下次|等.{0,6}再(?:去|看|就医|检查)|'
+    r'(?<!不)(?<!不能)(?:代表|等于|说明|相当于)(?:了)?发作次数|'
     r'诊断为|(?<!不能)(?<!无法)确诊|已证明|患上|频发|确实有|肯定有|心脏没问题|没有问题|并无大碍|无需担心|'
     r'在家观察|先观察|几天再|就好|过几天|等到|不去|别看|别管|原因是|引起的|造成的|推后|'
     r'模型|算法|原库|数据库|标注|误判|误报|准确率|逐搏|原图|数据集|参考值对比|'
@@ -154,7 +226,7 @@ def advice_text(result, metrics):
             or not re.search('心跳|心搏|心率|心电|平均|快慢|记录|心慌|症状|严重|时长',contrast)
             or not re.search('心慌|心悸|不适|不舒服|心跳|发作|症状',action)
             or not re.search('记下|记住|记录|写下|记好|记清|留意|保存|记一记|记上|记得',action)
-            or not re.search('时间|多久|活动|持续|何时|在做什么|做了什么|干什么|时长|几点',action)
+            or not re.search('时间|多久|活动|持续|何时|在做什么|做了什么|干什么|时长|几点|测量时',action)
             or not re.search('心跳|心慌|心悸|心电|监测|检查|就诊|医生|复查|症状|心率|不适|发作',question)
             or re.search('读图|回看|挑出|对照标记|标记|室上性|室性|相邻间隔|先短后长|逐个比较|复核波形',combined)
             or re.search('模拟|合成|证据确凿|没有异常|确定是|表明患|排除疾病|保证睡眠|早睡早起|咖啡|浓茶',combined)
@@ -292,7 +364,6 @@ def coaching(info, kind, consent=False, target=None, *, record_id='', online=Tru
     if (rate is None or not all(map(math.isfinite,(rate,quality,seconds))) or rate<=0
             or usable < 10 or not .8<=quality<=1 or stats.get('intervals', 0) < 5):
         return dict(mode=mode, text=context+'\n本次信息有限，暂不提供在线建议。\n'+FOLLOW_UP+'\n'+URGENT, provider=None)
-    advice = LOCAL_ADVICE
     pairs = stats['successive_pairs']
     metrics = dict(source='实采' if real else '公开回放', seconds=round(seconds, 1),
                    usable_seconds=round(usable, 1), quality_percent=round(quality*100),
@@ -305,9 +376,9 @@ def coaching(info, kind, consent=False, target=None, *, record_id='', online=Tru
     if has_markers(metrics):
         advice = ('标记表示心搏可能提前，是否为早搏需结合原始记录判断。'
                   '如有心慌，请记下发生时间、持续多久和当时的活动，带上记录咨询医生。')
-    elif public:
-        advice = '短时记录无法反映全天的心跳情况。如有心慌，可记录发生时间、持续多久和当时的活动。'
-    elif rate < 60 or rate > 100:
+    else:
+        advice = '短时记录无法反映全天的心跳情况。'+LOCAL_ADVICE
+    if real and not 60 <= metrics['mean_bpm'] <= 100:
         follow_up = '若在安静休息时仍反复出现类似心率，请咨询医生。'+follow_up
     care = follow_up+'\n'+URGENT
     config = configuration() if online else None
@@ -338,4 +409,5 @@ def coaching(info, kind, consent=False, target=None, *, record_id='', online=Tru
                 else:
                     extra['reason'] = 'format'
                 mode = '本地解读（在线服务暂不可用）'
-    return dict(mode=mode, text='\n\n'.join((context, advice, '就医提醒　'+care)), **extra)
+    return dict(mode=mode, guide=patient_guide(metrics),
+                text='\n\n'.join((context, advice, '就医提醒　'+care)), **extra)

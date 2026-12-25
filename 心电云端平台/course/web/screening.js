@@ -18,7 +18,11 @@ export function adjacentIntervals(peaks,index){
   return group.map(p=>Math.round(p.rr));
 }
 
-export function adviceParts(text){
+function hasGuide(guide){
+  return ['finding','summary','focus'].every(k=>typeof guide?.[k]==='string'&&guide[k].trim());
+}
+
+export function adviceParts(text,guide){
   const [context,...sections]=text.split('\n\n');
   const steps=[];
   let urgent='';
@@ -29,10 +33,21 @@ export function adviceParts(text){
   }
   const factors=steps.findIndex(step=>step.title==='可能的诱因');
   if(factors!==-1)steps.push(...steps.splice(factors,1));
-  return {context,steps,urgent};
+  const result={context,steps,urgent};
+  // Only regroup a complete, recognised reply. Older clients and archived
+  // formats keep all their paragraphs, including any added safety notices.
+  const headings=['怎么看待这次结果','现在怎么做','就诊时可以问','什么时候看医生','本段数据'];
+  if(urgent&&steps.length===6&&steps.every(step=>step.title&&step.body)&&
+     headings.every((title,i)=>steps[i+1].title===title)&&hasGuide(guide)){
+    const [first,reason,action,question,visit,data]=steps;
+    result.reading={finding:guide.finding,summary:guide.summary,focus:guide.focus,
+      title:first.title,meaning:first.body,reason:reason.body,action:action.body,
+      question:question.body,visit:visit.body,data:data.body};
+  }
+  return result;
 }
 
-export function screening({source,rate,usable,quality,intervals,pairs,changes,classes}){
+export function screening({source,rate,usable,quality,intervals,pairs,changes,classes},guide){
   const sim=source==='模拟测量',personal=source==='本人实采';
   const title=source+(personal?' · 心电初筛':' · 教学初筛');
   if(!sufficient({rate,usable,quality,intervals})){
@@ -56,6 +71,9 @@ export function screening({source,rate,usable,quality,intervals,pairs,changes,cl
     if(S)marks.push('疑似室上性异位心搏 '+S+' 搏');
     if(total)basis.push('模型完成 '+total+' 搏分类。室上性标记尤其容易误判，需核对原始波形。');
     if(marks.length)basis.unshift(marks.join('，')+'。');
+    if((personal||source==='公开回放')&&hasGuide(guide)){
+      return {title,summary:guide.finding,action:guide.focus,actionLabel:'需要留意',basis:basis.join('')};
+    }
     if(source==='公开回放'){
       const labels=[];
       if(S)labels.push('疑似室上性（S）'+S+' 搏');
@@ -77,8 +95,8 @@ export function screening({source,rate,usable,quality,intervals,pairs,changes,cl
   return {title,summary:result,action,basis:basis.join('')};
 }
 
-export function renderScreening(container,values){
-  const {title,summary,basis,action}=screening(values);
+export function renderScreening(container,values,guide){
+  const {title,summary,basis,action,actionLabel='下一步'}=screening(values,guide);
   const item=(tag,text)=>{
     const node=document.createElement(tag);
     node.textContent=text;
@@ -87,7 +105,7 @@ export function renderScreening(container,values){
   const details=item('details','');
   details.append(item('summary','判断依据与局限'),item('p',basis));
   const next=item('div','');
-  next.append(item('b','下一步'),document.createTextNode(action));
+  next.append(item('b',actionLabel),document.createTextNode(action));
   container.replaceChildren(item('strong',title),item('div',summary),next,details);
 }
 
