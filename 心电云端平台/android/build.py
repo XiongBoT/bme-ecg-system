@@ -26,6 +26,18 @@ ASSETS=('applications.js','health.js','health_core.js','health.css','navigation.
         'database-manager.html','database-manager.js','database-manager.css',
         'admin-common.js','admin.css',
         'icons/icon-192.png','icons/icon-512.png','icons/icon-maskable.png','icons/apple-touch-icon.png')
+STUDIO_ASSETS=('studio.js','studio.css','personal.js','plots.js','screening.js')
+
+def verify_workbench_assets(archive: zipfile.ZipFile, *, linked: bool):
+    """The cloud WebView also serves scripts and styles from the installed APK."""
+    sources={f'web/{name}':WEB/name for name in ASSETS if name.endswith(('.js','.css'))}
+    if linked:
+        sources.update({f'studio-assets/{name}':PROJECT/'course/web'/name for name in STUDIO_ASSETS})
+    names=set(archive.namelist())
+    stale=[path for path,source in sources.items()
+           if 'assets/'+path not in names or archive.read('assets/'+path)!=source.read_bytes()]
+    if stale:
+        raise ValueError('Missing or outdated workbench assets in APK: '+', '.join(stale))
 
 def prepare_assets(destination: Path):
     for name in ASSETS:
@@ -52,6 +64,12 @@ def prepare_link(destination: Path, companion=False, phone=False):
     html=(web/'index.html').read_text(encoding='utf-8').replace(' data-native-app="android"','')
     html=html.replace('</head>', '<style>#service,#back-records,#health-subback,.remember-options,#remember-feedback,#download,#account-work-group,#task-center,#report-dialog .report-actions:last-child'
                       '{display:none!important}</style><script src="/assets/link.js"></script></head>')
+    # A paired computer may still serve an older studio. Match the APK's own JS.
+    studio=(PROJECT/'course/web/index.html').read_text(encoding='utf8')
+    body=studio.split('<body>',1)[1].split('</body>',1)[0]
+    if '</template>' in body or '</body>' not in html:
+        raise ValueError('Invalid studio template')
+    html=html.replace('</body>','<template id="bundled-studio">'+body+'</template></body>')
     (web/'linked.html').write_text(html,encoding='utf-8',newline='\n')
     shutil.copyfile(ROOT/'link.js',web/'link.js')
     if companion:
@@ -79,7 +97,7 @@ def prepare_link(destination: Path, companion=False, phone=False):
             shutil.copyfile(ROOT/file,offline/file)
     studio=destination/'studio-assets'
     studio.mkdir()
-    for name in ('studio.js','studio.css','personal.js','plots.js','screening.js'):
+    for name in STUDIO_ASSETS:
         shutil.copyfile(PROJECT/'course'/'web'/name,studio/name)
 
 
@@ -133,7 +151,7 @@ def main():
     if args.linked:
         package='com.xiongbot.ecgrecords'
         text=manifest.read_text(encoding='utf-8').replace('package="'+package+'"','package="'+package+'.linked"')
-        text=text.replace('android:versionCode="5"', 'android:versionCode="23"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.20"')
+        text=text.replace('android:versionCode="5"', 'android:versionCode="28"').replace('android:versionName="1.1.1"', 'android:versionName="1.1.25"')
         text=text.replace('android:label="心电健康助手"','android:label="心电助手联测"')
         text=text.replace('android:name=".MainActivity"', 'android:name="'+package+'.MainActivity" android:exported="false" />\n'
                           '        <activity android:name="'+package+'.LinkActivity"')
@@ -198,6 +216,7 @@ def main():
     metadata=run(aapt,'dump','badging',signed)
     run(align,'-c','-p','4',signed)
     with zipfile.ZipFile(signed) as archive:
+        verify_workbench_assets(archive,linked=args.linked)
         names=archive.namelist()
         assert 'classes.dex' in names and 'AndroidManifest.xml' in names
         assert not any('fixture' in n or 'preview' in n or 'credentials' in n for n in names)

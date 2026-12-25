@@ -1,6 +1,8 @@
 """Exercise both replay paths without downloading patient data in CI."""
 from hashlib import sha256
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
 from uuid import uuid4
@@ -58,6 +60,7 @@ class PublicReplayTests(TestCase):
 
     def test_optional_downloaded_excerpts(self):
         from course.analysis import inputs, process, report
+        from course.insights import advice_prompt, coaching
         for key, clip in catalog.PUBLIC.items():
             with self.subTest(key=key):
                 if not (catalog.DIRECTORY / (clip.record + '.dat')).exists():
@@ -69,6 +72,32 @@ class PublicReplayTests(TestCase):
                     self.assertGreater(len(summary['peaks']), 0)
                     self.assertEqual(summary['public_source']['record'], clip.record)
                     self.assertGreater(sum(summary['counts'].values()), 0)
+                # All catalog shortcuts open a five-minute report. Check the
+                # preview and prompt here without authorizing a provider call.
+                with mock.patch('course.insights.configuration', return_value=(
+                        'https://example.invalid/chat/completions', 'mock', 'fixture')), \
+                        mock.patch('course.insights.HTTPSConnection') as provider:
+                    preview = coaching(summary, 'public', record_id=key)
+                    provider.assert_not_called()
+                metrics = preview['metrics']
+                self.assertEqual(metrics['source'], '公开回放')
+                self.assertEqual(metrics['seconds'], 300)
+                self.assertEqual(len(metrics), 10)
+                self.assertTrue(preview['target'])
+                marked = bool(summary['counts']['S'] or summary['counts']['V'])
+                self.assertEqual('早搏' in advice_prompt(metrics), marked)
+
+    def test_packager_script_can_load_public_catalog_without_shadowing_platform(self):
+        # Mirror a direct "python course/package_windows.py" invocation in a clean interpreter.
+        result = subprocess.run(
+            [sys.executable, '-B', '-c',
+             "from pathlib import Path; import runpy, sys; "
+             "sys.path[0] = str(Path.cwd()); "
+             "runpy.run_path('package_windows.py'); "
+             "import platform; assert callable(platform.system); "
+             "from course.public_ecg import PUBLIC; assert len(PUBLIC) >= 24"],
+            cwd=Path(catalog.__file__).parent, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_release_only_permits_verified_excerpts(self):
         from course.package_windows import copy_public_ecg, check_distribution

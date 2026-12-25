@@ -21,6 +21,8 @@
     const host=byId('studio-root');
     if(host&&!host.hidden&&host.shadowRoot){
       const el=id=>host.shadowRoot.getElementById(id);
+      const consent=el('ai-confirm');
+      if(consent?.open){consent.close('cancel');return true}
       const study=el('study'),back=el('back'),close=el('closeStudio');
       if(study&&!study.hidden){
         if(study.classList.contains('technical')){el('summary-mode').click();return true}

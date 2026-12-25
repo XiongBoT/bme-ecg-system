@@ -1,5 +1,41 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-25 · 1.1.25 个人报告集成交付
+
+心伴代码、账号范围和数据库结构保持不变。下列结果来自 `f1c51d6`。本地验收脚本和安装包不入库。
+
+| 命令或验收 | 退出码与结果 |
+| --- | --- |
+| `python tools/run_checks.py --suite cloud`、`--suite web`、`--suite pi` 分开执行 | 均为 0，依次通过 351、276、378 项，分别跳过 8、0、4 项 |
+| 心伴独立环境 `python -m pytest -q` | 0，140 项通过 |
+| 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1` | 默认 Node 26 环境首次为 1，4 项在 `localStorage.clear()` 初始化失败。设置 `NODE_OPTIONS=--no-experimental-webstorage` 使用 jsdom 存储后为 0，69 项全部通过 |
+| `node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit` 和两个路径的 Vite 构建 | 均为 0，电脑端用根路径，云端用 `/heartlife/` |
+| `python work/bundle.py` | 首次为 1，未指定独立心伴解释器。设置 `HEARTLIFE_PYTHON` 后为 0，便携版与隔离云端的日记、计划、打卡、记录、冲突、删除和恢复通过 |
+| `python work/105-daily/cross.py`、`node work/browser.cjs`、`python work/verify125.py` | 最终均为 0。按新版分栏和安卓列表时长修正验收定位后，验证了旧页兼容、取消和降级、24 段离线回看、Android 15 模拟器原档案与报告 |
+| `python work/check_online.py` | 修正本地脚本连接对象命名后为 0。公网登录、心伴健康、公开报告与 AI 预览通过，没有新增模型调用 |
+
+## 2026-12-25 · 1.1.24 AI 解读和跨端报告
+
+合并心搏片段对照与就诊建议，心伴程序、数据表和授权边界不变。以下命令在各自工程或项目根目录执行。隔离验收脚本只保存在构建目录，不包含在交付包和仓库内。
+
+| 命令或验证 | 退出码与结果 |
+| --- | --- |
+| `python tools/run_checks.py --suite cloud`、`python tools/run_checks.py --suite web` | 均为 0。心电平台 349 项，跳过 8 项。网页初次 272 项通过，修复安卓返回后 274 项通过 |
+| `python tools/run_checks.py --suite pi` | 首两次 1，缺串口、Pillow 或 PDF 依赖。使用缓存的树莓派依赖复跑为 0，382 项中跳过 4 项 |
+| 心伴后端 `python -B -X utf8 -m pytest -q --tb=short` | 0，140 项通过 |
+| 前端 `node node_modules/vitest/vitest.mjs run --minWorkers=1 --maxWorkers=3` | 仅指定最大线程时退出 1，补齐范围后 Node 26 自带存储使 4 项失败。设置 `NODE_OPTIONS=--no-experimental-webstorage` 后退出 0，69 项通过 |
+| `node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit`、`node node_modules/vite/bin/vite.js build` | 均为 0，保留构建体积提示。桌面与云端分别构建 |
+| `node work/qa/browser.cjs --all`、`python work/cross.py`、`python work/bundle.py` | 均为 0。24 段报告的 48 处回看，1.1.21 至 1.1.24 的客户端资源兼容，以及日记、打卡、计划、模拟记录的双向同步和恢复 |
+| 统一升级版本后，在心电云端平台执行 `PYTHONPATH=tests` 环境下的 `python -B -m unittest test_platform_studio test_android_package test_coaching` | 0，54 项通过 |
+| `node --test 心电云端平台/tests/linked_back.test.cjs`、平台内 `python -B -m unittest discover -s tests -p test_android_package.py` | 安卓云端系统返回会跳回模式选择。新增两项测试先失败，再验证自动展开的波形区不截住返回操作。修复后 6 项返回测试和 12 项安装包测试通过，退出 0 |
+| Android 15 模拟器、生产 HTTPS 和隔离服务 | 同签名覆盖安装保留本机报告。隔离接口回放 105 号旧回复，返回不重复请求。正式服务仅预览并取消。未追加实体手机联测 |
+
+## 2026-12-24 · 1.1.22 AI 报告联测
+
+心伴源码和数据模型未变。先复现旧局域网模板、APK 模板缺失和云端旧入口兼容问题，修复后复测通过。`python tools/run_checks.py --suite cloud` 退出 0（345 项，跳过 8 项），`python tools/run_checks.py --suite web` 退出 0（266 项）。另在心电云端平台、`PYTHONPATH=tests` 下执行 `python -m unittest test_platform_studio test_android_package test_coaching`，退出 0（52 项）。最后追加云端与本机模板分流，单独复跑两个入口用例均通过。
+
+在独立工作区使用 `python work/bundle.py` 与 `python work/cross.py`（临时联测脚本，退出 0）。前者显式设置独立心伴环境 `HEARTLIFE_PYTHON`，验证解压包的日记、计划、打卡、心电、双向同步与删除恢复。后者在隔离浏览器核对公开报告、旧客户端入口及回复复用。正式服务使用原心伴进程，通过健康检查，见[部署记录](../../docs/统一部署.md#1122-报告升级)。
+
 ## 2026-12-23 整合与交付 1.1.20 · #111
 
 在独立工作区 `work/integrate-120` 将 `e0cc319` 合到 `42d1727`，保留两边的文档。修复与随包指南的程序提交为 `d5da40b`。临时脚本、测试档案、日志和安装包留在仓库之外或忽略目录，交付摘要见[版本与交付状态](../../docs/版本与交付状态.md#版本对照)。

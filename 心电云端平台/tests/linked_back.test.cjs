@@ -41,3 +41,45 @@ test('report back leaves professional mode and collapses the waveform before clo
   assert.equal(back(ui),true);assert.equal(wave.open,false);assert.equal(closed,false);
   assert.equal(back(ui),true);assert.ok(closed);
 });
+
+function cloudBack(elements,health){
+  const activity=require('node:fs').readFileSync(require('node:path').join(__dirname,
+    '../android/src/com/xiongbot/ecgrecords/MainActivity.java'),'utf8');
+  // Exercise the fixed JavaScript that the cloud WebView dispatches on Android Back.
+  const go=activity.split('private void goBack() {')[1];
+  const code=go.split('web.evaluateJavascript(')[1].split(', value ->')[0]
+    .split(/\s*\+\s*/).map(s=>JSON.parse(s.trim())).join('');
+  const document={querySelector:()=>null,getElementById:id=>elements[id]};
+  return vm.runInNewContext(code,{document,window:{UnifiedHealth:health}});
+}
+
+test('Android Back cancels the report AI request before navigating, in cloud and paired modes',()=>{
+  for(const dispatch of [cloudBack,back]){
+    const hits=[];
+    const dialog={open:true,close:()=>hits.push('cancel')};
+    const controls={'ai-confirm':dialog,closeStudio:{click:()=>hits.push('exit')}};
+    const host={shadowRoot:{getElementById:id=>controls[id]}};
+    assert.equal(dispatch({'studio-root':host}),true);
+    assert.deepEqual(hits,['cancel']);
+  }
+});
+
+test('cloud Back returns from a heartbeat to the summary, then to records without leaving the app',()=>{
+  let technical=true;
+  const hits=[];
+  // The 105 summary automatically opens the signal overview below the advice.
+  const controls={study:{classList:{contains:()=>technical},querySelector:()=>({open:true})},
+    'summary-mode':{click:()=>{technical=false;hits.push('summary')}},
+    closeStudio:{click:()=>hits.push('records')}};
+  const ui={'studio-root':{shadowRoot:{getElementById:id=>controls[id]}}};
+  assert.equal(cloudBack(ui),true);
+  controls.closeStudio.disabled=true;
+  assert.equal(cloudBack(ui),true);
+  assert.deepEqual(hits,['summary']);
+  controls.closeStudio.disabled=false;
+  assert.equal(cloudBack(ui),true);
+  assert.deepEqual(hits,['summary','records']);
+  ui['studio-root'].hidden=true;
+  assert.equal(cloudBack(ui,{back:()=>true}),true);
+  assert.equal(cloudBack(ui),false);
+});

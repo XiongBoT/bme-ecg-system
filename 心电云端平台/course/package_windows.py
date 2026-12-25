@@ -11,6 +11,11 @@ ROOT = Path(__file__).resolve().parents[2]
 WEB = '心电云端平台'
 PI = '树莓派心电终端'
 
+# Direct script execution puts course/ ahead of the standard library. NumPy
+# needs the stdlib platform module, while this project also has course/platform.py.
+if not __package__ and sys.path and Path(sys.path[0]).resolve() == Path(__file__).resolve().parent:
+    sys.path[0] = str(ROOT / WEB)
+
 
 def copy_companion_ui(dist, target):
     # Use the same root-based Vite bundle as the Android pairing build.
@@ -71,10 +76,7 @@ def include_companion(out, env, tracked):
 
 
 def copy_public_ecg(out):
-    if __package__:
-        from .public_ecg import PUBLIC
-    else:
-        from public_ecg import PUBLIC
+    from course.public_ecg import PUBLIC
     data = out / 'work' / 'physionet_sources'
     data.mkdir(parents=True, exist_ok=False)
     files = {}
@@ -208,7 +210,7 @@ def build(out, heartlife_env=None, public_ecg=False):
     (out/'配置AI解读.cmd').write_text(
         '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course.ai_setup\npause\n',
         encoding='ascii',newline='\r\n')
-    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，逐次确认后发送模拟 7 项、实采或公开回放 10 项汇总参数。\n\n'
+    intro += '可选在线解读请双击“配置AI解读.cmd”。仅在本机输入 DeepSeek 密钥。使用本工作台的账号共用额度，实采和公开回放逐次确认后仅发送 10 项汇总。模拟和干扰记录仅本地展示。\n\n'
     for label,flag in launchers:
         (out/(label+'.cmd')).write_text(
             '@echo off\ncd /d "%~dp0"\n"runtime\\python.exe" -B -X utf8 -m course '+flag+' %*\nif errorlevel 1 pause\n',
@@ -227,7 +229,7 @@ def build(out, heartlife_env=None, public_ecg=False):
         '短时断网恢复后自动检查连接，也可在“连接管理”中重连，保留当前页面。若无法连接，请检查同网段、网络隔离和 Windows 专用网络的应用访问权限。也可在电脑普通与隐私窗口分别登录演示。\n'
         '绑定模拟设备，可选择认领 10 条模拟记录。点“发起测量”，选中模拟终端，选择 1、3 或 5 分钟，确认并开始。另一端点“查看同步波形”。\n'
         '任一端可提前结束。请等待记录保存后再关闭服务。联测依赖电脑服务运行，重启后需重新配对。\n'
-        '先看个人摘要中的可用时长、信号状态和波形片段。切到专业分析，可定位心搏、查看滤波各阶段。我的记录支持复看和导出。\n'
+        '先看个人摘要中的可用时长和信号状态。在心搏片段对照中点波形，或点解读中的“回看”，可定位到原波形。点“返回片段对照”继续比较。我的记录支持复看和导出。\n'
         '课堂建议用平直干扰实验，选择 1 分钟，在约 30 秒时提前结束，核对两端报告时长、质量和记录编号。\n'
         '需要原线上记录时，手机和电脑都选择云端工作台。云端扩展需另行部署，课堂使用电脑工作台即可。同名账号不会跨服务自动合并。\n'
         '云端启用后，可在云端工作台的“云端归档”中生成一次性连接码，5 分钟内粘贴到电脑工作台的“云端归档”，核对接收账号并确认。请勿投屏连接码。\n'

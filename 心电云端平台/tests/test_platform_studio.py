@@ -23,6 +23,18 @@ class PlatformStudioTests(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.headers = {'X-ECG-Register': 'local'}
 
+    def test_studio_template_matches_installed_client(self):
+        self.register()
+        legacy=self.client.get('/api/studio/view').json()['html']
+        current=self.client.get('/api/studio/view?layout=2').json()['html']
+        self.assertIn('<details id="insights" hidden>', legacy)
+        self.assertNotIn('id="ai-confirm"', legacy)
+        for key in ('ask-ai','insights','snippet','overview','review-mode'):
+            for html in (legacy,current):
+                self.assertEqual(html.count(f'id="{key}"'),1)
+        for key in ('mark-next','ai-confirm','advice-panel','beat-spacing'):
+            self.assertIn(f'id="{key}"', current)
+
     def register(self, name='student'):
         c = self.client
         values = dict(username=name, password=uuid4().hex)
@@ -109,7 +121,7 @@ class PlatformStudioTests(unittest.TestCase):
             self.assertEqual(light[field],full[field])
         self.assertEqual(len(full['hp']),21600)
 
-    def test_coaching_requires_fresh_consent_and_access_to_record(self):
+    def test_simulation_cannot_be_sent_even_with_old_consent(self):
         self.register()
         c = self.client
         sid = c.post(f'/api/studio/save/{uuid4()}/sim/600/3000').json()['session_id']
@@ -117,20 +129,19 @@ class PlatformStudioTests(unittest.TestCase):
         with patch('course.insights.configuration', return_value=('https://example.test/chat/completions', 'mock', 'token')), \
                 patch('course.insights.recommend', return_value='睡前留一点时间放松。若出现心慌，记下持续时间。') as call:
             insight = c.get(path).json()['insight']
-            payload = dict(consent=True, target=insight['target'], scope='patient-v3')
+            self.assertIsNone(insight['provider'])
+            self.assertNotIn('target',insight)
+            payload = dict(consent=True, target='old-token', scope='patient-v3')
             def send(**changes):
                 return c.post(path+'/coaching', json=dict(payload, **changes))
-            self.assertEqual(c.post(path+'/coaching', json=dict(consent=True, target=insight['target'])).status_code, 403)
+            self.assertEqual(c.post(path+'/coaching', json=dict(consent=True, target='old-token')).status_code, 403)
             for invalid in [dict(scope='screening-v1'),dict(scope='report-v2'), dict(consent=1), dict(consent=False), dict(extra='data'), dict(target=None)]:
                 self.assertEqual(send(**invalid).status_code, 403)
-            self.assertIn('本地解读', send(target='stale').json()['mode'])
+            self.assertEqual(send(target='stale').status_code,403)
             call.assert_not_called()
-            answer = send().json()
-            self.assertEqual(answer['mode'], 'AI 辅助解读')
-            self.assertIn('睡前留一点时间放松', answer['text'])
-            self.assertIn('就医提醒', answer['text'])
-            call.assert_called_once()
-            call.reset_mock()
+            self.assertEqual(send().status_code,403)
+            self.assertEqual(send(source='实采').status_code,403)
+            call.assert_not_called()
             self.assertEqual(c.post('/api/sessions/'+sid+'/trash').status_code, 200)
             self.assertEqual(send().status_code, 409)
             self.register('another')

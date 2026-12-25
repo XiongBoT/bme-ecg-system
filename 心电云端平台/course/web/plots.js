@@ -1,4 +1,85 @@
 'use strict';
+// The workspace supplies 360 Hz traces, with one quality state per 36 samples.
+// Use the same five-second time base and ADC scale, without filling gaps or
+// reading beyond an early stop. Index 900 is always the selected R peak.
+export function stripTraces(strips,filtered,frames,length){
+  const rows=[];
+  let low=Infinity,high=-Infinity;
+  for(const strip of strips){
+    const samples=Array.from({length:1800},(_,i)=>{
+      const n=strip.r+i-900;
+      if(n<0||n>=length||frames[Math.floor(n/36)]?.[0]!=='good')return null;
+      return Number.isFinite(filtered[n])?filtered[n]:null;
+    });
+    if(samples[900]==null)continue;
+    for(const v of samples){
+      if(v==null)continue;
+      low=Math.min(low,v);high=Math.max(high,v);
+    }
+    const guides=(strip.neighbours||[]).map(n=>900+n-strip.r).filter(x=>samples[x]!=null);
+    rows.push({...strip,samples,guides});
+  }
+  return rows.map(row=>({...row,bounds:[low,high]}));
+}
+
+// SVG keeps thin peaks sharp on resized screens and on the printed report.
+function stripWave({samples,guides,bounds:[low,high]}){
+  const node=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+  const svg=node('svg'),trace=node('path');
+  svg.setAttribute('viewBox','0 0 1800 100');
+  svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  const y=v=>high===low?50:92-84*(v-low)/(high-low);
+  let d='',start=true;
+  samples.forEach((v,i)=>{
+    if(v==null){start=true;return}
+    d+=(start?'M':'L')+i+' '+y(v).toFixed(2);
+    start=false;
+  });
+  trace.setAttribute('d',d);
+  trace.setAttribute('vector-effect','non-scaling-stroke');
+  for(const x of guides){
+    const line=node('path');
+    line.setAttribute('d','M'+x+' 0V100');
+    line.setAttribute('class','rr-guide');
+    line.setAttribute('vector-effect','non-scaling-stroke');
+    svg.append(line);
+  }
+  svg.append(trace);
+  return svg;
+}
+
+export function renderStrips($,evidence,filtered,frames,length,inspect){
+  const list=$('strip-list');
+  list.replaceChildren();
+  if(!evidence)return;
+  const traces=stripTraces(evidence.strips,filtered,frames,length);
+  $('strip-detail').textContent=evidence.detail;
+  $('strip-heading').textContent=traces.length>1?'心搏片段对照':'心搏片段';
+  const span=(style,text)=>{
+    const el=document.createElement('span');
+    el.className=style;el.textContent=text;
+    return el;
+  };
+  for(const t of traces){
+    const button=document.createElement('button');
+    button.className='strip-hit';button.type='button';
+    button.dataset.sample=t.r;
+    const pos=(t.r/360).toFixed(2)+' 秒';
+    const title=span('strip-title',t.kind);
+    title.append(span('strip-time',pos));
+    const wave=span('strip-wave','');
+    wave.append(stripWave(t));
+    const order=t.before===t.after?'两侧相同（取整）':t.before<t.after?'先短后长':'先长后短';
+    const interval=span('strip-interval','前 '+t.before+' → 后 '+t.after+' 毫秒');
+    const action=span('strip-action',order);
+    action.append(span('strip-open','查看原波形 ›'));
+    button.append(title,wave,interval,action);
+    button.onclick=()=>inspect(t.r);
+    list.append(button);
+  }
+}
+
 export function bindPlots($){
 const blue='#466bb6', teal='#008776', red='#ce573f';
 const fix=(n,p=1)=>Number.isFinite(n)?n.toFixed(p):'—';

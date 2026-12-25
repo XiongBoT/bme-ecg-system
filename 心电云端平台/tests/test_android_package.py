@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 from types import SimpleNamespace
 import io
@@ -20,6 +21,30 @@ installer=importlib.util.module_from_spec(sdk_spec)
 sdk_spec.loader.exec_module(installer)
 
 class AndroidPackageTests(unittest.TestCase):
+    def test_linked_apk_rejects_an_old_bundled_cloud_page(self):
+        with tempfile.TemporaryDirectory() as folder:
+            dest=Path(folder)
+            builder.prepare_assets(dest)
+            builder.prepare_link(dest)
+            def verify():
+                apk=io.BytesIO()
+                with zipfile.ZipFile(apk,'w') as archive:
+                    for path in dest.rglob('*'):
+                        if path.is_file():
+                            archive.write(path,'assets/'+path.relative_to(dest).as_posix())
+                with zipfile.ZipFile(apk) as archive:
+                    builder.verify_workbench_assets(archive,linked=True)
+            verify()
+            for asset in ('web/unified.js','web/unified.css','web/workspace.js',
+                          'studio-assets/studio.js','studio-assets/studio.css'):
+                with self.subTest(asset=asset):
+                    path=dest/asset
+                    original=path.read_bytes()
+                    path.write_bytes(b'old workbench')
+                    with self.assertRaisesRegex(ValueError,asset):
+                        verify()
+                    path.write_bytes(original)
+
     def test_switching_modes_never_suspends_other_webviews(self):
         android=ROOT/'android'
         cloud=(android/'src/com/xiongbot/ecgrecords/MainActivity.java').read_text(encoding='utf8')
@@ -92,6 +117,8 @@ class AndroidPackageTests(unittest.TestCase):
             self.assertEqual(original,(dest/'web/index.html').read_bytes())
             page=(dest/'web/linked.html').read_text(encoding='utf8')
             self.assertIn('/assets/link.js',page)
+            body=(ROOT/'course/web/index.html').read_text(encoding='utf8').split('<body>')[1].split('</body>')[0]
+            self.assertIn('<template id="bundled-studio">'+body+'</template>',page)
             self.assertNotIn('data-native-app="android"',page)
             self.assertEqual((dest/'web/link.js').read_bytes(),(ROOT/'android/link.js').read_bytes())
             for name in ('studio.js','studio.css','plots.js','personal.js','screening.js'):

@@ -465,21 +465,22 @@ function closeStudio(){
     document.body.classList.remove('viewing-studio');
   }
 }
-async function openStudio(record=null,live=null,returnUrl=null){
+async function openStudio(record=null,live=null,returnUrl=null,publicExample=null){
   if(!state.studio||!state.user)return;
   const epoch=state.epoch,version=++studioGeneration,originScroll=window.scrollY;
   const current=()=>epoch===state.epoch && version===studioGeneration && state.ready;
   const request=studioRequester(current);
   try{
-    const [module,template]=await Promise.all([import('/studio-assets/studio.js'),request('view')]);
+    const bundled=$('bundled-studio');
+    const [module,template]=await Promise.all([import('/studio-assets/studio.js'),bundled?null:request('view?layout=2')]);
     if(!current())return;
     const host=$('studio-root');
     const root=host.shadowRoot||host.attachShadow({mode:'open'});
     const link=document.createElement('link');
     link.rel='stylesheet';link.href='/studio-assets/studio.css';
     const loaded=new Promise((ok,fail)=>{link.onload=ok;link.onerror=()=>fail(Error('样式加载失败'))});
-    const tpl=document.createElement('template');
-    tpl.innerHTML=template.html;
+    const tpl=bundled||document.createElement('template');
+    if(!bundled)tpl.innerHTML=template.html;
     root.replaceChildren(link,tpl.content.cloneNode(true));
     await loaded;
     if(!current())return;
@@ -499,7 +500,7 @@ async function openStudio(record=null,live=null,returnUrl=null){
         selectSession(sid);
         if(typeof MobileUI!=='undefined')MobileUI.filtersChanged();
       }
-      reloadList();state.personal?.refresh();window.scrollTo(0,record?originScroll:0);
+      reloadList();state.personal?.refresh();window.scrollTo(0,record||publicExample?originScroll:0);
     };
     $('workspace-shell').hidden=true;
     host.hidden=false;
@@ -508,7 +509,7 @@ async function openStudio(record=null,live=null,returnUrl=null){
       if(!current())throw Error('登录状态已改变');
       return (await api('/api/measurements/'+mid+'/stop',{method:'POST'})).json();
     };
-    studioView=module.mountStudio(root,{record,request,exit,live,stop,paired:location.hostname==='workbench.invalid',
+    studioView=module.mountStudio(root,{record,request,exit,live,stop,publicExample,paired:location.hostname==='workbench.invalid',
       journal:window.UnifiedHealth?.active() ? (sid,stamp)=>{exit(sid);window.UnifiedHealth.journal(stamp)} : null});
     if(returnUrl)root.getElementById('closeStudio').textContent='返回心伴';
     window.scrollTo(0,0);

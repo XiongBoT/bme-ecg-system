@@ -118,7 +118,27 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private void goBack() {
         // Fixed, trusted script; no interpolation of server data or native JS bridge.
-        web.evaluateJavascript("(() => {const d=document.querySelector('dialog[open]');if(d){d.close();return true;}const b=document.getElementById('nav-records');const s=document.getElementById('workspace-shell');if(b&&s&&!s.hidden&&s.dataset.mobileView!=='records'){b.click();return true;}return false;})()", value -> {
+        web.evaluateJavascript("(() => {"
+            + "const byId=id=>document.getElementById(id);"
+            + "const d=document.querySelector('dialog[open]');"
+            + "if(d){d.close();return true;}"
+            + "const host=byId('studio-root');"
+            + "if(host&&!host.hidden&&host.shadowRoot){"
+            + "  const el=id=>host.shadowRoot.getElementById(id);"
+            + "  const confirm=el('ai-confirm');"
+            + "  if(confirm?.open){confirm.close('cancel');return true;}"
+            + "  const study=el('study');"
+            + "  if(study&&!study.hidden&&study.classList.contains('technical')){"
+            + "    el('summary-mode').click();return true;"
+            + "  }"
+            + "  const close=el('closeStudio');"
+            + "  if(close&&!close.disabled)close.click();"
+            + "  return true;"
+            + "}"
+            + "if(window.UnifiedHealth?.back?.())return true;"
+            + "const b=byId('nav-records'),s=byId('workspace-shell');"
+            + "if(b&&s&&!s.hidden&&s.dataset.mobileView!=='records'){b.click();return true;}"
+            + "return false;})()", value -> {
             if ("true".equals(value)) return;
             if (web.canGoBack()) web.goBack();
             else if (!isTaskRoot()) finish();

@@ -45,21 +45,45 @@
 <div class="report-switch" role="group" aria-label="报告内容">
 <button id="summary-mode" aria-pressed="true">个人摘要</button><button id="review-mode" aria-pressed="false">专业分析</button>
 </div>
-<div class="report-insight" role="status"><div id="personal-result"></div>
-<details id="insights" hidden><summary id="insights-mode">本地解读</summary>
-<p id="insights-text" style="white-space:pre-line"></p><small id="insights-hint"></small></details>
-<button id="ask-ai" type="button" hidden>获取 AI 健康建议</button>
-<div id="comparison" hidden></div><div id="recommendation"></div></div>
+<article class="report-insight" id="advice-panel" aria-label="报告解读">
+<div class="advice-head" id="advice-head" hidden>
+<svg aria-hidden="true" viewBox="0 0 32 32" width="30" height="30" fill="none"><rect width="32" height="32" rx="10" fill="currentColor"/><path d="M5 17h6l3-8 4 14 3-6h6" stroke="white" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<strong id="insights-mode">本地解读</strong><span id="provider-name"></span></div>
+<div id="personal-result"></div>
+<section id="insights" hidden><div id="insights-text"></div></section>
+<div class="ai-request"><button id="ask-ai" type="button" hidden>获取 AI 健康建议</button>
+<small id="insights-hint"></small></div>
+<div id="ai-progress" role="status"></div>
+<button id="jump-mark" type="button" hidden>在波形中查看标记 ↓</button>
+<div id="comparison" hidden></div><div id="recommendation"></div></article>
 <div id="summary" class="summary"></div>
+<article class="card" id="strip-pair" hidden aria-labelledby="strip-heading">
+<div class="row"><h2 id="strip-heading">心搏片段对照</h2><span class="strip-origin">本机计算</span></div>
+<p id="strip-detail"></p>
+<div id="strip-list"></div>
+<p class="strip-key">橙线标出当前 R 峰，虚线标出相邻 R 峰。横向每格 0.5 秒，滤波后波形共用纵轴刻度。无可用信号处留空。</p>
+</article>
 <details id="overview" class="card"><summary>查看波形与信号质量</summary>
-<div class="row"><h2>本次信号</h2><span class="muted" id="report-source"></span></div>
+<div class="row"><b>波形片段</b><span id="snippet-time" class="muted"></span></div>
+<canvas id="snippet" aria-label="滤波后的波形片段"></canvas>
+<div id="beat-spacing" aria-label="相邻心搏间隔，单位毫秒" hidden></div>
+<div id="mark-controls" hidden>
+<div><strong id="mark-position" aria-live="polite"></strong><small>橙点来自本地筛查，需结合原始波形核实。</small></div>
+<div class="actions"><button id="mark-prev" aria-label="上一个标记">‹</button><button id="mark-next" aria-label="下一个标记">›</button></div>
+</div>
+<div class="row"><span class="muted">滤波后 · ADC 计数</span><button id="inspect-snippet">查看心搏与滤波过程</button></div>
+<details id="signal-info" open>
+<summary>全程信号质量 · <span id="report-source"></span></summary>
 <div class="row overview-time"><span>00:00</span><span id="overview-end"></span></div>
 <canvas id="overview-track" aria-label="全程信号状态"></canvas>
 <div class="legend"><span>可用</span><span>准备 / 恢复</span><span>干扰</span></div>
 <p id="quality-reason"></p>
-<div class="row"><b>波形片段</b><span id="snippet-time" class="muted"></span></div>
-<canvas id="snippet" aria-label="滤波后的波形片段"></canvas>
-<div class="row"><span class="muted">滤波后 · ADC 计数</span><button id="inspect-snippet">查看心搏与滤波过程</button></div>
+</details>
+<details id="visit-questions" hidden>
+<summary>这段记录可以问医生什么？</summary>
+<p id="visit-mark"></p>
+<p>如果心慌反复出现，怎样对照发作时间和心电记录？是否需要更长时间的监测？</p>
+</details>
 </details>
 <div id="review-content" hidden>
 <article class="card review">
@@ -70,6 +94,7 @@
 <div class="row"><span>00:00</span><input id="seek" type="range" min="0" step="1" aria-label="波形中心时间"><span id="end"></span></div>
 <canvas id="qbar" title="单击质量时间轴定位"></canvas>
 <div class="muted" id="loc"></div>
+<button type="button" id="strip-return" hidden>返回片段对照</button>
 </div><aside class="beat"><div class="row"><b id="beatnum">心搏</b><div class="actions"><button id="prev" aria-label="前一搏">‹</button><button id="next" aria-label="后一搏">›</button></div></div>
 <div id="details"></div></aside></div>
 <div class="muted" id="classes"></div>
@@ -89,4 +114,13 @@
 <article class="card"><h2>最近 12 次回放的平均心率</h2><canvas id="trend"></canvas><p>按保存时间排列，含重复回放和合成信号，不计入个人健康趋势。</p></article><article class="card" id="rows"></article></section>
 <section id="bench" hidden><div class="heading"><div><small>ECG &nbsp;/&nbsp; 04 &nbsp; MIT-BIH</small><h1>算法验证</h1></div><span class="local">仓库离线评测快照</span></div><div id="evidence"></div></section>
 <footer>心电健康助手 &nbsp;·&nbsp; 模拟与实采分别统计，研究结果不能用于临床诊断。</footer>
-</main></body></html>
+</main>
+<dialog id="ai-confirm" aria-labelledby="ai-title">
+<form method="dialog">
+<h2 id="ai-title">确认本次 AI 解读</h2>
+<div id="ai-destination"></div>
+<div id="ai-fields"></div>
+<p>只发送上方汇总，不发送波形、账号或日记。服务可能计费。AI 建议仅供参考，不能用于确诊。</p>
+<div class="actions"><button value="cancel" autofocus>取消</button><button class="primary" value="send">确认并生成</button></div>
+</form>
+</dialog></body></html>
