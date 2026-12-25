@@ -1,5 +1,19 @@
 # HeartLife 开发进度与 TDD 证据台账 (Progress)
 
+## 2026-12-25 · 1.1.25 个人报告集成交付
+
+心伴代码、账号范围和数据库结构保持不变。下列结果来自 `f1c51d6`。本地验收脚本和安装包不入库。
+
+| 命令或验收 | 退出码与结果 |
+| --- | --- |
+| `python tools/run_checks.py --suite cloud`、`--suite web`、`--suite pi` 分开执行 | 均为 0，依次通过 351、276、378 项，分别跳过 8、0、4 项 |
+| 心伴独立环境 `python -m pytest -q` | 0，140 项通过 |
+| 前端 `node node_modules/vitest/vitest.mjs run --maxWorkers=2 --minWorkers=1` | 默认 Node 26 环境首次为 1，4 项在 `localStorage.clear()` 初始化失败。设置 `NODE_OPTIONS=--no-experimental-webstorage` 使用 jsdom 存储后为 0，69 项全部通过 |
+| `node node_modules/vue-tsc/bin/vue-tsc.js -b --noEmit` 和两个路径的 Vite 构建 | 均为 0，电脑端用根路径，云端用 `/heartlife/` |
+| `python work/bundle.py` | 首次为 1，未指定独立心伴解释器。设置 `HEARTLIFE_PYTHON` 后为 0，便携版与隔离云端的日记、计划、打卡、记录、冲突、删除和恢复通过 |
+| `python work/105-daily/cross.py`、`node work/browser.cjs`、`python work/verify125.py` | 最终均为 0。按新版分栏和安卓列表时长修正验收定位后，验证了旧页兼容、取消和降级、24 段离线回看、Android 15 模拟器原档案与报告 |
+| `python work/check_online.py` | 修正本地脚本连接对象命名后为 0。公网登录、心伴健康、公开报告与 AI 预览通过，没有新增模型调用 |
+
 ## 2026-12-25 · 1.1.24 AI 解读和跨端报告
 
 合并心搏片段对照与就诊建议，心伴程序、数据表和授权边界不变。以下命令在各自工程或项目根目录执行。隔离验收脚本只保存在构建目录，不包含在交付包和仓库内。
