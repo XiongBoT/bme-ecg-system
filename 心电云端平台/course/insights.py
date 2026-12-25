@@ -86,9 +86,9 @@ def care_context(m):
             '医生怎样判断心慌和心跳间隔变化是否有关')
     if has_markers(m):
         return CareContext(
-            '标记按单个心跳计数，不能当作发作次数。若有心慌，医生会关注心慌和这些心跳是否在同一时段。',
-            '记下心慌发生的时间和持续多久，带本人的心电记录便于医生核对',
-            '心慌是否与心跳提前有关，医生怎样从心电图确认')
+            '这里数的是单个心跳，不能按发作次数理解。要判断是否有关，医生需要对照心慌时段的心电图。',
+            '记下心慌发生的时间、持续多久，是突然一下还是连续一阵，带本人的心电记录就诊',
+            '如果心慌转眼就过去，普通心电图没有捕捉到时，是否需要动态心电图')
     if m['rr_pairs'] < 5:
         return CareContext(
             '可比较的心跳间隔太少，无法看清节奏如何变化。若有心慌，留意测量是否覆盖不适的时段。',
@@ -121,7 +121,7 @@ def focus_points(m):
         kind = '室性提示较多' if v>s else '室上性提示较多' if s>v else '两类提示一样多'
         finding = (
             's_beats和v_beats是疑似提前心跳的筛查计数，本段'+kind+'。不复述分类术语。'
-            '解释有些心跳可能提前，称为可能的早搏。用通俗的感受举例，如有人会觉得漏跳一拍。'
+            '直说有些心跳可能提前，医学上叫早搏。讲清楚感觉是怎么来的，别只列现象。'
             '首段必须写明可能或提示，不能把提示说成已发生的疾病。标题不要直接使用病名。'
             '解释为什么平均心率不能说明个别心跳或严重程度，需要医生结合原始心电图和症状判断。')
     elif not m['classified']:
@@ -157,10 +157,34 @@ def focus_points(m):
     return finding
 
 
+def daily_topics(m):
+    # Choose educational examples, never infer an actual trigger or habit.
+    if m['quality_percent'] >= 95 and m['usable_seconds'] >= 30:
+        if not 60 <= m['mean_bpm'] <= 100:
+            return {'activity'}
+        if has_markers(m):
+            return {'drink', 'sleep'}
+    return {'sleep'}
+
+
+def daily_topic(m):
+    sleep = '若最近常晚睡，设定睡前提醒，到点放下手机，尽量固定上床时间'
+    topics = daily_topics(m)
+    if 'activity' in topics:
+        return ('只写一个以若开头的日常建议。若平时留意心率，把安静休息时和刚活动后的数值分开记录。'
+                '不要安排运动或要求复测')
+    if 'drink' in topics:
+        return ('写两个独立的条件句，用句号分开。如果平时喝咖啡后容易心慌，把下午那杯咖啡换成白水。'
+                +sleep+'。每句都用如果或若开头，只谈符合自身习惯时能试的改变')
+    return '只写一个以若开头的具体作息建议，例如'+sleep+'。不暗示作息与这段心电有因果关系'
+
+
 def advice_prompt(metrics):
     context = care_context(metrics)
     if has_markers(metrics):
-        interpretation = '说明心跳可能提前，为什么有人会感觉漏跳或下一跳更重，不假设已有症状'
+        interpretation = ('用两三句说清可能的早搏。心跳提前后，到下一跳的间隔可能稍长，'
+                          '接下来那一跳会显得更有力，有人因此觉得像漏跳了一拍。用一般情形解释，'
+                          '不能声称看到了这种先后顺序，不能说心脏停了')
     elif not metrics['classified']:
         interpretation = '解释只能看到一段时间的平均快慢，不推断心跳类型或症状'
     else:
@@ -174,14 +198,17 @@ def advice_prompt(metrics):
         '只有一次短时心电汇总，没有波形或病史。不要分级、确诊、断言病因或严重性。'
         '不讨论心搏分类、标记、时间位置、比例和算法，不让读者自己读图。'
         '不要说心率正常、平稳或没有问题。不能据此推测全天发作频率。'
-        '标题和解释要能一起回答读者的问题。不要把单个心跳或间隔变化说成发作次数，不猜测发作频率。'
-        '仅返回一个 JSON 对象，严格使用以下五个字段。'
+        '标题和解释要能一起回答读者的问题。直接解释，不用这份汇总提示之类的开场。'
+        '不要把单个心跳或间隔变化说成发作次数，不猜测发作频率。'
+        '没有任何生活习惯信息。仅在daily里谈日常调整，不推测习惯或病因，不许承诺改善。'
+        '仅返回一个 JSON 对象，严格使用以下六个字符串字段。'
         '{"title":"用一个简短问句引出需要解释的地方",'
         f'"interpretation":"{interpretation}",'
-        '"comparison":"解释平均心率回答不了什么，医生如何结合症状和心电图进一步判断",'
-        f'"action":"用条件句建议如果出现不适该怎么做，重点是{context.action_topic}",'
+        '"comparison":"用日常语言讲清平均心率为什么会掩盖个别心跳的变化，不能据此判断严重程度",'
+        f'"daily":"{daily_topic(metrics)}",'
+        f'"action":"以如果心慌开头，只说症状发生时能给医生哪些线索，重点是{context.action_topic}",'
         f'"question":"写一句可以直接问医生的话，聚焦{context.visit_topic}？"}}'
-        '每段一到两句，用日常语言，不重复。标题六至十八字，正文每项十五至四十五字，末项以问号结尾。'
+        '用日常语言，不重复。标题六至十八字，解释和日常调整各不超过八十字，其余每项十五至五十字，末项以问号结尾。'
         '程序单独显示何时就医和紧急提醒。不要建议用药、治疗或等待，不自行判断是否需要急救。问题里不要暗示无需检查。'
         '不写任何数字或中文数字计量，不列生活习惯清单。用汉字和中文逗号、句号、顿号、问号。')
 
@@ -189,6 +216,7 @@ def advice_prompt(metrics):
 # Measurements and counts are rendered locally. Reject diagnostic, medication,
 # emergency or reassurance claims in every field, including the follow-up.
 UNSAFE = re.compile(
+    r'心脏停|心脏漏|停搏|停跳|心跳停止|肯定能|保证有效|根治|治好|治愈|一定能|病因是|'
     r'轻度|中度|重度|轻微|很轻|无碍|安全无忧|风险很[低高]|排除所有|等下次|等.{0,6}再(?:去|看|就医|检查)|'
     r'(?<!不)(?<!不能)(?:代表|等于|说明|相当于)(?:了)?发作次数|'
     r'诊断为|(?<!不能)(?<!无法)确诊|已证明|患上|频发|确实有|肯定有|心脏没问题|没有问题|并无大碍|无需担心|'
@@ -204,10 +232,44 @@ UNSAFE = re.compile(
 )
 
 
+def check_daily(text, metrics):
+    """Keep conditional self-care separate from clinical and episode guidance."""
+    tips = text.rstrip('。').split('。')
+    if not 1 <= len(tips) <= 2 or re.search(
+            '病因|诱因|导致|诱发|引发|源于|造成|所致|缓解|治|消除|预防|保证|必然|就能|一定|'
+            '就医|医院|医生|检查|诊断|发作|早搏|心律|加量|加倍|多喝|再喝|能量饮料|饮用更多|'
+            '晚点睡|通宵|减少睡眠|试出|测试|验证|刻意|故意|再试|发病|先睡|避免心|？', text):
+        raise ValueError('invalid daily advice')
+    topics = set()
+    for tip in tips:
+        condition, _, step = tip.partition('，')
+        if (not re.match('如果|若|如有|假如|倘若',condition) or not step
+                or re.search('心跳|心搏|心悸|心慌|心脏|症状|不适|熬夜|晚睡|再看|推迟|诊|缓一缓',step)):
+            raise ValueError('daily advice requires a condition')
+        if '咖啡' in tip:
+            if ('咖啡' not in condition or
+                    not re.search('心慌|心悸|不适|心跳',condition) or
+                    not re.search('(?:换|改)(?:成|为|喝|用|作|饮|成喝)?(?:白水|白开水|温水|清水|温开水)(?:试试|试试看)?$',step) or
+                    re.search('增加|试喝|多饮',step)):
+                raise ValueError('unsupported drink advice')
+            topics.add('drink')
+        elif (re.search('安静|休息|静息',tip) and '活动' in tip and
+              re.search('分开|分别|分两栏',step) and re.search('记|写|标注',step)):
+            topics.add('activity')
+        elif (re.search('睡|晚|熬夜|作息|刷屏|手机',condition) and
+              re.search('提醒|闹钟|固定|同一时间|放下手机|关掉|关闭|关屏|收起手机|停止刷',step)):
+            topics.add('sleep')
+        else:
+            raise ValueError('unsupported daily topic')
+    if len(topics) != len(tips) or not topics <= daily_topics(metrics):
+        raise ValueError('duplicate or unrelated daily topic')
+
+
 def advice_text(result, metrics):
     """Reject unsourced numbers, unrelated guidance, and mismatched case details."""
     order=('title','interpretation','comparison','action','question')
-    if not isinstance(result,dict) or set(result)!=set(order):
+    # Accept the previous five-field format for archived responses and older providers.
+    if not isinstance(result,dict) or set(result) not in (set(order),set(order)|{'daily'}):
         raise ValueError('invalid advice shape')
     public=metrics['source']=='公开回放'
     # Normalise harmless typography before applying all content checks.
@@ -217,11 +279,22 @@ def advice_text(result, metrics):
     for key,line in result.items():
         if (not isinstance(line,str) or not re.fullmatch(r'[\u4e00-\u9fff，。、？]+',line)
                 or not (4<=len(line)<=32 if key=='title' else 8<=len(line)<=115)
-                or UNSAFE.search(line) or (public and re.search('你|您',line))):
+                or (public and re.search('你|您',line))):
+            raise ValueError('invalid advice '+key)
+        # A yes/no question can contain 需不需要 without advising against care.
+        checked = line.replace('需不需要','是否需要') if key=='question' and line.endswith('？') else line
+        if UNSAFE.search(checked):
             raise ValueError('invalid advice '+key)
     title,finding,contrast,action,question=(result[k] for k in order)
-    combined=''.join(result.values())
-    if (len(set(result.values()))!=len(order) or not question.endswith('？')
+    daily=result.get('daily')
+    if daily:
+        check_daily(daily,metrics)
+        if has_markers(metrics) and (not re.search('间隔|停顿|隔得|间歇|隔一|歇一|间距',finding)
+                                     or not re.search('有力|更重|更强|明显|漏|咯噔',finding)):
+            raise ValueError('missing beat explanation')
+    core=''.join(result[k] for k in order)
+    combined=core+(daily or '')
+    if (len(set(result.values()))!=len(result) or not question.endswith('？')
             or not re.search('心跳|心搏|心慌|心率|节律|快慢|节奏|早搏|心脏',finding)
             or not re.search('心跳|心搏|心率|心电|平均|快慢|记录|心慌|症状|严重|时长',contrast)
             or not re.search('心慌|心悸|不适|不舒服|心跳|发作|症状',action)
@@ -229,7 +302,8 @@ def advice_text(result, metrics):
             or not re.search('时间|多久|活动|持续|何时|在做什么|做了什么|干什么|时长|几点|测量时',action)
             or not re.search('心跳|心慌|心悸|心电|监测|检查|就诊|医生|复查|症状|心率|不适|发作',question)
             or re.search('读图|回看|挑出|对照标记|标记|室上性|室性|相邻间隔|先短后长|逐个比较|复核波形',combined)
-            or re.search('模拟|合成|证据确凿|没有异常|确定是|表明患|排除疾病|保证睡眠|早睡早起|咖啡|浓茶',combined)
+            or re.search('模拟|合成|证据确凿|没有异常|确定是|表明患|排除疾病|保证睡眠|早睡早起|浓茶',combined)
+            or '咖啡' in core
             or re.search('遍布|贯穿全段|分布并不均匀|分布不均匀',title+finding+contrast)
             or (re.search('平均|整体快慢',question) and re.search('重合|同时出现|先后顺序|同步出现',question))):
         raise ValueError('unexpected advice topic')
@@ -243,7 +317,8 @@ def advice_text(result, metrics):
                 or re.search('这是早搏|属于早搏|发生了早搏|已有早搏|得了早搏|早搏发作了',combined)
                 or ('早搏' in title and not re.search('可能|疑似|提示|或许|？',title))):
             raise ValueError('unsupported interpretation')
-    elif re.search('异位|早搏|提前|提早|早跳|期前收缩|漏跳|漏了|多跳',combined):
+    elif (re.search('异位|早搏|早跳|期前收缩|漏跳|漏了|多跳',combined)
+          or re.search('提前|提早',core) or re.search('心跳|心搏',daily or '')):
         raise ValueError('unsupported beat type')
     action = re.sub(r'如果([^，。]{1,10})或如有', r'如果\1或有', action)
     if public:
@@ -252,8 +327,10 @@ def advice_text(result, metrics):
                         '本人的心电记录', action)
         if re.search('带.{0,8}(?:样本|示例|回放)', action):
             raise ValueError('public sample is not patient history')
-    return '\n\n'.join((title+'　'+finding, '怎么看待这次结果　'+contrast,
-                         '现在怎么做　'+action, '就诊时可以问　'+question))
+    sections = [title+'　'+finding, '怎么看待这次结果　'+contrast]
+    if daily:
+        sections.append('日常可以怎么做　'+daily)
+    return '\n\n'.join([*sections, '现在怎么做　'+action, '就诊时可以问　'+question])
 
 
 PRESET = ('https://api.deepseek.com/chat/completions', 'deepseek-flash')

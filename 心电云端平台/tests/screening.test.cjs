@@ -64,6 +64,16 @@ test('a guided report separates measured findings, generated wording, routine an
   });
   assert.equal(parts.urgent,'持续不缓解请呼叫急救服务。');
   assert.equal(parts.context,'公开回放');
+  const tips=['如果喝咖啡后心慌，可把下午那杯换成白水。','若经常晚睡，可设定睡前提醒。'];
+  const addDaily=message=>text.replace('现在怎么做','日常可以怎么做　'+message+'\n\n现在怎么做');
+  for(const examples of [tips,tips.slice(1)]){
+    const newer=adviceParts(addDaily(examples.join('')),guide);
+    assert.deepEqual(newer.reading,{...parts.reading,daily:examples});
+    assert.equal(newer.urgent,parts.urgent);
+  }
+  const incomplete=adviceParts(addDaily(''),guide);
+  assert.equal(incomplete.reading,undefined);
+  assert.equal(incomplete.urgent,parts.urgent);
   for(const [source,metadata] of [[text,undefined],[text,{...guide,focus:''}],
       [text.replace('什么时候看医生','其他说明'),guide],[text+'\n\n更多信息　记录尚不完整。',guide]]){
     const legacy=adviceParts(source,metadata);

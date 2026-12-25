@@ -37,12 +37,16 @@ export function adviceParts(text,guide){
   // Only regroup a complete, recognised reply. Older clients and archived
   // formats keep all their paragraphs, including any added safety notices.
   const headings=['怎么看待这次结果','现在怎么做','就诊时可以问','什么时候看医生','本段数据'];
-  if(urgent&&steps.length===6&&steps.every(step=>step.title&&step.body)&&
-     headings.every((title,i)=>steps[i+1].title===title)&&hasGuide(guide)){
-    const [first,reason,action,question,visit,data]=steps;
+  const daily=steps[2]?.title==='日常可以怎么做'?steps[2]:null;
+  const paragraphs=daily?steps.filter(step=>step!==daily):steps;
+  const tips=daily?.body.match(/[^。]+。?/g);
+  if(urgent&&paragraphs.length===6&&steps.every(step=>step.title&&step.body)&&
+     (!daily||tips?.length)&&headings.every((title,i)=>paragraphs[i+1].title===title)&&hasGuide(guide)){
+    const [first,reason,action,question,visit,data]=paragraphs;
     result.reading={finding:guide.finding,summary:guide.summary,focus:guide.focus,
       title:first.title,meaning:first.body,reason:reason.body,action:action.body,
       question:question.body,visit:visit.body,data:data.body};
+    if(daily)result.reading.daily=tips;
   }
   return result;
 }

@@ -318,17 +318,32 @@ function presentAdvice(report,recordId,initial,endpoint){
     question.className='reading-question';
     const details=document.createElement('details');
     details.className='reading-details';
-    details.append(text('summary','查看解读依据与本段数据'),text('strong',reading.title),
-      text('p',reading.reason),text('p',reading.data));
+    details.append(text('summary','查看解读依据与本段数据'));
+    body.append(first);
+    if(reading.daily){
+      const focus=text('p',reading.focus);
+      focus.className='reading-focus';
+      first.append(focus);
+      const daily=document.createElement('div'),list=document.createElement('ul');
+      daily.className='reading-daily';
+      for(const tip of reading.daily)list.append(text('li',tip));
+      daily.append(text('strong','日常可以怎么做'),list);
+      body.append(paragraph(reading.title,reading.meaning),daily,
+        paragraph('心慌时记下什么',reading.action));
+      details.append(text('strong','平均心率能说明什么？'));
+    }else{
+      body.append(paragraph('可能意味着什么',reading.meaning),
+        paragraph('需要留意什么',reading.focus),paragraph('接下来怎么做',reading.action));
+      details.append(text('strong',reading.title));
+    }
+    details.append(text('p',reading.reason),text('p',reading.data));
     if(report.public_source){
       const src=report.public_source;
       details.append(text('p','仅供学习，不计入个人趋势及周报。'+sourceLabel(src)+' · '+src.license));
     }
     const links=document.createElement('div');
     reviewLinks(links);
-    body.append(first,paragraph('可能意味着什么',reading.meaning),
-      paragraph('需要留意什么',reading.focus),paragraph('接下来怎么做',reading.action),
-      care,question,details);
+    body.append(care,question,details);
     if(links.childElementCount)body.append(links);
   }
   function show(){

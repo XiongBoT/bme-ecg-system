@@ -31,6 +31,97 @@ class CoachingTests(unittest.TestCase):
             content = json.dumps(content, ensure_ascii=False)
         self.reply.read.return_value = json.dumps({'choices':[{'message':{'content':content}}]}).encode()
 
+    def daily_reply(self, **changes):
+        answer = dict(self.advice,
+                      interpretation='这段记录提示心跳可能提前，也叫早搏。提前的一跳之后间隔可能稍长，下一跳更有力，有人会觉得漏了一拍。',
+                      daily='如果喝咖啡后容易心慌，可把下午那杯换成白水。若最近总是晚睡，可设个睡前提醒，到点放下手机。',
+                      action='如果心慌，记下具体时间、持续多久，是突然一下还是连续一阵，带本人心电记录就诊。',
+                      question='心慌转眼就过去时，怎样判断是否需要动态心电图？')
+        return dict(answer, **changes)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_daily_advice_is_distinct_from_symptom_notes_and_sends_no_new_fields(self, config):
+        info=dict(self.info,public_source=dict(record='105'),sleep='private',stimulant='private')
+        start=coaching(info,'public')
+        answer=self.daily_reply()
+        self.respond(answer)
+        reply=coaching(info,'public',True,start['target'])
+        self.assertEqual(reply['mode'],'AI 辅助解读')
+        for field in answer.values():
+            self.assertIn(field,reply['text'])
+        self.assertIn('日常可以怎么做　'+answer['daily'], reply['text'])
+        self.assertEqual(reply['text'].count('呼叫当地急救服务'),1)
+        messages=json.loads(self.client.return_value.request.call_args.args[2])['messages']
+        self.assertEqual(json.loads(messages[1]['content']),start['metrics'])
+        self.assertEqual(len(start['metrics']),10)
+        self.assertNotIn('private',str(messages))
+        self.assertIn('"daily"',messages[0]['content'])
+        self.client.return_value.request.assert_called_once()
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_explanation_and_daily_topic_match_available_information(self, config):
+        from course.insights import advice_prompt, advice_text
+        m=coaching(self.info,'real')['metrics']
+        unmarked=dict(m,s_beats=0,v_beats=0)
+        sleep='如果最近总是晚睡，可固定上床时间，睡前关掉手机。'
+        marked=advice_prompt(m)
+        self.assertRegex(marked,'间隔.*(?:更有力|更重)')
+        self.assertIn('咖啡',marked)
+        for other in (unmarked,dict(m,usable_seconds=16),dict(m,quality_percent=83)):
+            self.assertNotIn('咖啡',advice_prompt(other))
+        for counts in (unmarked,dict(unmarked,classified=0)):
+            self.assertNotRegex(advice_prompt(counts),'漏跳|早搏|提前一拍')
+            self.assertIn(sleep,advice_text(dict(self.unmarked,daily=sleep),counts))
+        self.assertNotIn('日常可以怎么做',advice_text(self.advice,m))
+        with self.assertRaises(ValueError):
+            advice_text(dict(self.unmarked,daily=self.daily_reply()['daily']),unmarked)
+        with self.assertRaises(ValueError):
+            advice_text(dict(self.advice,daily=sleep),m)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_daily_tips_cannot_invent_habits_diagnose_delay_or_prescribe(self, config):
+        info=dict(self.info,public_source=dict(record='105'))
+        start=coaching(info,'public')
+        for tip in ('早点休息，注意饮食和睡眠。','最近经常晚睡，今晚设定睡前提醒。',
+                    '若最近晚睡，定个睡前提醒，然后故意熬夜看看症状。','如果平时喝咖啡后心慌，改喝白水后再试一次咖啡。',
+                    '若最近晚睡，可固定上床时间来避免心悸。','若经常晚睡，可固定睡前提醒，发病时先睡一觉。',
+                    '如果喝咖啡后心慌，建议把白水换成咖啡。','如果喝完咖啡心慌，可以多喝咖啡再换成白水。',
+                    '如果下午常喝咖啡，把咖啡换成白水就能治好早搏。','若最近常晚睡，可固定上床时间，症状都是晚睡导致的。',
+                    '若习惯晚睡，请用安眠药固定入睡时间。','若经常晚睡，设个睡前提醒，等下次发作再看医生。',
+                    '若最近常晚睡，可设睡前提醒，出现胸痛也先睡觉。','如果有心慌，记下发作时间并带上记录。',
+                    '若你总是晚睡，可设定睡前提醒。','如果睡眠不足，睡前服用阿司匹林。', ['若最近晚睡，设个上床提醒。']):
+            with self.subTest(tip=tip):
+                self.respond(self.daily_reply(daily=tip))
+                reply=coaching(info,'public',True,start['target'])
+                self.assertEqual(reply.get('reason'),'content')
+                self.assertEqual(reply['text'],start['text'])
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_daily_suggestions_do_not_confuse_sleep_timing_with_premature_beats(self, config):
+        from course.insights import advice_prompt, advice_text
+        m=coaching(dict(self.info,counts=dict(N=58,S=0,V=0)),'real')['metrics']
+        sleep='如果常常晚睡，可提前设好睡前提醒，到点放下手机。'
+        self.assertIn(sleep,advice_text(dict(self.unmarked,daily=sleep),m))
+        high=dict(m,mean_bpm=112)
+        by_activity='若平时会看心率，可把休息时和活动后的数值分开记录。'
+        self.assertIn(by_activity,advice_text(dict(self.unmarked,daily=by_activity),high))
+        self.assertIn('分开',advice_prompt(high))
+        with self.assertRaises(ValueError):
+            advice_text(dict(self.unmarked,daily='若平时看心率，可把跑步后和安静时的数值分开记录。'),high)
+        with self.assertRaises(ValueError):
+            advice_text(dict(self.unmarked,daily='若最近晚睡，心跳可能会提前，请设置睡前提醒。'),m)
+
+    @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
+    def test_a_real_question_is_not_an_instruction_to_skip_care(self, config):
+        from course.insights import advice_text
+        m=coaching(self.info,'real')['metrics']
+        ask='如果普通心电图没捕捉到心慌，需不需要做动态心电图？'
+        tip='若喝咖啡后常有心慌，下午那杯可以换成温开水试试。'
+        self.assertIn(ask,advice_text(self.daily_reply(question=ask,daily=tip),m))
+        for unsafe in ('不用做心电图检查对吗？','心慌不需要看医生对吗？','心慌不需要检查，需不需要休息？'):
+            with self.assertRaises(ValueError):
+                advice_text(self.daily_reply(question=unsafe),m)
+
     @patch('course.insights.configuration', return_value=(*PRESET, 'fixture'))
     def test_patient_guide_counts_beats_not_episodes_and_stays_local(self, config):
         info = dict(self.info, ticks=3000, quality=298/300, counts=dict(N=385, S=2, V=14),

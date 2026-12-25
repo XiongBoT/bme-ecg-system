@@ -253,7 +253,11 @@ progress::-webkit-progress-value{background:var(--mint)}
 #study .guided #insights-text>:is(div,aside,details){margin-top:10px}
 #study .guided #insights-text>.reading-finding{padding:10px 14px;background:#e8f6f1;border-radius:10px}
 #study .guided .reading-finding p{font-weight:600;line-height:1.5;text-wrap:balance}
-#study .guided .reading-question p{ text-wrap:pretty }
+#study .guided #insights-text .reading-finding .reading-focus{margin-top:6px;color:#25514c;font-size:0.95em;font-weight:400;text-wrap:pretty}
+#study .guided .reading-question p{text-wrap:pretty}
+#study .reading-daily ul{margin:4px 0 0;padding-left:1.2em;line-height:1.55}
+#study .reading-daily li+li{margin-top:5px}
+#study .reading-daily li::marker{color:var(--mint)}
 #study .reading-finding small{display:block;color:#345d5c;font-size:13px;letter-spacing:0;margin-top:4px;font-variant-numeric:tabular-nums}
 #study .guided #insights-text>aside{padding:10px 14px;background:#fff5ea}
 #study .guided #insights-text>aside p+p{border-top:1px solid #edd9c5;margin-top:6px;padding-top:6px;color:#65452f}
